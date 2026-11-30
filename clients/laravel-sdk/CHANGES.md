@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Additive: ID tokens and access tokens signed with EdDSA (Ed25519, RFC 8037; `Ed25519` is accepted as the same algorithm) now verify against the platform's JWKS (OKP/Ed25519 keys). Verification uses ext-sodium, which is bundled with PHP; without it an EdDSA token is refused. The algorithm is bound to the key type (RS256 only against RSA keys, EdDSA only against Ed25519 keys). ML-DSA tokens are refused: set the OAuth client's ID-token algorithm to RS256 or EdDSA. Field tokens stay RS256-only.
+
 ## 0.24.0
 
 - Additive: field-worker unlock keys (`docs/field-unlock-keys-spec.md`). `fieldWorkers()->listUnlockKeys()` and

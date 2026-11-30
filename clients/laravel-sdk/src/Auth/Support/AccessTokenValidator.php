@@ -42,7 +42,7 @@ final class AccessTokenValidator
      */
     public function validate(string $token): ?FlowCatalystUser
     {
-        $verified = JwtSignature::verify($token, $this->jwks, $this->baseUrl);
+        $verified = JwtSignature::verify($token, $this->jwks, $this->baseUrl, JwtSignature::ALGS_PLATFORM);
         if ($verified === null) {
             return null;
         }

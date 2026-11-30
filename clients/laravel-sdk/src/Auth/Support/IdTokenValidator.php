@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace FlowCatalyst\Auth\Support;
 
 /**
- * Verifies FlowCatalyst OIDC id_tokens (RS256) using JWKS — the identity
+ * Verifies FlowCatalyst OIDC id_tokens (RS256 or EdDSA) using JWKS — the identity
  * proof minted at login and, when the original login's scope included
  * `openid`, again on refresh.
  *
@@ -36,7 +36,7 @@ final class IdTokenValidator
      */
     public function validate(string $idToken): ?array
     {
-        $verified = JwtSignature::verify($idToken, $this->jwks, $this->baseUrl);
+        $verified = JwtSignature::verify($idToken, $this->jwks, $this->baseUrl, JwtSignature::ALGS_PLATFORM);
         if ($verified === null) {
             return null;
         }
