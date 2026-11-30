@@ -997,6 +997,19 @@ type IngVersion struct {
 	DefinitionDigest *string         `db:"definition_digest"`
 }
 
+type JwtSigningKey struct {
+	Kid           string     `db:"kid"`
+	Alg           string     `db:"alg"`
+	Status        string     `db:"status"`
+	Source        string     `db:"source"`
+	PublicKey     *string    `db:"public_key"`
+	PrivateKeyRef *string    `db:"private_key_ref"`
+	CreatedAt     time.Time  `db:"created_at"`
+	ActivatedAt   *time.Time `db:"activated_at"`
+	RetiredAt     *time.Time `db:"retired_at"`
+	ExpiredAt     *time.Time `db:"expired_at"`
+}
+
 type MsgConnection struct {
 	ID               string        `db:"id"`
 	Code             string        `db:"code"`

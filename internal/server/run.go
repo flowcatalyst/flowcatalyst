@@ -258,6 +258,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg, opts RunOptions) e
 	// ── Background subsystems ─────────────────────────────────────────────
 	var wg sync.WaitGroup
 	if cfg.PlatformEnabled {
+		if platformHandles.SigningKeys != nil {
+			platformHandles.SigningKeys(ctx)
+		}
 		go StartPurger(ctx, pool)
 		// The attestation key status list for unlock keys under REQUIRED,
 		// fetched in the background (no request waits on it); off unless

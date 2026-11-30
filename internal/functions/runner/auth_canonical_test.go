@@ -39,10 +39,7 @@ func platformIssuer(t *testing.T) (*authservice.AuthService, string) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": srv.URL, "jwks_uri": srv.URL + "/.well-known/jwks.json"})
 	})
 	mux.HandleFunc("/.well-known/jwks.json", func(w http.ResponseWriter, _ *http.Request) {
-		keys := []map[string]string{}
-		for _, k := range svc.AllJWKSKeys() {
-			keys = append(keys, map[string]string{"kty": "RSA", "use": "sig", "alg": "RS256", "kid": k.KeyID, "n": k.Components.N, "e": k.Components.E})
-		}
+		keys := svc.AllJWKSKeys()
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	})
 	return svc, srv.URL

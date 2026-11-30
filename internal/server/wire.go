@@ -59,6 +59,9 @@ type PlatformHandles struct {
 	// FieldAttestationSweep checks each fetched attestation key status list
 	// against the registered unlock keys; Run hands it to the list's fetcher.
 	FieldAttestationSweep func(context.Context, *attestation.StatusList)
+	// SigningKeys keeps the JWT keyring current (reload, and rotation on this
+	// API process); nil with configuration-held keys. Run starts it.
+	SigningKeys func(context.Context)
 }
 
 func WirePlatform(r chi.Router, pool *pgxpool.Pool, cfg EnvCfg, dispatchSettings dispatch.Settings) (PlatformHandles, error) {
@@ -90,5 +93,6 @@ func WirePlatform(r chi.Router, pool *pgxpool.Pool, cfg EnvCfg, dispatchSettings
 		PushAuth:                &PushAuth{Provider: svcs.authProvider, Auth: svcs.authSvc},
 		Payloads:                svcs.payloads,
 		FieldAttestationSweep:   fieldAttestationSweep(repos, uow),
+		SigningKeys:             svcs.signingKeysBackground,
 	}, nil
 }

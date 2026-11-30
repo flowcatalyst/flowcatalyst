@@ -15,13 +15,9 @@ package authservice
 
 import (
 	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"math/big"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -30,6 +26,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/compactjws"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
@@ -64,15 +61,6 @@ var (
 	// ErrInvalidToken indicates a signature/issuer/audience failure.
 	ErrInvalidToken = errors.New("invalid token")
 )
-
-// RsaPublicKeyComponents holds the base64url (no-pad) modulus and
-// exponent of an RSA public key, ready for a JWKS entry.
-type RsaPublicKeyComponents struct {
-	// N is the modulus, base64url-encoded (no padding).
-	N string
-	// E is the exponent, base64url-encoded (no padding).
-	E string
-}
 
 // AccessTokenClaims is the JWT payload for access tokens. The embedded
 // RegisteredClaims supplies iss/sub/exp/iat/nbf/jti; the custom Aud
@@ -197,6 +185,20 @@ type Config struct {
 	// RSAPublicKeyPreviousPEM enables validation-only rotation when set.
 	RSAPublicKeyPreviousPEM string
 
+	// MLDSAPrivateKeyPEM, when set, adds an ML-DSA-65 key (PKCS#8 seed PEM)
+	// that OAuth clients may choose for their ID tokens (see mldsa.go). It
+	// needs RS256: an HS256 service has no JWKS to publish it in.
+	MLDSAPrivateKeyPEM string
+	// MLDSAPublicKeyPreviousPEM publishes a retired ML-DSA-65 public key
+	// (PKIX PEM) in the JWKS during a rotation.
+	MLDSAPublicKeyPreviousPEM string
+
+	// AccessTokenAlg is the algorithm access tokens are minted with: RS256
+	// (default) or EdDSA. Every platform verifier accepts both, so switching is
+	// safe for the platform itself; external verifiers (the SDKs) must support
+	// EdDSA first. Ignored when the key Set holds no key for it.
+	AccessTokenAlg string
+
 	// SecretKey is the HS256 fallback secret (used when RSA keys absent).
 	SecretKey string
 
@@ -258,101 +260,79 @@ func (c *Config) applyDefaults() {
 	}
 }
 
-// keyEntry is a single verification key with its JWKS metadata.
-type keyEntry struct {
-	verifyKey     any // *rsa.PublicKey (RS256) or []byte (HS256)
-	keyID         string
-	rsaComponents *RsaPublicKeyComponents
-}
-
 // AuthService manages token generation + validation. Construct via New,
-// NewWithRSA, or NewWithSecret.
+// NewWithRSA, NewWithSecret or NewWithKeys.
 type AuthService struct {
 	config Config
 
-	algorithm     string // "RS256" | "HS256"
-	signingMethod jwt.SigningMethod
-	signKey       any // *rsa.PrivateKey (RS256) or []byte (HS256)
-
-	currentVerify any // *rsa.PublicKey (RS256) or []byte (HS256)
-	keyID         string
-	rsaComponents *RsaPublicKeyComponents
-
-	previousKeys []keyEntry
+	// keys is where every signing and verification key comes from: a
+	// jwtkeys.Static built from configuration, or the rotating keyring.
+	keys jwtkeys.Set
+	// defaultAlg signs access tokens, field tokens, client assertions and
+	// (unless the client chose otherwise) ID tokens: RS256, or HS256 on a
+	// secret-only development service.
+	defaultAlg string
+	// bearerAlgs are the algorithms ValidateToken accepts.
+	bearerAlgs []string
 }
 
 // NewWithRSA builds an RS256 service from PEM key material.
 func NewWithRSA(config Config, privateKeyPEM, publicKeyPEM string) (*AuthService, error) {
 	config.applyDefaults()
-
-	priv, err := parseRSAPrivateKey([]byte(privateKeyPEM))
+	priv, err := jwtkeys.ParsePrivate(jwtkeys.RS256, "", []byte(privateKeyPEM))
 	if err != nil {
 		return nil, fmt.Errorf("invalid RSA private key: %w", err)
 	}
-	pub, err := parseRSAPublicKey([]byte(publicKeyPEM))
+	pub, err := jwtkeys.ParsePublic(jwtkeys.RS256, "", []byte(publicKeyPEM))
 	if err != nil {
 		return nil, fmt.Errorf("invalid RSA public key: %w", err)
 	}
-	components, err := extractRSAComponents(publicKeyPEM)
-	if err != nil {
-		return nil, err
+	if !jwtkeys.SamePublic(priv.Public, pub.Public) {
+		return nil, errors.New("RSA public key does not belong to the RSA private key")
 	}
-
-	return &AuthService{
-		config:        config,
-		algorithm:     "RS256",
-		signingMethod: jwt.SigningMethodRS256,
-		signKey:       priv,
-		currentVerify: pub,
-		keyID:         generateKeyID(publicKeyPEM),
-		rsaComponents: components,
-	}, nil
+	priv.KID = jwtkeys.LegacyRSAKeyID(priv.Public.(*rsa.PublicKey))
+	return NewWithKeys(config, jwtkeys.NewStatic([]jwtkeys.Key{priv}, nil), jwtkeys.RS256), nil
 }
 
-// NewWithSecret builds an HS256 service from the config's SecretKey.
+// NewWithSecret builds an HS256 service from the config's SecretKey
+// (development only: nothing is published, so no relying party can verify).
 func NewWithSecret(config Config) *AuthService {
 	config.applyDefaults()
 	secret := []byte(config.SecretKey)
-	return &AuthService{
-		config:        config,
-		algorithm:     "HS256",
-		signingMethod: jwt.SigningMethodHS256,
-		signKey:       secret,
-		currentVerify: secret,
+	return NewWithKeys(config, jwtkeys.NewStatic([]jwtkeys.Key{{Alg: jwtkeys.HS256, Private: secret, Public: secret}}, nil), jwtkeys.HS256)
+}
+
+// NewWithKeys builds a service over a key Set. defaultAlg is RS256 for every
+// real deployment (HS256 only for the secret-only development service).
+func NewWithKeys(config Config, keys jwtkeys.Set, defaultAlg string) *AuthService {
+	config.applyDefaults()
+	bearer := []string{defaultAlg}
+	if defaultAlg == jwtkeys.RS256 {
+		// Access tokens may move to EdDSA (Config.AccessTokenAlg); a platform
+		// bearer of either verifies. HS256 never does: it is the session
+		// cookie's, and those are not bearers.
+		bearer = []string{jwtkeys.RS256, jwtkeys.EdDSA}
 	}
+	return &AuthService{config: config, keys: keys, defaultAlg: defaultAlg, bearerAlgs: bearer}
 }
 
 // New builds a service using RSA when an RSA private key is present
 // (deriving the public key if not supplied), falling back to HS256
 // otherwise. Loads the previous RSA key for rotation when configured.
 func New(config Config) (*AuthService, error) {
-	// Derive the public PEM from the private key when only the private is
-	// configured (the common case in this codebase, which loads a single
-	// signing key). The kid is then this service's own — clients read it
-	// from the JWKS, so it need not match any external value.
 	// RSA configured: it MUST succeed, or we fail closed. Silently downgrading
 	// to HS256 on a bad key — and, when no SecretKey is set, to an EMPTY-secret
 	// HS256 — would turn a key misconfiguration into trivially forgeable
-	// tokens. Refuse to start instead. (A deliberate hardening over the
-	// original warn-and-fall-back behaviour.)
+	// tokens. Refuse to start instead.
 	if config.RSAPrivateKeyPEM != "" {
-		if config.RSAPublicKeyPEM == "" {
-			pub, err := publicPEMFromPrivatePEM(config.RSAPrivateKeyPEM)
-			if err != nil {
-				return nil, fmt.Errorf("derive RSA public key from private key: %w", err)
-			}
-			config.RSAPublicKeyPEM = pub
-		}
-		svc, err := NewWithRSA(config, config.RSAPrivateKeyPEM, config.RSAPublicKeyPEM)
+		set, err := StaticKeys(config)
 		if err != nil {
-			return nil, fmt.Errorf("initialise RS256 signer: %w", err)
+			return nil, err
 		}
-		if config.RSAPublicKeyPreviousPEM != "" {
-			if err := svc.AddPreviousRSAKey(config.RSAPublicKeyPreviousPEM); err != nil {
-				return nil, fmt.Errorf("load previous RSA key: %w", err)
-			}
-		}
-		return svc, nil
+		return NewWithKeys(config, set, jwtkeys.RS256), nil
+	}
+	if config.MLDSAPrivateKeyPEM != "" {
+		return nil, errors.New("an ML-DSA key needs an RSA signing key beside it (HS256 publishes no JWKS)")
 	}
 	// No RSA configured → HS256 (development only). Refuse an empty secret,
 	// which would make every token forgeable by anyone.
@@ -362,58 +342,105 @@ func New(config Config) (*AuthService, error) {
 	return NewWithSecret(config), nil
 }
 
-// AddPreviousRSAKey registers a validation-only previous RSA public key
-// for rotation. The key is also exposed in JWKS.
-func (s *AuthService) AddPreviousRSAKey(publicKeyPEM string) error {
-	pub, err := parseRSAPublicKey([]byte(publicKeyPEM))
+// StaticKeys builds the configuration-driven key Set: the RSA signing key
+// (kid = jwtkeys.LegacyRSAKeyID), the optional ML-DSA-65 key, and the previous
+// public keys of each, which verify and are published but never sign. A
+// previous key equal to a current one is dropped with a warning: one key is
+// published once, under one kid.
+func StaticKeys(config Config) (*jwtkeys.Static, error) {
+	rsaKey, err := jwtkeys.ParsePrivate(jwtkeys.RS256, "", []byte(config.RSAPrivateKeyPEM))
 	if err != nil {
-		return fmt.Errorf("invalid previous RSA public key: %w", err)
+		return nil, fmt.Errorf("initialise RS256 signer: invalid RSA private key: %w", err)
 	}
-	components, err := extractRSAComponents(publicKeyPEM)
-	if err != nil {
-		return err
+	if config.RSAPublicKeyPEM != "" {
+		pub, err := jwtkeys.ParsePublic(jwtkeys.RS256, "", []byte(config.RSAPublicKeyPEM))
+		if err != nil {
+			return nil, fmt.Errorf("initialise RS256 signer: invalid RSA public key: %w", err)
+		}
+		if !jwtkeys.SamePublic(rsaKey.Public, pub.Public) {
+			return nil, errors.New("initialise RS256 signer: RSA public key does not belong to the RSA private key")
+		}
 	}
-	s.previousKeys = append(s.previousKeys, keyEntry{
-		verifyKey:     pub,
-		keyID:         generateKeyID(publicKeyPEM),
-		rsaComponents: components,
-	})
-	return nil
+	rsaKey.KID = jwtkeys.LegacyRSAKeyID(rsaKey.Public.(*rsa.PublicKey))
+	signing := []jwtkeys.Key{rsaKey}
+	var previous []jwtkeys.Key
+	if config.RSAPublicKeyPreviousPEM != "" {
+		prev, err := jwtkeys.ParsePublic(jwtkeys.RS256, "", []byte(config.RSAPublicKeyPreviousPEM))
+		if err != nil {
+			return nil, fmt.Errorf("load previous RSA key: %w", err)
+		}
+		prev.KID = jwtkeys.LegacyRSAKeyID(prev.Public.(*rsa.PublicKey))
+		if jwtkeys.SamePublic(prev.Public, rsaKey.Public) {
+			slog.Warn("previous RSA public key is the current signing key; not publishing it twice (FLOWCATALYST_JWT_PREVIOUS_PUBLIC_KEY should hold the RETIRED key, or be unset)", "kid", rsaKey.KID)
+		} else {
+			previous = append(previous, prev)
+		}
+	}
+	if config.MLDSAPrivateKeyPEM != "" {
+		ml, err := jwtkeys.ParsePrivate(jwtkeys.MLDSA65, "", []byte(config.MLDSAPrivateKeyPEM))
+		if err != nil {
+			return nil, fmt.Errorf("load ML-DSA key: %w", err)
+		}
+		if ml.KID, err = jwtkeys.Thumbprint(ml.Public); err != nil {
+			return nil, err
+		}
+		signing = append(signing, ml)
+		if config.MLDSAPublicKeyPreviousPEM != "" {
+			prev, err := jwtkeys.ParsePublic(jwtkeys.MLDSA65, "", []byte(config.MLDSAPublicKeyPreviousPEM))
+			if err != nil {
+				return nil, fmt.Errorf("load previous ML-DSA key: %w", err)
+			}
+			if prev.KID, err = jwtkeys.Thumbprint(prev.Public); err != nil {
+				return nil, err
+			}
+			if jwtkeys.SamePublic(prev.Public, ml.Public) {
+				slog.Warn("previous ML-DSA public key is the current signing key; not publishing it twice")
+			} else {
+				previous = append(previous, prev)
+			}
+		}
+	}
+	return jwtkeys.NewStatic(signing, previous), nil
 }
 
-// KeyID returns the current key id, or "" for HS256.
-func (s *AuthService) KeyID() string { return s.keyID }
+// Keys is the service's key Set (shared with the session-cookie layer).
+func (s *AuthService) Keys() jwtkeys.Set { return s.keys }
 
-// Algorithm returns "RS256" or "HS256".
-func (s *AuthService) Algorithm() string { return s.algorithm }
+// KeyID returns the kid access tokens are signed with ("" when none).
+func (s *AuthService) KeyID() string {
+	k, _ := s.keys.Signing(s.accessAlg())
+	return k.KID
+}
+
+// Algorithm returns the default signing algorithm: "RS256" or "HS256".
+func (s *AuthService) Algorithm() string { return s.defaultAlg }
+
+// accessAlg is the algorithm access tokens are minted with: Config.AccessTokenAlg
+// when this service can sign it, else the default.
+func (s *AuthService) accessAlg() string {
+	if a := s.config.AccessTokenAlg; a != "" && a != s.defaultAlg && s.defaultAlg == jwtkeys.RS256 {
+		if _, ok := s.keys.Signing(a); ok {
+			return a
+		}
+	}
+	return s.defaultAlg
+}
 
 // AccessTokenTTLSecs is the configured access-token lifetime. Token responses
 // derive their `expires_in` from this rather than repeating a literal, so the
 // advertised lifetime can never disagree with the `exp` actually minted.
 func (s *AuthService) AccessTokenTTLSecs() int64 { return s.config.AccessTokenExpirySecs }
 
-// RSAComponents returns the current key's JWKS components, or nil for HS256.
-func (s *AuthService) RSAComponents() *RsaPublicKeyComponents { return s.rsaComponents }
-
-// JWKSKey pairs a key id with its RSA components for the JWKS endpoint.
-type JWKSKey struct {
-	KeyID      string
-	Components RsaPublicKeyComponents
-}
-
-// AllJWKSKeys returns the current key plus any previous keys (rotation).
-// Empty for HS256.
-func (s *AuthService) AllJWKSKeys() []JWKSKey {
-	var keys []JWKSKey
-	if s.keyID != "" && s.rsaComponents != nil {
-		keys = append(keys, JWKSKey{KeyID: s.keyID, Components: *s.rsaComponents})
-	}
-	for _, prev := range s.previousKeys {
-		if prev.rsaComponents != nil {
-			keys = append(keys, JWKSKey{KeyID: prev.keyID, Components: *prev.rsaComponents})
+// AllJWKSKeys returns every published public key as a JWK: RSA, then Ed25519,
+// then ML-DSA; current and retired. Empty for HS256.
+func (s *AuthService) AllJWKSKeys() []jwtkeys.JWK {
+	var out []jwtkeys.JWK
+	for _, k := range s.keys.Published() {
+		if j, err := jwtkeys.PublicJWK(k); err == nil {
+			out = append(out, j)
 		}
 	}
-	return keys
+	return out
 }
 
 // GenerateAccessToken mints a short-lived, authority-bearing access token for
@@ -568,7 +595,7 @@ func (s *AuthService) mintAccessToken(sub subject, expirySecs int64, scope []str
 // the supplied nonce when present, with the principal's full role list and
 // auth_time defaulted to now (see generateIDToken).
 func (s *AuthService) GenerateIDToken(p *principal.Principal, clientID string, nonce *string) (string, error) {
-	return s.generateIDToken(p, clientID, nonce, roleNames(p), time.Time{})
+	return s.generateIDToken(p, clientID, nonce, roleNames(p), time.Time{}, "")
 }
 
 // GenerateIDTokenWithRoles mints an OIDC ID token like GenerateIDToken but
@@ -580,8 +607,11 @@ func (s *AuthService) GenerateIDToken(p *principal.Principal, clientID string, n
 //
 // authTime is when the user actually authenticated; pass the zero time when
 // that is unknown and it falls back to now.
-func (s *AuthService) GenerateIDTokenWithRoles(p *principal.Principal, clientID string, nonce *string, roles []string, authTime time.Time) (string, error) {
-	return s.generateIDToken(p, clientID, nonce, roles, authTime)
+//
+// alg is the client's id_token_signed_response_alg ("" = the default, RS256).
+// An algorithm with no key here fails with ErrSigningAlgUnavailable.
+func (s *AuthService) GenerateIDTokenWithRoles(p *principal.Principal, clientID string, nonce *string, roles []string, authTime time.Time, alg string) (string, error) {
+	return s.generateIDToken(p, clientID, nonce, roles, authTime, alg)
 }
 
 // generateIDToken builds and signs the ID token.
@@ -594,14 +624,15 @@ func (s *AuthService) GenerateIDTokenWithRoles(p *principal.Principal, clientID 
 //
 // updated_at likewise reports the principal's real last modification, so an RP
 // watching it for profile changes doesn't see one on every login.
-func (s *AuthService) generateIDToken(p *principal.Principal, clientID string, nonce *string, roles []string, authTime time.Time) (string, error) {
-	return s.sign(s.idTokenClaims(subjectOf(p), clientID, nonce, roles, authTime))
+func (s *AuthService) generateIDToken(p *principal.Principal, clientID string, nonce *string, roles []string, authTime time.Time, alg string) (string, error) {
+	return s.signIDToken(s.idTokenClaims(subjectOf(p), clientID, nonce, roles, authTime), alg)
 }
 
 // GeneratePortalIDToken mints the ID token for a portal-plane login: the
 // synthetic portal-identity view as subject, an EMPTY roles claim (portal
-// roles are portal-side data), and the portal client/app claims.
-func (s *AuthService) GeneratePortalIDToken(sub PortalSubject, clientID string, nonce *string, authTime time.Time, portal PortalIDClaims) (string, error) {
+// roles are portal-side data), and the portal client/app claims. alg is as
+// for GenerateIDTokenWithRoles.
+func (s *AuthService) GeneratePortalIDToken(sub PortalSubject, clientID string, nonce *string, authTime time.Time, portal PortalIDClaims, alg string) (string, error) {
 	claims := s.idTokenClaims(sub.subject(), clientID, nonce, []string{}, authTime)
 	if portal.ClientID != "" {
 		claims.PortalClientID = &portal.ClientID
@@ -610,7 +641,7 @@ func (s *AuthService) GeneratePortalIDToken(sub PortalSubject, clientID string, 
 		claims.PortalAppCode = &portal.AppCode
 		claims.PortalAppID = &portal.AppID
 	}
-	return s.sign(claims)
+	return s.signIDToken(claims, alg)
 }
 
 // idTokenClaims builds (without signing) the ID token claim set.
@@ -672,18 +703,9 @@ func (s *AuthService) idTokenClaims(sub subject, clientID string, nonce *string,
 	return claims
 }
 
-// sign serializes and signs the supplied claims with the current key,
-// stamping the kid header when using RS256.
+// sign signs access-token-class claims with the access-token algorithm.
 func (s *AuthService) sign(claims jwt.Claims) (string, error) {
-	tok := jwt.NewWithClaims(s.signingMethod, claims)
-	if s.keyID != "" {
-		tok.Header["kid"] = s.keyID
-	}
-	signed, err := tok.SignedString(s.signKey)
-	if err != nil {
-		return "", fmt.Errorf("encode JWT: %w", err)
-	}
-	return signed, nil
+	return jwtkeys.Sign(s.keys, s.accessAlg(), claims, nil)
 }
 
 // TokenUseClientAssertion marks a JWT minted by SignClientAssertion: an RFC 7523
@@ -713,11 +735,13 @@ var ErrClientAssertionNeedsRSA = errors.New("client assertions need RS256 signin
 // (the kid in the header names the key in /.well-known/jwks.json). It refuses
 // unless the service signs RS256.
 func (s *AuthService) SignClientAssertion(sub, aud string, ttl time.Duration) (string, error) {
-	if s.algorithm != "RS256" {
+	if s.defaultAlg != jwtkeys.RS256 {
 		return "", ErrClientAssertionNeedsRSA
 	}
 	now := time.Now().UTC()
-	return s.sign(ClientAssertionClaims{
+	// RS256 always, whatever access tokens use: external providers (Entra)
+	// accept RS256 client assertions only.
+	return jwtkeys.Sign(s.keys, jwtkeys.RS256, ClientAssertionClaims{
 		Issuer:    s.config.Issuer,
 		Subject:   sub,
 		ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
@@ -726,7 +750,7 @@ func (s *AuthService) SignClientAssertion(sub, aud string, ttl time.Duration) (s
 		ID:        tsid.GenerateUntyped(),
 		Aud:       aud,
 		TokenUse:  TokenUseClientAssertion,
-	})
+	}, nil)
 }
 
 // ValidateToken verifies an access token's signature, issuer, audience,
@@ -736,41 +760,30 @@ func (s *AuthService) ValidateToken(token string) (*AccessTokenClaims, error) {
 	if err := compactjws.Check(token); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
 	}
-	verifyKeys := make([]any, 0, 1+len(s.previousKeys))
-	verifyKeys = append(verifyKeys, s.currentVerify)
-	for _, k := range s.previousKeys {
-		verifyKeys = append(verifyKeys, k.verifyKey)
-	}
-
-	var lastErr error
-	for _, vk := range verifyKeys {
-		claims := &AccessTokenClaims{}
-		_, err := jwt.ParseWithClaims(token, claims,
-			func(*jwt.Token) (any, error) { return vk, nil },
-			jwt.WithValidMethods([]string{s.algorithm}),
-			jwt.WithIssuer(s.config.Issuer),
-			jwt.WithStrictDecoding(),
-		)
-		if err == nil {
-			// aud lives in a custom field (RegisteredClaims.Audience is
-			// shadowed), so audience must be checked here rather than via
-			// jwt.WithAudience.
-			if claims.Aud != s.config.Audience {
-				return nil, fmt.Errorf("%w: audience mismatch", ErrInvalidToken)
-			}
-			// A client assertion is signed with this same key and issuer; the
-			// audience above already refuses it, and this is the second guard.
-			if claims.TokenUse == TokenUseClientAssertion {
-				return nil, fmt.Errorf("%w: a client assertion is not a platform credential", ErrInvalidToken)
-			}
-			return claims, nil
-		}
+	claims := &AccessTokenClaims{}
+	_, err := jwt.ParseWithClaims(token, claims,
+		jwtkeys.Keyfunc(s.keys, s.bearerAlgs),
+		jwt.WithValidMethods(s.bearerAlgs),
+		jwt.WithIssuer(s.config.Issuer),
+		jwt.WithStrictDecoding(),
+	)
+	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return nil, ErrTokenExpired
 		}
-		lastErr = err
+		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
 	}
-	return nil, fmt.Errorf("%w: %w", ErrInvalidToken, lastErr)
+	// aud lives in a custom field (RegisteredClaims.Audience is shadowed), so
+	// audience must be checked here rather than via jwt.WithAudience.
+	if claims.Aud != s.config.Audience {
+		return nil, fmt.Errorf("%w: audience mismatch", ErrInvalidToken)
+	}
+	// A client assertion is signed with this same key and issuer; the audience
+	// above already refuses it, and this is the second guard.
+	if claims.TokenUse == TokenUseClientAssertion {
+		return nil, fmt.Errorf("%w: a client assertion is not a platform credential", ErrInvalidToken)
+	}
+	return claims, nil
 }
 
 // HasClientAccess reports whether the claims grant access to clientID,
@@ -893,72 +906,4 @@ func ExtractBearerToken(authHeader string) string {
 		return authHeader[len(prefix):]
 	}
 	return ""
-}
-
-// ─── key parsing / JWKS helpers ─────────────────────────────────────────
-
-func generateKeyID(publicKeyPEM string) string {
-	h := sha256.Sum256([]byte(publicKeyPEM))
-	return base64.RawURLEncoding.EncodeToString(h[:16])
-}
-
-func extractRSAComponents(publicKeyPEM string) (*RsaPublicKeyComponents, error) {
-	pub, err := parseRSAPublicKey([]byte(publicKeyPEM))
-	if err != nil {
-		return nil, err
-	}
-	return &RsaPublicKeyComponents{
-		N: base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
-		E: base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
-	}, nil
-}
-
-func parseRSAPrivateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
-	block, _ := pem.Decode(pemBytes)
-	if block == nil {
-		return nil, errors.New("no PEM block found")
-	}
-	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-		return k, nil
-	}
-	any8, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("parse pkcs8: %w", err)
-	}
-	rsaKey, ok := any8.(*rsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("private key is not RSA")
-	}
-	return rsaKey, nil
-}
-
-// publicPEMFromPrivatePEM derives the PKIX public-key PEM from an RSA
-// private-key PEM.
-func publicPEMFromPrivatePEM(privPEM string) (string, error) {
-	priv, err := parseRSAPrivateKey([]byte(privPEM))
-	if err != nil {
-		return "", err
-	}
-	der, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
-	if err != nil {
-		return "", err
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), nil
-}
-
-func parseRSAPublicKey(pemBytes []byte) (*rsa.PublicKey, error) {
-	block, _ := pem.Decode(pemBytes)
-	if block == nil {
-		return nil, errors.New("no PEM block found")
-	}
-	if pub, err := x509.ParsePKIXPublicKey(block.Bytes); err == nil {
-		if rsaPub, ok := pub.(*rsa.PublicKey); ok {
-			return rsaPub, nil
-		}
-		return nil, errors.New("public key is not RSA")
-	}
-	if rsaPub, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
-		return rsaPub, nil
-	}
-	return nil, errors.New("unparseable RSA public key")
 }

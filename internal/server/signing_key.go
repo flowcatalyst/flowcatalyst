@@ -120,3 +120,32 @@ func generateRSAPEM() []byte {
 	der := x509.MarshalPKCS1PrivateKey(key)
 	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: der})
 }
+
+// LoadMLDSAKey returns the PEM ML-DSA-65 private key that signs the ID tokens
+// of OAuth clients set to ML-DSA-65, or "" when none is configured (the
+// feature is then off: discovery advertises RS256 only). Resolution order:
+//
+//  1. path (FC_JWT_MLDSA_KEY_PATH) — read from disk if set;
+//  2. inline PEM: FLOWCATALYST_JWT_MLDSA_PRIVATE_KEY, then FC_JWT_MLDSA_KEY_PEM.
+//
+// With the keyring (FC_JWT_KEY_STORE=database, the default) the keyring
+// generates its own ML-DSA key and a configured one is only adopted at
+// bootstrap. There is deliberately no ephemeral fallback: a per-replica key
+// would make each replica's ID tokens unverifiable against the others' JWKS.
+// The key is a PKCS#8 "PRIVATE KEY" holding the 32-byte seed (OpenSSL 3.5+:
+// `openssl genpkey -algorithm ML-DSA-65 -provparam ml-dsa.output_formats=seed-only`).
+func LoadMLDSAKey(path string) string {
+	if path != "" {
+		b, err := os.ReadFile(path) //nolint:gosec // G304: the operator's own configured key path
+		if err == nil {
+			return string(b)
+		}
+		slog.Warn("FC_JWT_MLDSA_KEY_PATH unreadable, trying inline env", "err", err)
+	}
+	for _, env := range []string{"FLOWCATALYST_JWT_MLDSA_PRIVATE_KEY", "FC_JWT_MLDSA_KEY_PEM"} {
+		if pemStr := os.Getenv(env); pemStr != "" {
+			return NormalizePEM(pemStr)
+		}
+	}
+	return ""
+}

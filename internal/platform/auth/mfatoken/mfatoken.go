@@ -7,14 +7,18 @@
 //   - PurposeEnroll  — the password verified, but the domain requires 2FA and
 //     the user has no factor yet; they must enroll before a session is issued.
 //
-// These are deliberately signed with HS256 using a secret DERIVED from the RSA
-// session-signing key. Two properties fall out of that choice:
+// They are signed HS256 with a secret derived from FLOWCATALYST_APP_KEY (HKDF,
+// info "fc-mfa-token-v1"; previous app keys verify during an app-key
+// rotation). Two properties fall out of that choice:
 //
-//   - Stable across instances/restarts (same RSA key → same secret), so a token
-//     minted by one node validates on another — unlike a random per-process key.
-//   - Rejected by the session middleware, which only accepts RS256
-//     (sessiontoken.Validate enforces WithValidMethods{RS256}). A pending/enroll
-//     token therefore can NEVER be replayed as a session cookie.
+//   - Stable across instances, restarts and JWT signing-key rotations, so a
+//     token minted by one node validates on another.
+//   - Never a session cookie: session cookies are HS256 too, but verified only
+//     against the keyring's session keys (by kid), which this secret is not,
+//     and sessiontoken refuses any token carrying the "prp" claim.
+//
+// (Before the keyring the secret was derived from the RSA signing key; that
+// secret is accepted as a previous one for a token in flight at the upgrade.)
 package mfatoken
 
 import (
@@ -41,15 +45,30 @@ const (
 
 // Issuer mints + validates tokens.
 type Issuer struct {
-	secret []byte
-	issuer string
+	secret   []byte
+	previous [][]byte
+	issuer   string
 }
 
-// NewIssuer derives a stable HMAC secret from the RSA signing key. Panics only
-// if key is nil (a programmer error at wiring time).
+// NewIssuer derives the HMAC secret from an RSA key (the pre-keyring scheme;
+// tests and tools). Panics only if key is nil (a programmer error).
 func NewIssuer(key *rsa.PrivateKey, issuer string) *Issuer {
+	return &Issuer{secret: LegacySecret(key), issuer: issuer}
+}
+
+// LegacySecret is the secret NewIssuer derives from an RSA key.
+func LegacySecret(key *rsa.PrivateKey) []byte {
 	sum := sha256.Sum256(append([]byte("fc-mfa-token-v1|"), key.D.Bytes()...))
-	return &Issuer{secret: sum[:], issuer: issuer}
+	return sum[:]
+}
+
+// HKDFInfo is the HKDF info string the MFA secret is derived from the app key with.
+const HKDFInfo = "fc-mfa-token-v1"
+
+// NewIssuerWithSecrets mints with secret and also accepts tokens signed with
+// any of previous.
+func NewIssuerWithSecrets(secret []byte, previous [][]byte, issuer string) *Issuer {
+	return &Issuer{secret: secret, previous: previous, issuer: issuer}
 }
 
 // Claims is the validated payload.
@@ -87,7 +106,11 @@ func (i *Issuer) Parse(token string, want Purpose) (*Claims, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
 		}
-		return i.secret, nil
+		keys := []jwt.VerificationKey{i.secret}
+		for _, p := range i.previous {
+			keys = append(keys, p)
+		}
+		return jwt.VerificationKeySet{Keys: keys}, nil
 	},
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithIssuer(i.issuer),

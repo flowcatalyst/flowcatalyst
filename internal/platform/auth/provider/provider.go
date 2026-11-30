@@ -24,6 +24,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessiontoken"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
@@ -46,7 +47,18 @@ type Config struct {
 	AccessTokenTTL time.Duration
 
 	// SigningKey is the RS256 private key used to sign JWTs. PEM-encoded.
+	// Used only when Keys is nil (a static, single-key provider).
 	SigningKey []byte
+
+	// Keys, when set, is the key Set to sign and verify with (the platform's
+	// rotating keyring); SigningKey is then ignored.
+	Keys jwtkeys.Set
+	// SessionAlg is the algorithm session cookies are minted with when Keys is
+	// set: HS256 (the keyring's session key). Default RS256.
+	SessionAlg string
+	// AcceptAlgs are the algorithms ValidateSessionToken accepts when Keys is
+	// set (session cookies and bearers both). Default [RS256].
+	AcceptAlgs []string
 }
 
 // Claims is the FlowCatalyst-specific JWT payload. These fields are
@@ -262,18 +274,31 @@ type Provider struct {
 	cfg        Config
 	principals *principal.Repository
 	roles      *role.Repository
-	// signingKey is the RSA key shared with the sessiontoken package (for
-	// /auth/login cookies) and authservice (for /oauth/token JWTs) — all
-	// three sign with the same pair so JWKS + cookie validation line up.
-	signingKey *rsa.PrivateKey
+	// keys is the Set session cookies are signed with and every platform
+	// token is verified against — the same Set authservice uses, so JWKS,
+	// bearer and cookie validation line up.
+	keys       jwtkeys.Set
+	sessionAlg string
+	acceptAlgs []string
 }
 
 // NewProvider parses the RSA signing key and wires the claims/session
 // helpers. Returns an error if the RSA key is missing or malformed.
 func NewProvider(cfg Config, principals *principal.Repository, roles *role.Repository) (*Provider, error) {
-	key, err := parseRSAPrivateKey(cfg.SigningKey)
-	if err != nil {
-		return nil, fmt.Errorf("auth provider: %w", err)
+	keys, sessionAlg, accept := cfg.Keys, cfg.SessionAlg, cfg.AcceptAlgs
+	if keys == nil {
+		key, err := parseRSAPrivateKey(cfg.SigningKey)
+		if err != nil {
+			return nil, fmt.Errorf("auth provider: %w", err)
+		}
+		keys = jwtkeys.NewStatic([]jwtkeys.Key{{Alg: jwtkeys.RS256, Private: key, Public: &key.PublicKey}}, nil)
+		sessionAlg, accept = jwtkeys.RS256, []string{jwtkeys.RS256}
+	}
+	if sessionAlg == "" {
+		sessionAlg = jwtkeys.RS256
+	}
+	if len(accept) == 0 {
+		accept = []string{jwtkeys.RS256}
 	}
 	if cfg.AccessTokenTTL == 0 {
 		cfg.AccessTokenTTL = 1 * time.Hour
@@ -283,16 +308,25 @@ func NewProvider(cfg Config, principals *principal.Repository, roles *role.Repos
 	}
 	return &Provider{
 		cfg:        cfg,
-		signingKey: key,
+		keys:       keys,
+		sessionAlg: sessionAlg,
+		acceptAlgs: accept,
 		principals: principals,
 		roles:      roles,
 	}, nil
 }
 
-// SigningKey exposes the RSA private key the provider was constructed
-// with. Used by sessiontoken-aware callers (the auth middleware, the
-// /auth/login handler) to share the same key pair token issuance uses.
-func (p *Provider) SigningKey() *rsa.PrivateKey { return p.signingKey }
+// SigningKey is the current RS256 signing key (nil when the Set holds none).
+// A moment's view: with a rotating keyring it changes, so only tests and
+// single-key tools should hold on to it.
+func (p *Provider) SigningKey() *rsa.PrivateKey {
+	k, ok := p.keys.Signing(jwtkeys.RS256)
+	if !ok {
+		return nil
+	}
+	rk, _ := k.Private.(*rsa.PrivateKey)
+	return rk
+}
 
 // Issuer returns the configured JWT issuer claim.
 func (p *Provider) Issuer() string { return p.cfg.Issuer }
@@ -338,10 +372,10 @@ func (p *Provider) MintSessionToken(ctx context.Context, principalID string, ttl
 	//   2. Size: the flattened permission set for a privileged principal can
 	//      push the JWT past the browser's ~4KB per-cookie limit, making the
 	//      browser silently DROP fc_session so the session never establishes.
-	return sessiontoken.Mint(sessiontoken.Claims{
+	return sessiontoken.MintWith(sessiontoken.Claims{
 		Subject: c.Subject,
 		Email:   c.Email,
-	}, p.signingKey, p.cfg.Issuer, ttl)
+	}, p.keys, p.sessionAlg, p.cfg.Issuer, ttl)
 }
 
 // ValidateSessionToken verifies a session-cookie JWT (signature + std
@@ -353,7 +387,7 @@ func (p *Provider) MintSessionToken(ctx context.Context, principalID string, ttl
 // exactly why the audience expectation matters: OIDC ID tokens minted for
 // third-party RPs share that key too and must not validate here.
 func (p *Provider) ValidateSessionToken(_ context.Context, token string) (*sessiontoken.Claims, error) {
-	return sessiontoken.Validate(token, &p.signingKey.PublicKey, sessiontoken.Expect{
+	return sessiontoken.ValidateWith(token, p.keys, p.acceptAlgs, sessiontoken.Expect{
 		Issuer:   p.cfg.Issuer,
 		Audience: p.cfg.Audience,
 	})

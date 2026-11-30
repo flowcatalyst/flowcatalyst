@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 )
 
 // RegisterDiscoveryRoutes mounts the OIDC discovery + JWKS endpoints.
@@ -52,11 +54,13 @@ func (s *State) OpenIDConfiguration(w http.ResponseWriter, _ *http.Request) {
 		JwksURI:                base + "/.well-known/jwks.json",
 		ResponseTypesSupported: []string{"code"},
 		SubjectTypesSupported:  []string{"public"},
-		// Report the algorithm actually in use, not a hardcoded RS256. The
+		// Report the algorithms actually in use, not a hardcoded RS256. The
 		// service runs HS256 when no RSA key material is configured (the dev
 		// default), and a relying party that trusts this document would then
-		// try to verify RS256 signatures against an empty JWKS.
-		IDTokenSigningAlgValuesSupported: []string{s.Auth.Algorithm()},
+		// try to verify RS256 signatures against an empty JWKS. ML-DSA-65
+		// (post-quantum) is listed when its key is configured; a client opts
+		// in with id_token_signed_response_alg, RS256 stays the default.
+		IDTokenSigningAlgValuesSupported: s.Auth.IDTokenSigningAlgs(),
 		ScopesSupported:                  []string{"openid", "profile", "email", "offline_access"},
 		TokenEndpointAuthMethodsSupported: []string{
 			"client_secret_basic", "client_secret_post",
@@ -75,34 +79,20 @@ func (s *State) OpenIDConfiguration(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// JWK is one JSON Web Key.
-type JWK struct {
-	Kty string `json:"kty"`
-	Use string `json:"use"`
-	Kid string `json:"kid,omitempty"`
-	Alg string `json:"alg"`
-	N   string `json:"n,omitempty"`
-	E   string `json:"e,omitempty"`
-}
+// JWK is one JSON Web Key: RSA (n, e), Ed25519 (kty OKP, crv, x) or ML-DSA
+// (kty AKP, pub — RFC 9802).
+type JWK = jwtkeys.JWK
 
 type JWKSResponse struct {
 	Keys []JWK `json:"keys"`
 }
 
-// JWKS serves GET /.well-known/jwks.json, exposing the current key plus
-// any previous keys (rotation) from authservice.
+// JWKS serves GET /.well-known/jwks.json: every published key (current,
+// pending a rotation, and retired) from authservice.
 func (s *State) JWKS(w http.ResponseWriter, _ *http.Request) {
-	all := s.Auth.AllJWKSKeys()
-	keys := make([]JWK, 0, len(all))
-	for _, k := range all {
-		keys = append(keys, JWK{
-			Kty: "RSA",
-			Use: "sig",
-			Kid: k.KeyID,
-			Alg: "RS256",
-			N:   k.Components.N,
-			E:   k.Components.E,
-		})
+	keys := s.Auth.AllJWKSKeys()
+	if keys == nil {
+		keys = []JWK{}
 	}
 	writeJSON(w, http.StatusOK, JWKSResponse{Keys: keys})
 }

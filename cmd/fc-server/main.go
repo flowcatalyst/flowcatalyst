@@ -5,6 +5,8 @@
 //	fc-server reencrypt [--dry-run] [--batch-size N]
 //	    move every stored encrypted value to the current FLOWCATALYST_APP_KEY
 //	    after a key rotation (docs/key-rotation.md)
+//	fc-server signing-keys list | rotate --alg ALG [--immediate] | expire KID
+//	    inspect and rotate the JWT signing keyring (docs/jwt-signing-keys.md)
 //
 // Single binary; every subsystem is independently togglable via
 // FC_*_ENABLED env vars so the same image can be deployed as the API
@@ -41,6 +43,9 @@ func main() {
 	// Operator subcommands run and exit; with no subcommand the server runs.
 	if len(os.Args) > 1 && os.Args[1] == "reencrypt" {
 		os.Exit(runReencrypt(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "signing-keys" {
+		os.Exit(runSigningKeys(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
 	// A panic anywhere in main's own call tree (config load, DB connect,

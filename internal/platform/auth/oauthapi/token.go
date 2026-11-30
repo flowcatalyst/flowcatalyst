@@ -1184,16 +1184,44 @@ func (s *State) grantedScope(ctx context.Context, p *principal.Principal, reques
 //
 // A client with no ApplicationIDs (the default, unrestricted case) gets the
 // principal's full, unfiltered claims.
+//
+// The token is signed with the client's id_token_signed_response_alg (RS256
+// when unset). A client set to an algorithm this server has no key for gets
+// an error, not a silent RS256 token (see authservice.ErrSigningAlgUnavailable).
 func (s *State) mintIDToken(ctx context.Context, p *principal.Principal, clientIDForAud string, client *auth.OAuthClient, nonce *string, authTime time.Time) (string, error) {
+	alg := idTokenAlgOf(client)
+	tok, err := s.mintIDTokenWith(ctx, p, clientIDForAud, client, nonce, authTime, alg)
+	logUnavailableIDTokenAlg(ctx, err, clientIDForAud, alg)
+	return tok, err
+}
+
+func (s *State) mintIDTokenWith(ctx context.Context, p *principal.Principal, clientIDForAud string, client *auth.OAuthClient, nonce *string, authTime time.Time, alg string) (string, error) {
 	if client == nil || len(client.ApplicationIDs) == 0 {
-		return s.Auth.GenerateIDTokenWithRoles(p, clientIDForAud, nonce, roleNamesOf(p), authTime)
+		return s.Auth.GenerateIDTokenWithRoles(p, clientIDForAud, nonce, roleNamesOf(p), authTime, alg)
 	}
 
 	scoped, roles, err := s.confineToClient(ctx, p, client)
 	if err != nil {
 		return "", err
 	}
-	return s.Auth.GenerateIDTokenWithRoles(scoped, clientIDForAud, nonce, roles, authTime)
+	return s.Auth.GenerateIDTokenWithRoles(scoped, clientIDForAud, nonce, roles, authTime, alg)
+}
+
+// idTokenAlgOf is the client's chosen ID-token signing algorithm ("" = default).
+func idTokenAlgOf(client *auth.OAuthClient) string {
+	if client == nil {
+		return ""
+	}
+	return client.IDTokenSignedResponseAlg
+}
+
+// logUnavailableIDTokenAlg names the cause of the server_error a client gets
+// when it is set to an ID-token algorithm this server holds no key for.
+func logUnavailableIDTokenAlg(ctx context.Context, err error, clientID, alg string) {
+	if errors.Is(err, authservice.ErrSigningAlgUnavailable) {
+		slog.ErrorContext(ctx, "ID token not issued: the client's id_token_signed_response_alg has no signing key on this server (configure FLOWCATALYST_JWT_MLDSA_PRIVATE_KEY, or set the client back to RS256)",
+			"client_id", clientID, "alg", alg)
+	}
 }
 
 // confineToClient returns the principal as an app-scoped client is entitled to

@@ -20,6 +20,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/pushgw"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 )
 
@@ -69,9 +70,15 @@ func startPushIfEnabled(ctx context.Context, r chi.Router, pool *pgxpool.Pool, c
 			return nil, err
 		}
 		var err error
+		var keysBG func(context.Context)
 		pa = &PushAuth{}
-		if pa.Provider, pa.Auth, err = newAuthCore(cfg, principal.NewRepository(pool), role.NewRepository(pool)); err != nil {
+		// A standalone gateway reads the keyring the API processes rotate; it
+		// never rotates itself.
+		if pa.Provider, pa.Auth, keysBG, err = newAuthCore(cfg, pool, principal.NewRepository(pool), role.NewRepository(pool), false); err != nil {
 			return nil, fmt.Errorf("push gateway: %w", err)
+		}
+		if keysBG != nil {
+			keysBG(ctx)
 		}
 	}
 	csrf, err := platformmw.SessionCSRFChecker(publicOrigins(cfg.JWTIssuer))
@@ -120,6 +127,10 @@ func startPushIfEnabled(ctx context.Context, r chi.Router, pool *pgxpool.Pool, c
 // settings as the platform's. A development process (FLOWCATALYST_DEV_MODE) may generate one.
 func requireStandaloneSigningKey(cfg EnvCfg) error {
 	if SigningKeyConfigured(cfg.JWTSigningKeyPath) || cfg.RouterDevMode {
+		return nil
+	}
+	// With the keyring the gateway reads the platform's keys from the database.
+	if mode, err := keyStoreMode(os.Getenv(encryption.EnvAppKey) != ""); err == nil && mode == KeyStoreDatabase {
 		return nil
 	}
 	return errors.New("push gateway: FC_PLATFORM_ENABLED is off and no JWT signing key is configured; " +

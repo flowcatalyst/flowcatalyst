@@ -33,8 +33,6 @@ import (
 	functionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mfa"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/notify"
-	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
-	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/email"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
@@ -51,25 +49,28 @@ import (
 type serviceSet struct {
 	// fieldPhotos is the one image processor of the field-worker photos (the
 	// admin API, the console and the device protocol share its decode slots).
-	fieldPhotos         *imageproc.Processor
-	authProvider        *provider.Provider
-	authSvc             *authservice.AuthService
-	encSvc              *encryption.Service
-	rlStore             ratelimit.Store
-	rlPolicies          ratelimit.Policies
-	oauthTokenIPGov     *ratelimit.Governor
-	oauthTokenClientGov *ratelimit.Governor
-	oauthTokenEP        *oauthapi.State
-	webauthnService     *webauthn.Service
-	emailSvc            email.Service
-	platformName        func(context.Context) string
-	mfaSvc              *mfa.Service
-	mfaTokens           *mfatoken.Issuer
-	notifier            *notify.Notifier
-	twofaPolicy         twofa.Policy
-	loginEP             *login.Endpoint
-	principalVersions   *versioncache.Reader
-	functionArtifacts   artifact.Store
+	fieldPhotos  *imageproc.Processor
+	authProvider *provider.Provider
+	authSvc      *authservice.AuthService
+	encSvc       *encryption.Service
+	// signingKeysBackground reloads (and, here, rotates) the JWT keyring; nil
+	// with configuration-held keys. Run starts it.
+	signingKeysBackground func(context.Context)
+	rlStore               ratelimit.Store
+	rlPolicies            ratelimit.Policies
+	oauthTokenIPGov       *ratelimit.Governor
+	oauthTokenClientGov   *ratelimit.Governor
+	oauthTokenEP          *oauthapi.State
+	webauthnService       *webauthn.Service
+	emailSvc              email.Service
+	platformName          func(context.Context) string
+	mfaSvc                *mfa.Service
+	mfaTokens             *mfatoken.Issuer
+	notifier              *notify.Notifier
+	twofaPolicy           twofa.Policy
+	loginEP               *login.Endpoint
+	principalVersions     *versioncache.Reader
+	functionArtifacts     artifact.Store
 	// appUpdateStore holds phone-app update files and appUpdateKeys signs
 	// their manifests (docs/app-updates-design.md sections 7 and 9).
 	appUpdateStore artifact.Store
@@ -144,10 +145,11 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 
 	// ── Auth provider (claims projection + session JWTs) and the hand-rolled
 	// OAuth token service (/oauth/token) ───────────────────────────────
-	authProvider, authSvc, err := newAuthCore(cfg, repos.principalRepo, repos.roleRepo)
+	authProvider, authSvc, keysBG, err := newAuthCore(cfg, pool, repos.principalRepo, repos.roleRepo, true)
 	if err != nil {
 		return nil, err
 	}
+	svcs.signingKeysBackground = keysBG
 	svcs.authProvider = authProvider
 	svcs.authSvc = authSvc
 	// Sign-out ends the principal's push streams (the gateway listens for it wherever it runs).
@@ -279,8 +281,8 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 	// the password-reset mailer. mfaSvc carries TOTP/email-PIN/recovery-code/
 	// trusted-device logic; TOTP secrets are encrypted with encSvc (TOTP
 	// degrades gracefully if no key). mfaTokens signs the short-lived
-	// pending/enroll tokens with a secret derived from the session-signing key
-	// (rejected by the RS256 middleware).
+	// pending/enroll tokens with a secret derived from the app key (see
+	// newMFATokenIssuer); the session middleware refuses them.
 	svcs.emailSvc = email.FromEnv()
 	// Resolve the configurable platform/brand name live for the authenticator-app
 	// issuer and security emails (re-read per use, so a change applies instantly).
@@ -288,7 +290,10 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 	mfaCfg := mfa.DefaultConfig()
 	mfaCfg.PlatformName = svcs.platformName
 	svcs.mfaSvc = mfa.NewService(mfa.NewRepository(pool), svcs.encSvc, svcs.emailSvc, mfaCfg)
-	svcs.mfaTokens = mfatoken.NewIssuer(authProvider.SigningKey(), authProvider.Issuer())
+	svcs.mfaTokens, err = newMFATokenIssuer(cfg, authProvider.Issuer())
+	if err != nil {
+		return nil, err
+	}
 	svcs.notifier = notify.New(svcs.emailSvc).WithName(svcs.platformName)
 	svcs.twofaPolicy = twofa.Policy{Mappings: repos.edmRepo, IDPs: repos.idpRepo}
 
@@ -429,45 +434,4 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 	}
 
 	return svcs, nil
-}
-
-// newAuthCore builds the auth provider (claims projection and session JWTs) and the token
-// service (/oauth/token, field tokens) from the one signing key. SigningKey is supplied via
-// cfg.JWTSigningKeyPath in production. In dev we fall back to a generated ephemeral key so the
-// binary can boot without filesystem deps. See fcdev for the persistent-key path used by local
-// development. The push gateway builds the same pair when it runs without the platform API.
-func newAuthCore(cfg EnvCfg, principals *principal.Repository, roles *role.Repository) (*provider.Provider, *authservice.AuthService, error) {
-	signingKey := LoadSigningKeyOrEphemeral(cfg.JWTSigningKeyPath)
-	authProvider, err := provider.NewProvider(provider.Config{
-		Issuer: cfg.JWTIssuer,
-		// Must match authservice's access-token `aud` below so bearers it
-		// mints validate, while OIDC ID tokens (aud = an RP's client_id,
-		// same signing key) are rejected by the middleware.
-		Audience:   cfg.JWTIssuer,
-		SigningKey: signingKey,
-	}, principals, roles)
-	if err != nil {
-		return nil, nil, fmt.Errorf("auth provider init: %w", err)
-	}
-	// authservice signs/validates with the same RSA key the auth provider
-	// loaded, so the JWKS + session-cookie paths line up.
-	// cfg.JWTPreviousPublicKey is the validation-only previous public key
-	// for zero-downtime key rotation — tokens signed with the prior key
-	// still verify (see envcfg.go normalizedPreviousPublicKey).
-	authSvc, err := authservice.New(authservice.Config{
-		Issuer:                  cfg.JWTIssuer,
-		Audience:                cfg.JWTIssuer,
-		RSAPrivateKeyPEM:        string(signingKey),
-		RSAPublicKeyPreviousPEM: cfg.JWTPreviousPublicKey,
-		// Token responses derive expires_in from this, so raising it moves
-		// both the minted exp and the advertised lifetime together.
-		AccessTokenExpirySecs:  int64(cfg.AccessTokenTTLSecs),
-		SessionTokenExpirySecs: int64(cfg.SessionTTLSecs),
-		RefreshTokenExpirySecs: int64(cfg.RefreshTokenTTLSecs),
-		IDTokenExpirySecs:      300,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("authservice init: %w", err)
-	}
-	return authProvider, authSvc, nil
 }

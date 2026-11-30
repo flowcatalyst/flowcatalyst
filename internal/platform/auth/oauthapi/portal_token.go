@@ -79,8 +79,9 @@ func (s *State) redeemPortalCode(w http.ResponseWriter, r *http.Request, code *g
 	}
 	var idToken *string
 	if scopeHas(scope, "openid") {
-		t, terr := s.Auth.GeneratePortalIDToken(synth, string(code.ClientID), code.Nonce, code.AuthTime, portal)
+		t, terr := s.Auth.GeneratePortalIDToken(synth, string(code.ClientID), code.Nonce, code.AuthTime, portal, client.IDTokenSignedResponseAlg)
 		if terr != nil {
+			logUnavailableIDTokenAlg(r.Context(), terr, client.ClientID, client.IDTokenSignedResponseAlg)
 			writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 			return
 		}

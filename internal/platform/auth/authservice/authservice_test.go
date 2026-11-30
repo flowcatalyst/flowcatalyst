@@ -15,6 +15,7 @@ import (
 	fcrole "github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 )
@@ -256,12 +257,19 @@ func TestKeyRotationValidatesPreviousKey(t *testing.T) {
 
 func TestKeyIDIsDeterministicSHA256Prefix(t *testing.T) {
 	_, pub := genRSAPEMs(t)
+	// The kid of a key configured as canonical PKIX PEM is the SHA-256 prefix
+	// of that text — the live kid of every deployment, which must not move.
 	want := independentKeyID(pub)
-	if got := generateKeyID(pub); got != want {
-		t.Errorf("kid = %q, want %q", got, want)
+	key, err := jwtkeys.ParsePublic(jwtkeys.RS256, "", []byte(pub))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(generateKeyID(pub)) != 22 {
-		t.Errorf("kid length = %d, want 22 (base64url of 16 bytes)", len(generateKeyID(pub)))
+	kid := jwtkeys.LegacyRSAKeyID(key.Public.(*rsa.PublicKey))
+	if kid != want {
+		t.Errorf("kid = %q, want %q", kid, want)
+	}
+	if len(kid) != 22 {
+		t.Errorf("kid length = %d, want 22 (base64url of 16 bytes)", len(kid))
 	}
 }
 
@@ -295,7 +303,7 @@ func TestIDTokenShape(t *testing.T) {
 
 func TestGenerateIDTokenWithRolesOverridesRolesClaim(t *testing.T) {
 	svc := newRS256(t)
-	tok, err := svc.GenerateIDTokenWithRoles(anchorUser(), "clt_rp", nil, []string{"za-logistics:orders-admin"}, time.Time{})
+	tok, err := svc.GenerateIDTokenWithRoles(anchorUser(), "clt_rp", nil, []string{"za-logistics:orders-admin"}, time.Time{}, "")
 	if err != nil {
 		t.Fatalf("generate id token: %v", err)
 	}
@@ -308,7 +316,7 @@ func TestGenerateIDTokenWithRolesOverridesRolesClaim(t *testing.T) {
 
 func TestGenerateIDTokenWithRolesEmptyStaysEmptyArray(t *testing.T) {
 	svc := newRS256(t)
-	tok, err := svc.GenerateIDTokenWithRoles(anchorUser(), "clt_rp", nil, nil, time.Time{})
+	tok, err := svc.GenerateIDTokenWithRoles(anchorUser(), "clt_rp", nil, nil, time.Time{}, "")
 	if err != nil {
 		t.Fatalf("generate id token: %v", err)
 	}
@@ -464,7 +472,7 @@ func TestIDTokenAuthTimeAndUpdatedAt(t *testing.T) {
 	p := anchorUser()
 	p.UpdatedAt = modifiedAt
 
-	tok, err := svc.GenerateIDTokenWithRoles(p, "clt_rp", nil, nil, signedInAt)
+	tok, err := svc.GenerateIDTokenWithRoles(p, "clt_rp", nil, nil, signedInAt, "")
 	if err != nil {
 		t.Fatalf("GenerateIDTokenWithRoles: %v", err)
 	}
@@ -479,7 +487,7 @@ func TestIDTokenAuthTimeAndUpdatedAt(t *testing.T) {
 
 	// A caller that cannot determine the sign-in time passes the zero value
 	// and gets now — a fallback, not a silent lie about a known time.
-	tok, err = svc.GenerateIDTokenWithRoles(p, "clt_rp", nil, nil, time.Time{})
+	tok, err = svc.GenerateIDTokenWithRoles(p, "clt_rp", nil, nil, time.Time{}, "")
 	if err != nil {
 		t.Fatalf("GenerateIDTokenWithRoles: %v", err)
 	}
@@ -574,7 +582,7 @@ func TestPortalSubjectTokens(t *testing.T) {
 		t.Errorf("email = %v", claims.Email)
 	}
 
-	idTok, err := svc.GeneratePortalIDToken(sub, "oauth-client", nil, time.Time{}, PortalIDClaims{})
+	idTok, err := svc.GeneratePortalIDToken(sub, "oauth-client", nil, time.Time{}, PortalIDClaims{}, "")
 	if err != nil {
 		t.Fatalf("id token: %v", err)
 	}

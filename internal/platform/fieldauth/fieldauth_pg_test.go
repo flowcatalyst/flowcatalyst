@@ -85,10 +85,7 @@ func (e *env) introspectActive(h http.Handler, token string) bool {
 // jwksServer serves the platform's JWKS the way /.well-known/jwks.json does,
 // so the SDK verifier can be run against tokens the platform minted.
 func (e *env) jwksServer() *httptest.Server {
-	var keys []map[string]string
-	for _, k := range e.auth.AllJWKSKeys() {
-		keys = append(keys, map[string]string{"kty": "RSA", "alg": "RS256", "use": "sig", "kid": k.KeyID, "n": k.Components.N, "e": k.Components.E})
-	}
+	keys := e.auth.AllJWKSKeys()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	}))

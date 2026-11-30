@@ -192,7 +192,26 @@ rule for `x` and `y`. ID tokens from external identity providers are not covered
 F53). The SDKs' verifiers apply the same rule, and `api/field-fixtures/noncanonical.json` holds the
 re-spellings every field verifier must refuse (a token as `malformed`, a proof as `invalid_proof`).
 
-JWKS is served at `/.well-known/jwks.json`. The `client_credentials` grant at
+**Signing algorithms and keys.** Keys live in the platform's rotating keyring
+(docs/jwt-signing-keys.md); every token names its key in the `kid` header.
+
+- Access tokens: `RS256` (or `EdDSA` with `FC_JWT_ACCESS_TOKEN_ALG=EdDSA`). Field tokens and client
+  assertions: `RS256` always.
+- ID tokens: the OAuth client's `id_token_signed_response_alg`, which is `RS256` (default), `EdDSA`
+  (Ed25519, RFC 8037) or `ML-DSA-65` (FIPS 204, in JOSE as RFC 9802: pure ML-DSA over the JWS signing
+  input, empty context; a 3309-byte signature, about 4.4 KB as base64url). A client set to an
+  algorithm the server holds no key for gets `server_error` from `/oauth/token`, never an RS256 token.
+- Session cookies: `HS256` with a keyring kid, verified by the platform only. Cookies minted before the
+  keyring are `RS256` without a kid and verify until they expire.
+
+JWKS is served at `/.well-known/jwks.json`: every PENDING, ACTIVE and RETIRED public key, RSA
+(`kty=RSA`, `n`, `e`), then Ed25519 (`kty=OKP`, `crv=Ed25519`, `x`), then ML-DSA (`kty=AKP`,
+`alg=ML-DSA-65`, `pub` = the raw 1952-byte public key, base64url). A key appears before it signs (a day
+ahead) and stays after it stops (until every token it signed has expired); a verifier that sees an
+unknown `kid` should refetch. Discovery's `id_token_signing_alg_values_supported` lists the algorithms
+the server holds keys for. Generated keys' kids are RFC 7638 thumbprints; a key adopted from
+configuration keeps its earlier kid (the first 16 bytes of SHA-256 over its canonical PKIX PEM).
+One key is published once, under one kid. The `client_credentials` grant at
 `/oauth/token` returns `Cache-Control: no-store` and
 `Content-Type: application/json`.
 

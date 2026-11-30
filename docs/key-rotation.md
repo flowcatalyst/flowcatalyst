@@ -12,9 +12,13 @@ procedure for replacing it, and what each use of it does during the change.
 | Dispatch-job auth tokens (HKDF info `fc-dispatch-auth`) | `internal/server/subsystems.go`, `scheduler.DispatchAuthService` | The scheduler signs with the current key. `/api/dispatch/process` and `/api/dispatch/settled` accept a token signed under the current key or any previous one. Nothing is stored: a job on the queue carries its token until it is delivered, or until stale recovery puts it back to PENDING (15 minutes) and it is signed again. |
 | Field-worker PIN pepper (HKDF info `fc-field-pin`) | `internal/platform/fieldidentity/pin` | New hashes use the current pepper and store its id in `field_identities.pin_pepper_id`. Verification picks the pepper by that id, or tries the current pepper and then every previous one for hashes stored before ids existed. The first successful sign-in after a rotation re-hashes the PIN under the current pepper. |
 
-These do not derive from the app key and are not covered here: the JWT signing key
-(`FC_JWT_SIGNING_KEY_PATH`, with `FLOWCATALYST_JWT_PREVIOUS_PUBLIC_KEY` for its own
-rotation), `FC_PUSH_STREAM_SECRET`, the database credentials, and secrets held in a
+The JWT signing keyring's private keys (`jwt_signing_keys.private_key_ref`) are sealed
+with the app key and moved by `fc-server reencrypt` like every other secret; the keys
+themselves rotate on their own (docs/jwt-signing-keys.md). The 2FA pending-token secret
+derives from the app key (HKDF info `fc-mfa-token-v1`) and accepts previous keys.
+
+These do not derive from the app key and are not covered here: a JWT signing key held in
+configuration (`FC_JWT_KEY_STORE=config`), `FC_PUSH_STREAM_SECRET`, the database credentials, and secrets held in a
 secret manager (`aws-sm://`, `aws-ps://`, …).
 
 `FLOWCATALYST_APP_KEY_PREVIOUS` is a comma-separated list, so several keys can be

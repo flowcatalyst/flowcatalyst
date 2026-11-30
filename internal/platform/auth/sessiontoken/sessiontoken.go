@@ -6,7 +6,8 @@
 // live in auth/oauthapi; session tokens — minted on /auth/login,
 // validated by the auth middleware — live here.
 //
-// Wire format: RS256 JWT with the FlowCatalyst-standard claim shape:
+// Wire format: a JWT with the FlowCatalyst-standard claim shape, HS256 with a
+// keyring kid (RS256 before the keyring; those still verify until they expire):
 //
 //	{
 //	  "iss":   <Issuer>,
@@ -40,6 +41,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/compactjws"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 )
 
 // Claims is the payload sessiontoken mints + reads. Mirrors the
@@ -79,6 +81,8 @@ type Claims struct {
 	IssuedAt time.Time
 	// ExpiresAt is the token's `exp`; zero if it carried none.
 	ExpiresAt time.Time
+	// Alg is the verified token's JWS alg (set by Validate; Mint ignores it).
+	Alg string
 }
 
 // TokenUseIdentity is the "token_use" value marking an access token that
@@ -132,12 +136,24 @@ func IsAPIBearer(c *Claims) bool {
 	return c.TokenUse == TokenUseAPI || (c.TokenUse == "" && c.HasAudience)
 }
 
-// Mint signs a JWT with the supplied claims using key. ttl == 0 mints a
-// token with no expiry (use only in tests). Negative ttl mints an
-// already-expired token (also test-only). Session-cookie callers must
-// pass a positive ttl.
+// Mint signs a JWT with the supplied claims using an RSA key (RS256, no kid).
+// ttl == 0 mints a token with no expiry (use only in tests). Negative ttl mints
+// an already-expired token (also test-only). Session-cookie callers must pass a
+// positive ttl. The platform mints with MintWith; Mint remains for tests and
+// tools that hold one RSA key.
 func Mint(c Claims, key *rsa.PrivateKey, issuer string, ttl time.Duration) (string, error) {
 	if key == nil {
+		return "", errors.New("sessiontoken: signing key is nil")
+	}
+	return MintWith(c, jwtkeys.NewStatic([]jwtkeys.Key{{Alg: jwtkeys.RS256, Private: key, Public: &key.PublicKey}}, nil), jwtkeys.RS256, issuer, ttl)
+}
+
+// MintWith signs a session token with keys' signing key for alg, stamping its
+// kid. The platform signs session cookies HS256 with a keyring key: only the
+// platform verifies them, and an HMAC key is affected neither by advances in
+// factoring nor by quantum computers.
+func MintWith(c Claims, keys jwtkeys.Set, alg, issuer string, ttl time.Duration) (string, error) {
+	if keys == nil {
 		return "", errors.New("sessiontoken: signing key is nil")
 	}
 	if c.Subject == "" {
@@ -176,8 +192,7 @@ func Mint(c Claims, key *rsa.PrivateKey, issuer string, ttl time.Duration) (stri
 		mc["scope"] = strings.Join(c.Permissions, " ")
 	}
 
-	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, mc)
-	signed, err := tok.SignedString(key)
+	signed, err := jwtkeys.Sign(keys, alg, mc, nil)
 	if err != nil {
 		return "", fmt.Errorf("sessiontoken: sign: %w", err)
 	}
@@ -215,18 +230,24 @@ func Validate(token string, key *rsa.PublicKey, expect Expect) (*Claims, error) 
 	if key == nil {
 		return nil, errors.New("sessiontoken: verification key is nil")
 	}
+	return ValidateWith(token, jwtkeys.NewStatic(nil, []jwtkeys.Key{{Alg: jwtkeys.RS256, Public: key}}), []string{jwtkeys.RS256}, expect)
+}
+
+// ValidateWith is Validate over a key Set: a token verifies when its alg is
+// one of accept and a key of that alg (and kid) in keys verifies it. The
+// platform accepts RS256 and EdDSA bearers and HS256 session cookies (and
+// RS256 session cookies minted before the switch to HS256).
+func ValidateWith(token string, keys jwtkeys.Set, accept []string, expect Expect) (*Claims, error) {
+	if keys == nil {
+		return nil, errors.New("sessiontoken: verification key is nil")
+	}
 	// Only the issued spelling verifies: no other last character of the
 	// signature, no padding, no line break (compactjws).
 	if err := compactjws.Check(token); err != nil {
 		return nil, err
 	}
-	parsed, err := jwt.Parse(token, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodRSA); !ok {
-			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
-		}
-		return key, nil
-	},
-		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
+	parsed, err := jwt.Parse(token, jwtkeys.Keyfunc(keys, accept),
+		jwt.WithValidMethods(accept),
 		jwt.WithStrictDecoding(),
 	)
 	if err != nil {
@@ -245,6 +266,11 @@ func Validate(token string, key *rsa.PublicKey, expect Expect) (*Claims, error) 
 	// never a platform credential, whatever Expect asks for.
 	if stringClaim(mc, "token_use") == tokenUseClientAssertion {
 		return nil, errors.New("sessiontoken: a client assertion is not a platform credential")
+	}
+	// A half-authenticated 2FA token (mfatoken, HS256 like a session cookie
+	// but under another secret) carries "prp"; no platform credential does.
+	if _, ok := mc["prp"]; ok {
+		return nil, errors.New("sessiontoken: a 2FA pending/enrol token is not a platform credential")
 	}
 	if expect.Issuer != "" {
 		if iss := stringClaim(mc, "iss"); iss != expect.Issuer {
@@ -273,6 +299,7 @@ func Validate(token string, key *rsa.PublicKey, expect Expect) (*Claims, error) 
 		HostCookie:    boolClaim(mc, "host_cookie"),
 		IssuedAt:      unixClaim(mc, "iat"),
 		ExpiresAt:     unixClaim(mc, "exp"),
+		Alg:           parsed.Method.Alg(),
 	}
 	if out.Subject == "" {
 		return nil, errors.New("sessiontoken: token is missing sub claim")

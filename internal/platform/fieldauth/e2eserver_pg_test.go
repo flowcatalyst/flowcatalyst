@@ -76,10 +76,7 @@ func TestFieldJSE2EServer(t *testing.T) {
 	pmux := http.NewServeMux()
 	pmux.Handle("/field/", e.router)
 	pmux.HandleFunc("/jwks.json", func(w http.ResponseWriter, _ *http.Request) {
-		var keys []map[string]string
-		for _, k := range svc.AllJWKSKeys() {
-			keys = append(keys, map[string]string{"kty": "RSA", "use": "sig", "alg": "RS256", "kid": k.KeyID, "n": k.Components.N, "e": k.Components.E})
-		}
+		keys := svc.AllJWKSKeys()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	})

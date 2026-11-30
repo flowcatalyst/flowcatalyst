@@ -9,6 +9,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/envutil"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/compactjws"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
 
@@ -142,16 +143,9 @@ func (s *AuthService) GenerateFieldAccessToken(sub FieldSubject) (string, error)
 	if sub.ActorID != "" {
 		claims.Act = &FieldAct{Sub: sub.ActorID, Typ: sub.ActorType, Name: sub.ActorName}
 	}
-	tok := jwt.NewWithClaims(s.signingMethod, claims)
-	tok.Header["typ"] = FieldTokenType
-	if s.keyID != "" {
-		tok.Header["kid"] = s.keyID
-	}
-	signed, err := tok.SignedString(s.signKey)
-	if err != nil {
-		return "", fmt.Errorf("encode JWT: %w", err)
-	}
-	return signed, nil
+	// Field tokens are the default algorithm (RS256) by contract, whatever
+	// access tokens use: the field verifiers accept RS256 only.
+	return jwtkeys.Sign(s.keys, s.defaultAlg, claims, map[string]any{"typ": FieldTokenType})
 }
 
 // ValidateFieldToken verifies a field access token: signature (current key,
@@ -162,33 +156,25 @@ func (s *AuthService) ValidateFieldToken(token string) (*FieldAccessTokenClaims,
 	if err := compactjws.Check(token); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
 	}
-	keys := make([]any, 0, 1+len(s.previousKeys))
-	keys = append(keys, s.currentVerify)
-	for _, k := range s.previousKeys {
-		keys = append(keys, k.verifyKey)
-	}
-	var lastErr error
-	for _, vk := range keys {
-		claims := &FieldAccessTokenClaims{}
-		parsed, err := jwt.ParseWithClaims(token, claims,
-			func(*jwt.Token) (any, error) { return vk, nil },
-			jwt.WithValidMethods([]string{s.algorithm}),
-			jwt.WithIssuer(s.config.Issuer),
-			jwt.WithStrictDecoding(),
-		)
-		if err == nil {
-			if typ, _ := parsed.Header["typ"].(string); typ != FieldTokenType {
-				return nil, fmt.Errorf("%w: not a field token", ErrInvalidToken)
-			}
-			if claims.TokenUse != TokenUseField {
-				return nil, fmt.Errorf("%w: not a field token", ErrInvalidToken)
-			}
-			return claims, nil
-		}
+	accept := []string{s.defaultAlg}
+	claims := &FieldAccessTokenClaims{}
+	parsed, err := jwt.ParseWithClaims(token, claims,
+		jwtkeys.Keyfunc(s.keys, accept),
+		jwt.WithValidMethods(accept),
+		jwt.WithIssuer(s.config.Issuer),
+		jwt.WithStrictDecoding(),
+	)
+	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return nil, ErrTokenExpired
 		}
-		lastErr = err
+		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
 	}
-	return nil, fmt.Errorf("%w: %w", ErrInvalidToken, lastErr)
+	if typ, _ := parsed.Header["typ"].(string); typ != FieldTokenType {
+		return nil, fmt.Errorf("%w: not a field token", ErrInvalidToken)
+	}
+	if claims.TokenUse != TokenUseField {
+		return nil, fmt.Errorf("%w: not a field token", ErrInvalidToken)
+	}
+	return claims, nil
 }

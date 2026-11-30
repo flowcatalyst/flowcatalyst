@@ -498,6 +498,14 @@ type Querier interface {
 	// version names the entry: by its key, or as "config: true" (the ingestion's
 	// own code). jsonb_typeof keeps the string "true" from reading as the boolean.
 	IngestionsNamingConfig(ctx context.Context, arg IngestionsNamingConfigParams) ([]string, error)
+	JWTSigningKeyActivate(ctx context.Context, arg JWTSigningKeyActivateParams) error
+	JWTSigningKeyExists(ctx context.Context, kid string) (bool, error)
+	JWTSigningKeyExpire(ctx context.Context, arg JWTSigningKeyExpireParams) error
+	JWTSigningKeyInsert(ctx context.Context, arg JWTSigningKeyInsertParams) error
+	JWTSigningKeyRetire(ctx context.Context, arg JWTSigningKeyRetireParams) error
+	JWTSigningKeysAll(ctx context.Context) ([]JwtSigningKey, error)
+	// JWT signing keyring (migration 132, internal/platform/auth/signingkeys).
+	JWTSigningKeysLive(ctx context.Context) ([]JwtSigningKey, error)
 	OAuthClientDelete(ctx context.Context, id string) error
 	OAuthClientFindAll(ctx context.Context) ([]OauthClient, error)
 	OAuthClientFindByClientID(ctx context.Context, clientID string) (OauthClient, error)
