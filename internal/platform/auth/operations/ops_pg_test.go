@@ -638,6 +638,53 @@ func TestUpdateOAuthClient_HappyPath(t *testing.T) {
 	assert.Equal(t, "oc-upd-happy", got.ClientID, "client_id is immutable on update")
 }
 
+func TestOAuthClient_IDTokenSignedResponseAlg(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := auth.NewRepository(testpg.Pool(t)).OAuthClients
+	uow := testpg.NewUoW(t)
+
+	alg := "ML-DSA-65"
+	created, err := runAuthorized(uow, operations.CreateOAuthClient(repo, credentialpublish.Config{}),
+		operations.CreateOAuthClientCommand{ClientID: "oc-alg-rt", ClientName: "Alg", ClientType: "PUBLIC", IDTokenSignedResponseAlg: &alg})
+	require.NoError(t, err)
+	got, err := repo.FindByID(ctx, created.OAuthClientID)
+	require.NoError(t, err)
+	assert.Equal(t, auth.IDTokenAlgMLDSA65, got.IDTokenSignedResponseAlg, "round-trips")
+
+	// EdDSA round-trips via update.
+	ed := "EdDSA"
+	_, err = runAuthorized(uow, operations.UpdateOAuthClient(repo), operations.UpdateOAuthClientCommand{ID: created.OAuthClientID, IDTokenSignedResponseAlg: &ed})
+	require.NoError(t, err)
+	got, _ = repo.FindByID(ctx, created.OAuthClientID)
+	assert.Equal(t, auth.IDTokenAlgEdDSA, got.IDTokenSignedResponseAlg, "EdDSA round-trips")
+	back := "ML-DSA-65"
+	_, err = runAuthorized(uow, operations.UpdateOAuthClient(repo), operations.UpdateOAuthClientCommand{ID: created.OAuthClientID, IDTokenSignedResponseAlg: &back})
+	require.NoError(t, err)
+
+	// nil leaves it unchanged.
+	name := "Alg2"
+	_, err = runAuthorized(uow, operations.UpdateOAuthClient(repo), operations.UpdateOAuthClientCommand{ID: created.OAuthClientID, ClientName: &name})
+	require.NoError(t, err)
+	got, _ = repo.FindByID(ctx, created.OAuthClientID)
+	assert.Equal(t, auth.IDTokenAlgMLDSA65, got.IDTokenSignedResponseAlg)
+
+	// An unknown algorithm is rejected.
+	bad := "HS256"
+	_, err = runAuthorized(uow, operations.UpdateOAuthClient(repo), operations.UpdateOAuthClientCommand{ID: created.OAuthClientID, IDTokenSignedResponseAlg: &bad})
+	testpg.RequireUsecaseError(t, err, usecase.KindValidation, "INVALID_ID_TOKEN_SIGNING_ALG")
+	_, err = runAuthorized(uow, operations.CreateOAuthClient(repo, credentialpublish.Config{}),
+		operations.CreateOAuthClientCommand{ClientID: "oc-alg-bad", ClientName: "Bad", ClientType: "PUBLIC", IDTokenSignedResponseAlg: &bad})
+	testpg.RequireUsecaseError(t, err, usecase.KindValidation, "INVALID_ID_TOKEN_SIGNING_ALG")
+
+	// "" resets to the default.
+	empty := ""
+	_, err = runAuthorized(uow, operations.UpdateOAuthClient(repo), operations.UpdateOAuthClientCommand{ID: created.OAuthClientID, IDTokenSignedResponseAlg: &empty})
+	require.NoError(t, err)
+	got, _ = repo.FindByID(ctx, created.OAuthClientID)
+	assert.Empty(t, got.IDTokenSignedResponseAlg)
+}
+
 func TestUpdateOAuthClient_Errors(t *testing.T) {
 	t.Parallel()
 	repo := auth.NewRepository(testpg.Pool(t)).OAuthClients

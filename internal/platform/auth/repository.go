@@ -260,6 +260,7 @@ func (r *OAuthClientRepo) Persist(ctx context.Context, c *OAuthClient, tx *useca
 		PortalClientID:            c.PortalClientID,
 		ApiAccess:                 c.APIAccess,
 		PortalAppID:               c.PortalAppID,
+		IDTokenSignedResponseAlg:  idTokenAlgToDB(c.IDTokenSignedResponseAlg),
 	}); err != nil {
 		return fmt.Errorf("oauth_client persist: %w", err)
 	}
@@ -511,6 +512,7 @@ func rowToOAuthClient(row dbq.OauthClient) (*OAuthClient, error) {
 		PortalClientID:           row.PortalClientID,
 		PortalAppID:              row.PortalAppID,
 		APIAccess:                row.ApiAccess,
+		IDTokenSignedResponseAlg: deref(row.IDTokenSignedResponseAlg),
 		CreatedAt:                row.CreatedAt,
 		UpdatedAt:                row.UpdatedAt,
 		RedirectURIs:             []string{},
@@ -803,4 +805,19 @@ func rowToIdpMapping(row dbq.OauthIdpRoleMapping) *IdpRoleMapping {
 		CreatedAt:        row.CreatedAt,
 		UpdatedAt:        row.UpdatedAt,
 	}
+}
+
+// idTokenAlgToDB maps the entity's "" (default RS256) to NULL.
+func idTokenAlgToDB(alg string) *string {
+	if alg == "" {
+		return nil
+	}
+	return &alg
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

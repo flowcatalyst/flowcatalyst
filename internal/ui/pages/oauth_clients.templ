@@ -218,6 +218,7 @@ templ ocDrawerBody(d ocDetail) {
 					</span>
 				}
 			}
+			@kit.DetailField(kit.DetailFieldProps{Label: "ID Token Signing Algorithm", Value: d.IDTokenAlg})
 			@kit.DetailField(kit.DetailFieldProps{Label: "Associated Applications"}) {
 				@ocTags(d.Apps, kit.TagInfo, "No application restrictions")
 			}
@@ -436,6 +437,10 @@ templ ocField(f ocForm, key string) {
 				}
 				<p class="text-sm text-muted-foreground" data-show="$ocFormType === 'PUBLIC'" style="display: none">PKCE is always required for public clients</p>
 			</div>
+		case "idTokenSignedResponseAlg":
+			@kit.Field(f.fieldProps(key, "ID token signing algorithm", "Algorithm that signs ID tokens issued to this client. EdDSA (Ed25519) is small and fast and is not affected by advances in factoring; ML-DSA-65 is quantum-resistant (FIPS 204). The relying party's OIDC library must support the algorithm.", false)) {
+				@kit.Select(kit.SelectProps{ID: f.id(key), Name: key, Options: ocIDTokenAlgOptions, Selected: ocAlgSelected(f.IDTokenAlg), Invalid: f.fieldError(key) != "", DescribedBy: f.describedBy(key)})
+			}
 		case "applicationIds":
 			@ocMultiField(f, key, kit.MultiSelectProps{ID: f.id(key), Name: key, Label: "Associated Applications", Options: f.AppOptions, Selected: f.Apps, Placeholder: "Select applications (optional)", MaxLabels: 3, Chips: true, Search: true, Signal: "ocFormAppsQ", EmptyText: "No applications", DescribedBy: f.id(key) + "-help"}, ocAppsHelp(f))
 		case "portalClientId":

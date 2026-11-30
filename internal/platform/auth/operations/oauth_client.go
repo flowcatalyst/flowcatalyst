@@ -20,20 +20,21 @@ import (
 // ── Create ────────────────────────────────────────────────────────────────
 
 type CreateOAuthClientCommand struct {
-	ClientID               string   `json:"clientId"`
-	ClientName             string   `json:"clientName"`
-	ClientType             string   `json:"clientType"`
-	RedirectURIs           []string `json:"redirectUris,omitempty"`
-	PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris,omitempty"`
-	GrantTypes             []string `json:"grantTypes,omitempty"`
-	Scopes                 []string `json:"scopes,omitempty"`
-	AllowedOrigins         []string `json:"allowedOrigins,omitempty"`
-	ApplicationIDs         []string `json:"applicationIds,omitempty"`
-	PrincipalID            *string  `json:"principalId,omitempty"`
-	PKCERequired           *bool    `json:"pkceRequired,omitempty"`
-	PortalClientID         *string  `json:"portalClientId,omitempty"`
-	PortalAppID            *string  `json:"portalAppId,omitempty"`
-	APIAccess              *bool    `json:"apiAccess,omitempty"`
+	ClientID                 string   `json:"clientId"`
+	ClientName               string   `json:"clientName"`
+	ClientType               string   `json:"clientType"`
+	RedirectURIs             []string `json:"redirectUris,omitempty"`
+	PostLogoutRedirectURIs   []string `json:"postLogoutRedirectUris,omitempty"`
+	GrantTypes               []string `json:"grantTypes,omitempty"`
+	Scopes                   []string `json:"scopes,omitempty"`
+	AllowedOrigins           []string `json:"allowedOrigins,omitempty"`
+	ApplicationIDs           []string `json:"applicationIds,omitempty"`
+	PrincipalID              *string  `json:"principalId,omitempty"`
+	PKCERequired             *bool    `json:"pkceRequired,omitempty"`
+	PortalClientID           *string  `json:"portalClientId,omitempty"`
+	PortalAppID              *string  `json:"portalAppId,omitempty"`
+	APIAccess                *bool    `json:"apiAccess,omitempty"`
+	IDTokenSignedResponseAlg *string  `json:"idTokenSignedResponseAlg,omitempty"`
 	// PublishCredentials copies a CONFIDENTIAL client's id and secret to the
 	// configured store (docs/credential-publishing.md). nil takes the
 	// deployment's default, which a PUBLIC client or one wired to a service
@@ -57,6 +58,9 @@ func CreateOAuthClient(repo *auth.OAuthClientRepo, publish credentialpublish.Con
 			}
 			if _, ok := auth.ParseOAuthClientType(cmd.ClientType); !ok {
 				return usecase.Validation("INVALID_CLIENT_TYPE", "clientType must be PUBLIC or CONFIDENTIAL")
+			}
+			if err := validateIDTokenAlg(cmd.IDTokenSignedResponseAlg); err != nil {
+				return err
 			}
 			if _, err := publish.Want(cmd.PublishCredentials); err != nil {
 				return err
@@ -107,6 +111,9 @@ func CreateOAuthClient(repo *auth.OAuthClientRepo, publish credentialpublish.Con
 			}
 			if cmd.APIAccess != nil {
 				c.APIAccess = *cmd.APIAccess
+			}
+			if cmd.IDTokenSignedResponseAlg != nil {
+				c.IDTokenSignedResponseAlg = *cmd.IDTokenSignedResponseAlg
 			}
 			if err := validatePlaneFlags(c); err != nil {
 				return nil, err
@@ -179,18 +186,19 @@ func queueCreatePublication(ctx context.Context, repo *auth.OAuthClientRepo, pub
 // ── Update ────────────────────────────────────────────────────────────────
 
 type UpdateOAuthClientCommand struct {
-	ID                     string   `json:"id"`
-	ClientName             *string  `json:"clientName,omitempty"`
-	RedirectURIs           []string `json:"redirectUris,omitempty"`
-	PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris,omitempty"`
-	GrantTypes             []string `json:"grantTypes,omitempty"`
-	Scopes                 []string `json:"scopes,omitempty"`
-	AllowedOrigins         []string `json:"allowedOrigins,omitempty"`
-	ApplicationIDs         []string `json:"applicationIds,omitempty"`
-	PKCERequired           *bool    `json:"pkceRequired,omitempty"`
-	PortalClientID         *string  `json:"portalClientId,omitempty"`
-	PortalAppID            *string  `json:"portalAppId,omitempty"`
-	APIAccess              *bool    `json:"apiAccess,omitempty"`
+	ID                       string   `json:"id"`
+	ClientName               *string  `json:"clientName,omitempty"`
+	RedirectURIs             []string `json:"redirectUris,omitempty"`
+	PostLogoutRedirectURIs   []string `json:"postLogoutRedirectUris,omitempty"`
+	GrantTypes               []string `json:"grantTypes,omitempty"`
+	Scopes                   []string `json:"scopes,omitempty"`
+	AllowedOrigins           []string `json:"allowedOrigins,omitempty"`
+	ApplicationIDs           []string `json:"applicationIds,omitempty"`
+	PKCERequired             *bool    `json:"pkceRequired,omitempty"`
+	PortalClientID           *string  `json:"portalClientId,omitempty"`
+	PortalAppID              *string  `json:"portalAppId,omitempty"`
+	APIAccess                *bool    `json:"apiAccess,omitempty"`
+	IDTokenSignedResponseAlg *string  `json:"idTokenSignedResponseAlg,omitempty"`
 }
 
 // UpdateOAuthClient mutates the supplied fields and emits [OAuthClientUpdated].
@@ -204,6 +212,9 @@ func UpdateOAuthClient(repo *auth.OAuthClientRepo) usecaseop.Operation[UpdateOAu
 			}
 			if cmd.ClientName != nil && strings.TrimSpace(*cmd.ClientName) == "" {
 				return usecase.Validation("CLIENT_NAME_REQUIRED", "clientName cannot be empty")
+			}
+			if err := validateIDTokenAlg(cmd.IDTokenSignedResponseAlg); err != nil {
+				return err
 			}
 			return nil
 		},
@@ -259,6 +270,9 @@ func UpdateOAuthClient(repo *auth.OAuthClientRepo) usecaseop.Operation[UpdateOAu
 			}
 			if cmd.APIAccess != nil {
 				c.APIAccess = *cmd.APIAccess
+			}
+			if cmd.IDTokenSignedResponseAlg != nil {
+				c.IDTokenSignedResponseAlg = *cmd.IDTokenSignedResponseAlg
 			}
 			if err := validatePlaneFlags(c); err != nil {
 				return nil, err
@@ -548,3 +562,13 @@ func generateSecret() (plaintext, ref string, err error) {
 // OAuthClient.SetSecretRef. For orchestrations that create an OAuth client
 // inside their own transaction (e.g. portal-app provisioning).
 func GenerateClientSecret() (plaintext, ref string, err error) { return generateSecret() }
+
+// validateIDTokenAlg rejects an unknown id_token_signed_response_alg. nil
+// leaves it unchanged (update) or defaulted (create); "" is the default.
+func validateIDTokenAlg(alg *string) error {
+	if alg != nil && !auth.ValidIDTokenSigningAlg(*alg) {
+		return usecase.Validation("INVALID_ID_TOKEN_SIGNING_ALG",
+			"idTokenSignedResponseAlg must be one of "+auth.IDTokenAlgRS256+", "+auth.IDTokenAlgEdDSA+", "+auth.IDTokenAlgMLDSA65)
+	}
+	return nil
+}

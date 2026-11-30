@@ -1394,6 +1394,7 @@ type OauthClient struct {
 	PreviousSecretExpiresAt   *time.Time `db:"previous_secret_expires_at"`
 	PreviousSecretLastUsedAt  *time.Time `db:"previous_secret_last_used_at"`
 	PortalAppID               *string    `db:"portal_app_id"`
+	IDTokenSignedResponseAlg  *string    `db:"id_token_signed_response_alg"`
 }
 
 type OauthClientAllowedOrigin struct {

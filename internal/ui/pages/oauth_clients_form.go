@@ -37,6 +37,7 @@ const (
 var ocFieldCodes = map[string]string{
 	"CLIENT_NAME_REQUIRED":              "clientName",
 	"INVALID_CLIENT_TYPE":               "clientType",
+	"INVALID_ID_TOKEN_SIGNING_ALG":      "idTokenSignedResponseAlg",
 	"PORTAL_API_ACCESS_CONFLICT":        "apiAccess",
 	"PORTAL_APP_REQUIRES_PORTAL_CLIENT": "portalAppId",
 	"PORTAL_APP_CLIENT_MISMATCH":        "portalAppId",
@@ -44,6 +45,11 @@ var ocFieldCodes = map[string]string{
 
 // The SPA's option lists.
 var (
+	ocIDTokenAlgOptions = []kit.Option{
+		{Value: platformauth.IDTokenAlgRS256, Label: "RS256 (default)"},
+		{Value: platformauth.IDTokenAlgEdDSA, Label: "EdDSA (Ed25519)"},
+		{Value: platformauth.IDTokenAlgMLDSA65, Label: "ML-DSA-65 (post-quantum)"},
+	}
 	ocTypeOptions = []kit.Option{
 		{Value: string(platformauth.OAuthClientPublic), Label: "Public (SPA, Mobile)"},
 		{Value: string(platformauth.OAuthClientConfidential), Label: "Confidential (Server)"},
@@ -75,6 +81,8 @@ type ocForm struct {
 	Grants, Scopes, Apps                      []string
 	PKCE, APIAccess                           bool
 	PortalClient, PortalApp                   string
+	// IDTokenAlg is the ID-token signing algorithm; "" is the default, RS256.
+	IDTokenAlg string
 
 	Errs formErrors
 	Open bool
@@ -98,7 +106,7 @@ func (f ocForm) id(key string) string         { return fieldID(ocFormDialog, key
 func (f ocForm) fieldError(key string) string { return f.Errs.Fields[key] }
 
 func (f ocForm) keys() []string {
-	k := []string{"clientName", "redirectUris", "postLogoutRedirectUris", "allowedOrigins", "grantTypes", "defaultScopes", "pkceRequired", "applicationIds", "portalClientId", "portalAppId", "apiAccess"}
+	k := []string{"clientName", "redirectUris", "postLogoutRedirectUris", "allowedOrigins", "grantTypes", "defaultScopes", "pkceRequired", "idTokenSignedResponseAlg", "applicationIds", "portalClientId", "portalAppId", "apiAccess"}
 	if f.Edit {
 		return k
 	}
@@ -206,6 +214,7 @@ func submittedOCForm(r *http.Request, edit bool) ocForm {
 		Grants: saPosted(r.PostForm["grantTypes"]), Scopes: saPosted(r.PostForm["defaultScopes"]), Apps: saPosted(r.PostForm["applicationIds"]),
 		PKCE: r.PostFormValue("pkceRequired") == "true", APIAccess: r.PostFormValue("apiAccess") == "true",
 		PortalClient: strings.TrimSpace(r.PostFormValue("portalClientId")), PortalApp: strings.TrimSpace(r.PostFormValue("portalAppId")),
+		IDTokenAlg: ocAlgFromForm(r.PostFormValue("idTokenSignedResponseAlg")),
 	}
 }
 
@@ -445,7 +454,7 @@ func (h *OAuthClients) create(w http.ResponseWriter, r *http.Request) {
 	// The SPA's POST body: optional fields only when set; PKCE is always on
 	// for a public client; the portal app only with its owner.
 	cmd := authops.CreateOAuthClientCommand{
-		ClientName: f.Name, ClientType: f.Type, RedirectURIs: f.Redirects, GrantTypes: f.Grants, PKCERequired: &f.PKCE,
+		ClientName: f.Name, ClientType: f.Type, RedirectURIs: f.Redirects, GrantTypes: f.Grants, PKCERequired: &f.PKCE, IDTokenSignedResponseAlg: &f.IDTokenAlg,
 	}
 	if len(f.PostLogout) > 0 {
 		cmd.PostLogoutRedirectURIs = f.PostLogout
@@ -546,7 +555,7 @@ func (h *OAuthClients) editForm(w http.ResponseWriter, r *http.Request) {
 		Name: c.ClientName, Type: string(c.ClientType),
 		RedirectText: strings.Join(c.RedirectURIs, "\n"), PostLogoutText: strings.Join(c.PostLogoutRedirectURIs, "\n"), OriginsText: strings.Join(c.AllowedOrigins, "\n"),
 		Grants: slices.Clone(c.GrantTypes), Scopes: slices.Clone(c.Scopes), Apps: slices.Clone(c.ApplicationIDs),
-		PKCE: c.PKCERequired, APIAccess: c.APIAccess,
+		PKCE: c.PKCERequired, APIAccess: c.APIAccess, IDTokenAlg: c.IDTokenSignedResponseAlg,
 		PortalClient: deref(c.PortalClientID), PortalApp: deref(c.PortalAppID),
 	}
 	h.showForm(w, r, ac, f)
@@ -591,7 +600,7 @@ func (h *OAuthClients) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.Ops.Update(ctx, authops.UpdateOAuthClientCommand{
 		ID: id, ClientName: &f.Name, RedirectURIs: f.Redirects, PostLogoutRedirectURIs: f.PostLogout, AllowedOrigins: f.Origins,
-		GrantTypes: f.Grants, Scopes: nonNil(f.Scopes), ApplicationIDs: nonNil(f.Apps), PKCERequired: &f.PKCE,
+		GrantTypes: f.Grants, Scopes: nonNil(f.Scopes), ApplicationIDs: nonNil(f.Apps), PKCERequired: &f.PKCE, IDTokenSignedResponseAlg: &f.IDTokenAlg,
 		PortalClientID: &f.PortalClient, PortalAppID: &portalApp, APIAccess: &f.APIAccess,
 	}); err != nil {
 		f.Errs.apply(r, err, ocFieldCodes)
@@ -769,4 +778,23 @@ func ocCredentialsAttrs(persistent bool) templ.Attributes {
 		a["data-on:close"] = "el.remove()"
 	}
 	return a
+}
+
+// ocAlgFromForm maps the posted select to the stored form: the default
+// (RS256, or nothing posted) is "", so a client never pins it explicitly.
+// Anything else is passed through for the operation to reject.
+func ocAlgFromForm(v string) string {
+	v = strings.TrimSpace(v)
+	if v == platformauth.IDTokenAlgRS256 {
+		return ""
+	}
+	return v
+}
+
+// ocAlgSelected is the option the select shows: the default for "".
+func ocAlgSelected(alg string) string {
+	if alg == "" {
+		return platformauth.IDTokenAlgRS256
+	}
+	return alg
 }

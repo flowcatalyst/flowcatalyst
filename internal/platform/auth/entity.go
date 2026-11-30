@@ -105,9 +105,12 @@ type OAuthClient struct {
 	// tokens (roles/scope/applications narrowed to the client's
 	// ApplicationIDs) instead of identity-only tokens. Trusted first-party
 	// clients only; mutually exclusive with PortalClientID.
-	APIAccess bool      `json:"apiAccess"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	APIAccess bool `json:"apiAccess"`
+	// IDTokenSignedResponseAlg is the algorithm that signs this client's ID tokens
+	// (oauth_clients.id_token_signed_response_alg). "" means RS256.
+	IDTokenSignedResponseAlg string    `json:"idTokenSignedResponseAlg,omitempty"`
+	CreatedAt                time.Time `json:"createdAt"`
+	UpdatedAt                time.Time `json:"updatedAt"`
 	// Publish is the credential publishing the operation that changed this
 	// client wants queued; Persist hands it to credentialpublish.QueueInTx in the
 	// same transaction. Only the operations set it, so a loaded client saved
@@ -363,4 +366,22 @@ func (c *OAuthClient) UsablePreviousSecretRef() *string {
 		return nil
 	}
 	return c.PreviousSecretRef
+}
+
+// ID-token signing algorithms an OAuth client may select (OIDC
+// id_token_signed_response_alg). Empty means the default, RS256.
+const (
+	IDTokenAlgRS256   = "RS256"
+	IDTokenAlgEdDSA   = "EdDSA"
+	IDTokenAlgMLDSA65 = "ML-DSA-65"
+)
+
+// ValidIDTokenSigningAlg reports whether alg is a selectable ID-token signing
+// algorithm ("" counts: it means RS256).
+func ValidIDTokenSigningAlg(alg string) bool {
+	switch alg {
+	case "", IDTokenAlgRS256, IDTokenAlgEdDSA, IDTokenAlgMLDSA65:
+		return true
+	}
+	return false
 }

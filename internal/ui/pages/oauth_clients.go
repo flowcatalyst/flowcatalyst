@@ -414,6 +414,7 @@ type ocDetail struct {
 	Origins                  []string
 	Grants, Scopes           []string
 	PKCE                     bool
+	IDTokenAlg               string
 	Apps                     []string
 	PortalOwner              string
 	// PortalApp is the linked app's name and code, or its id when the app
@@ -460,7 +461,7 @@ func (h *OAuthClients) detailOf(ctx context.Context, ac *auth.AuthContext, c *pl
 	d := ocDetail{
 		ID: c.ID, Name: c.ClientName, ClientID: c.ClientID, Type: string(c.ClientType), Active: c.Active,
 		Redirects: c.RedirectURIs, PostLogout: c.PostLogoutRedirectURIs, Origins: c.AllowedOrigins,
-		Grants: c.GrantTypes, Scopes: c.Scopes, PKCE: c.PKCERequired, APIAccess: c.APIAccess,
+		Grants: c.GrantTypes, Scopes: c.Scopes, PKCE: c.PKCERequired, APIAccess: c.APIAccess, IDTokenAlg: ocAlgSelected(c.IDTokenSignedResponseAlg),
 		Created: c.CreatedAt, Updated: c.UpdatedAt,
 		EditHref: ocURL(c.ID) + "/edit", ActionBase: ocURL(c.ID), Perms: ocPermsFor(ac),
 		Confidential: c.ClientType == platformauth.OAuthClientConfidential,

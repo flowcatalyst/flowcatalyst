@@ -4137,6 +4137,15 @@
             },
             "type": "array"
           },
+          "idTokenSignedResponseAlg": {
+            "description": "Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg). Default RS256; EdDSA is Ed25519 (RFC 8037); ML-DSA-65 is post-quantum (FIPS 204).",
+            "enum": [
+              "RS256",
+              "EdDSA",
+              "ML-DSA-65"
+            ],
+            "type": "string"
+          },
           "pkceRequired": {
             "type": "boolean"
           },
@@ -11066,6 +11075,15 @@
           "id": {
             "type": "string"
           },
+          "idTokenSignedResponseAlg": {
+            "description": "Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg).",
+            "enum": [
+              "RS256",
+              "EdDSA",
+              "ML-DSA-65"
+            ],
+            "type": "string"
+          },
           "pkceRequired": {
             "type": "boolean"
           },
@@ -11114,6 +11132,7 @@
           "grantTypes",
           "defaultScopes",
           "pkceRequired",
+          "idTokenSignedResponseAlg",
           "applicationIds",
           "applications",
           "active",
@@ -18021,6 +18040,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "idTokenSignedResponseAlg": {
+            "description": "Algorithm that signs ID tokens issued to this client: RS256, EdDSA or ML-DSA-65. Empty string resets to the default (RS256); omitted keeps the current value.",
+            "type": "string"
           },
           "pkceRequired": {
             "type": "boolean"

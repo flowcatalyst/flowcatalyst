@@ -30,6 +30,9 @@ type CreateOAuthClientRequest struct {
 	// Pointer so an omitted value keeps the entity's type-derived default
 	// rather than forcing false.
 	PKCERequired *bool `json:"pkceRequired,omitempty"`
+	// IDTokenSignedResponseAlg selects the algorithm that signs ID tokens issued
+	// to this client. Omitted = RS256.
+	IDTokenSignedResponseAlg *string `json:"idTokenSignedResponseAlg,omitempty" enum:"RS256,EdDSA,ML-DSA-65" doc:"Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg). Default RS256; EdDSA is Ed25519 (RFC 8037); ML-DSA-65 is post-quantum (FIPS 204)."`
 	// PostLogoutRedirectURIs is the OIDC RP-Initiated Logout whitelist,
 	// persisted and validated by /auth/oidc/session/end.
 	PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris,omitempty"`
@@ -59,21 +62,22 @@ type CreateOAuthClientRequest struct {
 
 func (r CreateOAuthClientRequest) toCommand() operations.CreateOAuthClientCommand {
 	return operations.CreateOAuthClientCommand{
-		ClientName:             r.ClientName,
-		ClientType:             r.ClientType,
-		RedirectURIs:           r.RedirectURIs,
-		PostLogoutRedirectURIs: r.PostLogoutRedirectURIs,
-		GrantTypes:             r.GrantTypes,
-		Scopes:                 r.DefaultScopes,
-		AllowedOrigins:         r.AllowedOrigins,
-		ApplicationIDs:         r.ApplicationIDs,
-		PrincipalID:            r.PrincipalID,
-		PKCERequired:           r.PKCERequired,
-		PortalClientID:         r.PortalClientID,
-		PortalAppID:            r.PortalAppID,
-		APIAccess:              r.APIAccess,
-		PublishCredentials:     r.PublishCredentials,
-		PublishBasePath:        r.PublishBasePath,
+		ClientName:               r.ClientName,
+		ClientType:               r.ClientType,
+		RedirectURIs:             r.RedirectURIs,
+		PostLogoutRedirectURIs:   r.PostLogoutRedirectURIs,
+		GrantTypes:               r.GrantTypes,
+		Scopes:                   r.DefaultScopes,
+		AllowedOrigins:           r.AllowedOrigins,
+		ApplicationIDs:           r.ApplicationIDs,
+		PrincipalID:              r.PrincipalID,
+		PKCERequired:             r.PKCERequired,
+		IDTokenSignedResponseAlg: r.IDTokenSignedResponseAlg,
+		PortalClientID:           r.PortalClientID,
+		PortalAppID:              r.PortalAppID,
+		APIAccess:                r.APIAccess,
+		PublishCredentials:       r.PublishCredentials,
+		PublishBasePath:          r.PublishBasePath,
 	}
 }
 
@@ -94,6 +98,9 @@ type UpdateOAuthClientRequest struct {
 	ApplicationIDs []string `json:"applicationIds,omitempty"`
 	// PKCERequired toggles whether /oauth/authorize demands a code_challenge.
 	PKCERequired *bool `json:"pkceRequired,omitempty"`
+	// IDTokenSignedResponseAlg: RS256, EdDSA or ML-DSA-65; empty string resets to the
+	// default (RS256); omitted keeps. Validated by the operation.
+	IDTokenSignedResponseAlg *string `json:"idTokenSignedResponseAlg,omitempty" doc:"Algorithm that signs ID tokens issued to this client: RS256, EdDSA or ML-DSA-65. Empty string resets to the default (RS256); omitted keeps the current value."`
 	// PortalClientID marks this OAuth client as a portal entry point owned by
 	// that tenant client (empty string clears the flag; omitted keeps it).
 	PortalClientID *string `json:"portalClientId,omitempty"`
@@ -106,18 +113,19 @@ type UpdateOAuthClientRequest struct {
 
 func (r UpdateOAuthClientRequest) toCommand(id string) operations.UpdateOAuthClientCommand {
 	return operations.UpdateOAuthClientCommand{
-		ID:                     id,
-		ClientName:             r.ClientName,
-		RedirectURIs:           r.RedirectURIs,
-		PostLogoutRedirectURIs: r.PostLogoutRedirectURIs,
-		GrantTypes:             r.GrantTypes,
-		Scopes:                 r.DefaultScopes,
-		AllowedOrigins:         r.AllowedOrigins,
-		ApplicationIDs:         r.ApplicationIDs,
-		PKCERequired:           r.PKCERequired,
-		PortalClientID:         r.PortalClientID,
-		PortalAppID:            r.PortalAppID,
-		APIAccess:              r.APIAccess,
+		ID:                       id,
+		ClientName:               r.ClientName,
+		RedirectURIs:             r.RedirectURIs,
+		PostLogoutRedirectURIs:   r.PostLogoutRedirectURIs,
+		GrantTypes:               r.GrantTypes,
+		Scopes:                   r.DefaultScopes,
+		AllowedOrigins:           r.AllowedOrigins,
+		ApplicationIDs:           r.ApplicationIDs,
+		PKCERequired:             r.PKCERequired,
+		IDTokenSignedResponseAlg: r.IDTokenSignedResponseAlg,
+		PortalClientID:           r.PortalClientID,
+		PortalAppID:              r.PortalAppID,
+		APIAccess:                r.APIAccess,
 	}
 }
 
@@ -145,8 +153,11 @@ type OAuthClientResponse struct {
 	// DefaultScopes is the entity's Scopes slice (renamed for the SPA).
 	DefaultScopes []string `json:"defaultScopes"`
 	// PKCERequired mirrors the entity's pkce_required flag.
-	PKCERequired   bool     `json:"pkceRequired"`
-	ApplicationIDs []string `json:"applicationIds"`
+	PKCERequired bool `json:"pkceRequired"`
+	// IDTokenSignedResponseAlg is the effective ID-token signing algorithm
+	// (RS256 when none is set).
+	IDTokenSignedResponseAlg string   `json:"idTokenSignedResponseAlg" enum:"RS256,EdDSA,ML-DSA-65" doc:"Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg)."`
+	ApplicationIDs           []string `json:"applicationIds"`
 	// Applications is the {id, name} display form of ApplicationIDs,
 	// populated by State.fillApplicationRefs (a deleted application falls
 	// back to its id as the name). The SPA list page reads
@@ -211,6 +222,7 @@ func oauthClientFromEntity(c *auth.OAuthClient) OAuthClientResponse {
 		GrantTypes:                grants,
 		DefaultScopes:             scopes,
 		PKCERequired:              c.PKCERequired,
+		IDTokenSignedResponseAlg:  effectiveIDTokenAlg(c.IDTokenSignedResponseAlg),
 		ApplicationIDs:            appIDs,
 		Applications:              []OAuthClientApplicationRef{},
 		Active:                    c.Active,
@@ -468,4 +480,11 @@ func idpRoleMappingFromEntity(m *auth.IdpRoleMapping) IdpRoleMappingResponse {
 // IdpRoleMappingListResponse is the wire shape for GET /api/idp-role-mappings.
 type IdpRoleMappingListResponse struct {
 	Items []IdpRoleMappingResponse `json:"items"`
+}
+
+func effectiveIDTokenAlg(alg string) string {
+	if alg == "" {
+		return auth.IDTokenAlgRS256
+	}
+	return alg
 }

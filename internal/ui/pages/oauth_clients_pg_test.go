@@ -90,6 +90,7 @@ func TestOAuthClientsPageAgainstPostgres(t *testing.T) {
 		"clientName": {"UI OC one"}, "clientType": {"CONFIDENTIAL"}, "redirectUris": {"https://one.example.com/cb\nhttp://localhost:3000/cb"},
 		"postLogoutRedirectUris": {"https://one.example.com/bye"}, "allowedOrigins": {"https://one.example.com/"},
 		"grantTypes": {"authorization_code", "refresh_token"}, "defaultScopes": {"openid", "email"}, "pkceRequired": {"true"}, "applicationIds": {appID},
+		"idTokenSignedResponseAlg": {"ML-DSA-65"},
 	}})
 	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
 	one := byName("UI OC one")
@@ -100,6 +101,7 @@ func TestOAuthClientsPageAgainstPostgres(t *testing.T) {
 	assert.Equal(t, []string{"openid", "email"}, one.Scopes)
 	assert.Equal(t, []string{appID}, one.ApplicationIDs)
 	assert.True(t, one.PKCERequired)
+	assert.Equal(t, platformauth.IDTokenAlgMLDSA65, one.IDTokenSignedResponseAlg)
 	require.NotNil(t, one.SecretRef)
 	body := created.Body.String()
 	secret := secretIn(t, body, "oc-cred-1")
@@ -159,6 +161,7 @@ func TestOAuthClientsPageAgainstPostgres(t *testing.T) {
 	assert.Equal(t, []string{"https://p.example.com/cb2"}, edited.RedirectURIs)
 	assert.Empty(t, edited.ApplicationIDs)
 	assert.True(t, edited.PKCERequired, "a public client's PKCE stays on")
+	assert.Empty(t, edited.IDTokenSignedResponseAlg, "no alg posted = the default")
 
 	// Rotation: the 24-hour overlap keeps the old secret, the new one is shown once.
 	rot := as(admin, req{method: http.MethodPost, target: "/ui/oauth-clients/" + one.ID + "/rotate-secret", datastar: true, form: url.Values{"drawer": {one.ID}}})
