@@ -156,6 +156,12 @@ class OAuthClientResponseNormalizer implements DenormalizerInterface, Normalizer
         elseif (\array_key_exists('id', $data) && $data['id'] === null) {
             $object->setId(null);
         }
+        if (\array_key_exists('idTokenSignedResponseAlg', $data) && $data['idTokenSignedResponseAlg'] !== null) {
+            $object->setIdTokenSignedResponseAlg($data['idTokenSignedResponseAlg']);
+        }
+        elseif (\array_key_exists('idTokenSignedResponseAlg', $data) && $data['idTokenSignedResponseAlg'] === null) {
+            $object->setIdTokenSignedResponseAlg(null);
+        }
         if (\array_key_exists('pkceRequired', $data) && $data['pkceRequired'] !== null) {
             $object->setPkceRequired($data['pkceRequired']);
         }
@@ -291,6 +297,7 @@ class OAuthClientResponseNormalizer implements DenormalizerInterface, Normalizer
         }
         $dataArray['grantTypes'] = $values_4;
         $dataArray['id'] = $data->getId();
+        $dataArray['idTokenSignedResponseAlg'] = $data->getIdTokenSignedResponseAlg();
         $dataArray['pkceRequired'] = $data->getPkceRequired();
         if ($data->isInitialized('portalAppId') && null !== $data->getPortalAppId()) {
             $dataArray['portalAppId'] = $data->getPortalAppId();

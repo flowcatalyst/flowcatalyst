@@ -126,6 +126,14 @@ class CreateOAuthClientRequestNormalizer implements DenormalizerInterface, Norma
             $object->setGrantTypes(null);
             unset($data['grantTypes']);
         }
+        if (\array_key_exists('idTokenSignedResponseAlg', $data) && $data['idTokenSignedResponseAlg'] !== null) {
+            $object->setIdTokenSignedResponseAlg($data['idTokenSignedResponseAlg']);
+            unset($data['idTokenSignedResponseAlg']);
+        }
+        elseif (\array_key_exists('idTokenSignedResponseAlg', $data) && $data['idTokenSignedResponseAlg'] === null) {
+            $object->setIdTokenSignedResponseAlg(null);
+            unset($data['idTokenSignedResponseAlg']);
+        }
         if (\array_key_exists('pkceRequired', $data) && $data['pkceRequired'] !== null) {
             $object->setPkceRequired($data['pkceRequired']);
             unset($data['pkceRequired']);
@@ -240,6 +248,9 @@ class CreateOAuthClientRequestNormalizer implements DenormalizerInterface, Norma
                 $values_3[] = $value_3;
             }
             $dataArray['grantTypes'] = $values_3;
+        }
+        if ($data->isInitialized('idTokenSignedResponseAlg') && null !== $data->getIdTokenSignedResponseAlg()) {
+            $dataArray['idTokenSignedResponseAlg'] = $data->getIdTokenSignedResponseAlg();
         }
         if ($data->isInitialized('pkceRequired') && null !== $data->getPkceRequired()) {
             $dataArray['pkceRequired'] = $data->getPkceRequired();

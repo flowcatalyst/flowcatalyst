@@ -67,6 +67,12 @@ class OAuthClientResponse
      */
     protected $id;
     /**
+     * Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg).
+     *
+     * @var string|null
+     */
+    protected $idTokenSignedResponseAlg;
+    /**
      * @var bool|null
      */
     protected $pkceRequired;
@@ -338,6 +344,28 @@ class OAuthClientResponse
     {
         $this->initialized['id'] = true;
         $this->id = $id;
+        return $this;
+    }
+    /**
+     * Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg).
+     *
+     * @return string|null
+     */
+    public function getIdTokenSignedResponseAlg(): ?string
+    {
+        return $this->idTokenSignedResponseAlg;
+    }
+    /**
+     * Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg).
+     *
+     * @param string|null $idTokenSignedResponseAlg
+     *
+     * @return self
+     */
+    public function setIdTokenSignedResponseAlg(?string $idTokenSignedResponseAlg): self
+    {
+        $this->initialized['idTokenSignedResponseAlg'] = true;
+        $this->idTokenSignedResponseAlg = $idTokenSignedResponseAlg;
         return $this;
     }
     /**

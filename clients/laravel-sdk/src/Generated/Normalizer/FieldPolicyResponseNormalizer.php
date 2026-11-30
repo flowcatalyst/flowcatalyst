@@ -94,6 +94,16 @@ class FieldPolicyResponseNormalizer implements DenormalizerInterface, Normalizer
         elseif (\array_key_exists('isDefault', $data) && $data['isDefault'] === null) {
             $object->setIsDefault(null);
         }
+        if (\array_key_exists('lockedMembers', $data) && $data['lockedMembers'] !== null) {
+            $values = [];
+            foreach ($data['lockedMembers'] as $value) {
+                $values[] = $value;
+            }
+            $object->setLockedMembers($values);
+        }
+        elseif (\array_key_exists('lockedMembers', $data) && $data['lockedMembers'] === null) {
+            $object->setLockedMembers(null);
+        }
         if (\array_key_exists('personalIdleSecs', $data) && $data['personalIdleSecs'] !== null) {
             $object->setPersonalIdleSecs($data['personalIdleSecs']);
         }
@@ -212,6 +222,11 @@ class FieldPolicyResponseNormalizer implements DenormalizerInterface, Normalizer
         $dataArray['hardLockThreshold'] = $data->getHardLockThreshold();
         $dataArray['impersonationMaxSecs'] = $data->getImpersonationMaxSecs();
         $dataArray['isDefault'] = $data->getIsDefault();
+        $values = [];
+        foreach ($data->getLockedMembers() as $value) {
+            $values[] = $value;
+        }
+        $dataArray['lockedMembers'] = $values;
         $dataArray['personalIdleSecs'] = $data->getPersonalIdleSecs();
         $dataArray['photosEnabled'] = $data->getPhotosEnabled();
         $dataArray['pinMinLength'] = $data->getPinMinLength();

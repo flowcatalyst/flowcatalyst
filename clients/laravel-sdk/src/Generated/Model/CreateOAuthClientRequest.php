@@ -52,6 +52,12 @@ class CreateOAuthClientRequest implements AdditionalPropertiesInterface
      */
     protected $grantTypes;
     /**
+     * Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg). Default RS256; EdDSA is Ed25519 (RFC 8037); ML-DSA-65 is post-quantum (FIPS 204).
+     *
+     * @var string|null
+     */
+    protected $idTokenSignedResponseAlg;
+    /**
      * @var bool|null
      */
     protected $pkceRequired;
@@ -240,6 +246,28 @@ class CreateOAuthClientRequest implements AdditionalPropertiesInterface
         return $this;
     }
     /**
+     * Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg). Default RS256; EdDSA is Ed25519 (RFC 8037); ML-DSA-65 is post-quantum (FIPS 204).
+     *
+     * @return string|null
+     */
+    public function getIdTokenSignedResponseAlg(): ?string
+    {
+        return $this->idTokenSignedResponseAlg;
+    }
+    /**
+     * Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg). Default RS256; EdDSA is Ed25519 (RFC 8037); ML-DSA-65 is post-quantum (FIPS 204).
+     *
+     * @param string|null $idTokenSignedResponseAlg
+     *
+     * @return self
+     */
+    public function setIdTokenSignedResponseAlg(?string $idTokenSignedResponseAlg): self
+    {
+        $this->initialized['idTokenSignedResponseAlg'] = true;
+        $this->idTokenSignedResponseAlg = $idTokenSignedResponseAlg;
+        return $this;
+    }
+    /**
      * @return bool|null
      */
     public function getPkceRequired(): ?bool
@@ -393,6 +421,6 @@ class CreateOAuthClientRequest implements AdditionalPropertiesInterface
     }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'clientType' => ['clientType', 'getClientType', 'setClientType'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'principalId' => ['principalId', 'getPrincipalId', 'setPrincipalId'], 'publishBasePath' => ['publishBasePath', 'getPublishBasePath', 'setPublishBasePath'], 'publishCredentials' => ['publishCredentials', 'getPublishCredentials', 'setPublishCredentials'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'clientType' => ['clientType', 'getClientType', 'setClientType'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'idTokenSignedResponseAlg' => ['idTokenSignedResponseAlg', 'getIdTokenSignedResponseAlg', 'setIdTokenSignedResponseAlg'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'principalId' => ['principalId', 'getPrincipalId', 'setPrincipalId'], 'publishBasePath' => ['publishBasePath', 'getPublishBasePath', 'setPublishBasePath'], 'publishCredentials' => ['publishCredentials', 'getPublishCredentials', 'setPublishCredentials'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
     }
 }

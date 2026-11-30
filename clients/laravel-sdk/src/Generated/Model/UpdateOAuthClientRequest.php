@@ -46,6 +46,12 @@ class UpdateOAuthClientRequest implements AdditionalPropertiesInterface
      */
     protected $grantTypes;
     /**
+     * Algorithm that signs ID tokens issued to this client: RS256, EdDSA or ML-DSA-65. Empty string resets to the default (RS256); omitted keeps the current value.
+     *
+     * @var string|null
+     */
+    protected $idTokenSignedResponseAlg;
+    /**
      * @var bool|null
      */
     protected $pkceRequired;
@@ -196,6 +202,28 @@ class UpdateOAuthClientRequest implements AdditionalPropertiesInterface
         return $this;
     }
     /**
+     * Algorithm that signs ID tokens issued to this client: RS256, EdDSA or ML-DSA-65. Empty string resets to the default (RS256); omitted keeps the current value.
+     *
+     * @return string|null
+     */
+    public function getIdTokenSignedResponseAlg(): ?string
+    {
+        return $this->idTokenSignedResponseAlg;
+    }
+    /**
+     * Algorithm that signs ID tokens issued to this client: RS256, EdDSA or ML-DSA-65. Empty string resets to the default (RS256); omitted keeps the current value.
+     *
+     * @param string|null $idTokenSignedResponseAlg
+     *
+     * @return self
+     */
+    public function setIdTokenSignedResponseAlg(?string $idTokenSignedResponseAlg): self
+    {
+        $this->initialized['idTokenSignedResponseAlg'] = true;
+        $this->idTokenSignedResponseAlg = $idTokenSignedResponseAlg;
+        return $this;
+    }
+    /**
      * @return bool|null
      */
     public function getPkceRequired(): ?bool
@@ -287,6 +315,6 @@ class UpdateOAuthClientRequest implements AdditionalPropertiesInterface
     }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'idTokenSignedResponseAlg' => ['idTokenSignedResponseAlg', 'getIdTokenSignedResponseAlg', 'setIdTokenSignedResponseAlg'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
     }
 }

@@ -344,6 +344,20 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\FieldLinkedPrincipalRef::class => \FlowCatalyst\Generated\Normalizer\FieldLinkedPrincipalRefNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\FieldPolicyApplicationResponse::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyApplicationResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FieldPolicyBoolMember::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyBoolMemberNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FieldPolicyIntMember::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyIntMemberNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FieldPolicyMembers::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyMembersNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FieldPolicyOverrideListResponse::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyOverrideListResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FieldPolicyOverrideSummary::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyOverrideSummaryNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FieldPolicyOverrideValues::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyOverrideValuesNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\FieldPolicyResponse::class => \FlowCatalyst\Generated\Normalizer\FieldPolicyResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\FieldSignInCodeResponse::class => \FlowCatalyst\Generated\Normalizer\FieldSignInCodeResponseNormalizer::class,
@@ -544,6 +558,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\OffsetPageScheduledJobResponse::class => \FlowCatalyst\Generated\Normalizer\OffsetPageScheduledJobResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\PatchFieldPolicyOverrideRequest::class => \FlowCatalyst\Generated\Normalizer\PatchFieldPolicyOverrideRequestNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\PermissionListResponse::class => \FlowCatalyst\Generated\Normalizer\PermissionListResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\PermissionResponse::class => \FlowCatalyst\Generated\Normalizer\PermissionResponseNormalizer::class,
@@ -629,6 +645,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\PutAliasRequest::class => \FlowCatalyst\Generated\Normalizer\PutAliasRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\PutAliasResponse::class => \FlowCatalyst\Generated\Normalizer\PutAliasResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\PutFieldPolicyLocksRequest::class => \FlowCatalyst\Generated\Normalizer\PutFieldPolicyLocksRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\PutFieldPolicyRequest::class => \FlowCatalyst\Generated\Normalizer\PutFieldPolicyRequestNormalizer::class,
         

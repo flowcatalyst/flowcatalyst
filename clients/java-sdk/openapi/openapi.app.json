@@ -2245,6 +2245,9 @@
           "alg": {
             "type": "string"
           },
+          "crv": {
+            "type": "string"
+          },
           "e": {
             "type": "string"
           },
@@ -2257,7 +2260,13 @@
           "n": {
             "type": "string"
           },
+          "pub": {
+            "type": "string"
+          },
           "use": {
+            "type": "string"
+          },
+          "x": {
             "type": "string"
           }
         },

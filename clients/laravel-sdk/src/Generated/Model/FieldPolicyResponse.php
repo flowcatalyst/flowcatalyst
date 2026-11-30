@@ -39,6 +39,10 @@ class FieldPolicyResponse
      */
     protected $isDefault;
     /**
+     * @var list<string>|null
+     */
+    protected $lockedMembers;
+    /**
      * @var int|null
      */
     protected $personalIdleSecs;
@@ -212,6 +216,24 @@ class FieldPolicyResponse
     {
         $this->initialized['isDefault'] = true;
         $this->isDefault = $isDefault;
+        return $this;
+    }
+    /**
+     * @return list<string>|null
+     */
+    public function getLockedMembers(): ?array
+    {
+        return $this->lockedMembers;
+    }
+    /**
+     * @param list<string>|null $lockedMembers
+     *
+     * @return self
+     */
+    public function setLockedMembers(?array $lockedMembers): self
+    {
+        $this->initialized['lockedMembers'] = true;
+        $this->lockedMembers = $lockedMembers;
         return $this;
     }
     /**

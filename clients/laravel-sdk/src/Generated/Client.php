@@ -1909,6 +1909,61 @@ class Client extends \FlowCatalyst\Generated\Runtime\Client\Client
         return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\PutFieldPolicy($clientId, $requestBody), $fetch);
     }
     /**
+     * @param string $clientId A clt_ id or the client's identifier
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\FieldPolicyOverrideListResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function listFieldPolicyOverrides(string $clientId, string $fetch = self::FETCH_OBJECT)
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\ListFieldPolicyOverrides($clientId), $fetch);
+    }
+    /**
+     * @param string $clientId A clt_ id or the client's identifier
+     * @param string $appCode The application's code
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\FieldPolicyApplicationResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function deleteFieldPolicyOverride(string $clientId, string $appCode, string $fetch = self::FETCH_OBJECT)
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\DeleteFieldPolicyOverride($clientId, $appCode), $fetch);
+    }
+    /**
+     * @param string $clientId A clt_ id or the client's identifier
+     * @param string $appCode The application's code
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\FieldPolicyApplicationResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function getFieldPolicyOverride(string $clientId, string $appCode, string $fetch = self::FETCH_OBJECT)
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\GetFieldPolicyOverride($clientId, $appCode), $fetch);
+    }
+    /**
+     * @param string $clientId A clt_ id or the client's identifier
+     * @param string $appCode The application's code
+     * @param null|\FlowCatalyst\Generated\Model\PatchFieldPolicyOverrideRequest $requestBody
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\FieldPolicyApplicationResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function patchFieldPolicyOverride(string $clientId, string $appCode, ?\FlowCatalyst\Generated\Model\PatchFieldPolicyOverrideRequest $requestBody = null, string $fetch = self::FETCH_OBJECT)
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\PatchFieldPolicyOverride($clientId, $appCode, $requestBody), $fetch);
+    }
+    /**
+     * @param string $clientId A clt_ id or the client's identifier
+     * @param null|\FlowCatalyst\Generated\Model\PutFieldPolicyLocksRequest $requestBody
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\FieldPolicyResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function putFieldPolicyLocks(string $clientId, ?\FlowCatalyst\Generated\Model\PutFieldPolicyLocksRequest $requestBody = null, string $fetch = self::FETCH_OBJECT)
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\PutFieldPolicyLocks($clientId, $requestBody), $fetch);
+    }
+    /**
      * Removes every stored photo of the client's field workers in one transaction, whatever the client's photos setting says (switching photos off only hides them). Answers how many were removed; a repeat removes none. Needs platform:iam:field-worker:manage for the client; an application-confined account is refused (403 APPLICATION_FORBIDDEN): it removes its own workers' photos one at a time.
      * @param string $clientId A clt_ id or the client's identifier
      * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
