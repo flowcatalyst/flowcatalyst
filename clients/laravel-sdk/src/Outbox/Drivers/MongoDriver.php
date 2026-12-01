@@ -62,7 +62,7 @@ class MongoDriver implements OutboxDriver
      */
     private function prepareMessage(array $message): array
     {
-        $now = new \MongoDB\BSON\UTCDateTime(strtotime($message['created_at']) * 1000);
+        $now = new \MongoDB\BSON\UTCDateTime(self::epochMilliseconds($message['created_at']));
 
         return [
             // Processor-required fields (camelCase for MongoDB)
@@ -80,6 +80,22 @@ class MongoDriver implements OutboxDriver
             'payloadSize' => $message['payload_size'],
             'headers' => $message['headers'] ?? null,
         ];
+    }
+
+    /**
+     * Milliseconds since the epoch of a row timestamp. The outbox manager writes
+     * UTC without an offset (`2026-12-01 10:15:02.481`), so a value without an
+     * offset is read as UTC (not in PHP's default time zone, as `strtotime`
+     * would) and keeps its milliseconds. A value with an offset honours it.
+     */
+    public static function epochMilliseconds(string $timestamp): int
+    {
+        $utc = new \DateTimeZone('UTC');
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.v', $timestamp, $utc)
+            ?: \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $timestamp, $utc)
+            ?: new \DateTimeImmutable($timestamp, $utc);
+
+        return (int) $parsed->format('Uv');
     }
 
     /**

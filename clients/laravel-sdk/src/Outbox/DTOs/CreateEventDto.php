@@ -8,17 +8,28 @@ use FlowCatalyst\Outbox\QualifiedCode;
 
 /**
  * DTO for creating an event in the outbox.
+ *
+ * `$data` is the event's payload: an array (JSON-encoded when the payload is
+ * built) or a string that already holds the JSON, sent as it is with no
+ * decode and re-encode (so its key order, number spelling and escaping are
+ * kept). A string that is not valid JSON is refused.
+ *
+ * `$time` is when the event happened, sent as `time` (RFC 3339, UTC,
+ * milliseconds). Unset, the platform stamps the event when it accepts it.
  */
 class CreateEventDto
 {
     /**
-     * @param array<string, mixed> $data Event payload data
+     * @param array<string, mixed>|string $data Event payload data, or its JSON already serialized
      * @param array<array{key: string, value: string}> $contextData Additional context
      * @param array<string, mixed> $headers Optional headers
+     * @param \DateTimeInterface|null $time When the event happened (sent as `time`)
+     *
+     * @throws \InvalidArgumentException when $data is a string that is not valid JSON
      */
     public function __construct(
         public readonly string $type,
-        public readonly array $data,
+        public readonly array|string $data,
         public readonly ?string $source = null,
         public readonly ?string $subject = null,
         public readonly ?string $correlationId = null,
@@ -28,14 +39,28 @@ class CreateEventDto
         public readonly ?string $clientCode = null,
         public readonly array $contextData = [],
         public readonly array $headers = [],
+        public readonly ?\DateTimeInterface $time = null,
     ) {
         QualifiedCode::assert($this->type, 'Event type');
+
+        if (is_string($this->data)) {
+            // json_validate (PHP 8.3+) checks without building the value.
+            $valid = function_exists('json_validate')
+                ? json_validate($this->data)
+                : (json_decode($this->data) !== null || json_last_error() === JSON_ERROR_NONE);
+            if (!$valid) {
+                throw new \InvalidArgumentException('Event data is not valid JSON: ' . json_last_error_msg());
+            }
+        }
     }
 
     /**
      * Create a new event DTO.
+     *
+     * @param array<string, mixed>|string $data The payload (JSON-encoded if an array; a string
+     *        is the JSON itself, passed through unchanged)
      */
-    public static function create(string $type, array $data): self
+    public static function create(string $type, array|string $data): self
     {
         return new self(
             type: $type,
@@ -44,23 +69,31 @@ class CreateEventDto
     }
 
     /**
+     * A copy with the given fields replaced. Every wither goes through here,
+     * so none can forget a field.
+     *
+     * @param array<string, mixed> $changes constructor argument name => value
+     */
+    private function with(array $changes): self
+    {
+        return new self(...array_merge(get_object_vars($this), $changes));
+    }
+
+    /**
+     * Set when the event happened, sent as `time` (RFC 3339 in UTC with
+     * milliseconds, whatever the value's own time zone).
+     */
+    public function withTime(\DateTimeInterface $time): self
+    {
+        return $this->with(['time' => $time]);
+    }
+
+    /**
      * Add a correlation ID.
      */
     public function withCorrelationId(string $correlationId): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $this->subject,
-            correlationId: $correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $this->clientCode,
-            contextData: $this->contextData,
-            headers: $this->headers,
-        );
+        return $this->with(['correlationId' => $correlationId]);
     }
 
     /**
@@ -68,19 +101,7 @@ class CreateEventDto
      */
     public function withCausationId(string $causationId): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $this->subject,
-            correlationId: $this->correlationId,
-            causationId: $causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $this->clientCode,
-            contextData: $this->contextData,
-            headers: $this->headers,
-        );
+        return $this->with(['causationId' => $causationId]);
     }
 
     /**
@@ -88,19 +109,7 @@ class CreateEventDto
      */
     public function withDeduplicationId(string $deduplicationId): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $this->subject,
-            correlationId: $this->correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $this->clientCode,
-            contextData: $this->contextData,
-            headers: $this->headers,
-        );
+        return $this->with(['deduplicationId' => $deduplicationId]);
     }
 
     /**
@@ -108,19 +117,7 @@ class CreateEventDto
      */
     public function withSource(string $source): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $source,
-            subject: $this->subject,
-            correlationId: $this->correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $this->clientCode,
-            contextData: $this->contextData,
-            headers: $this->headers,
-        );
+        return $this->with(['source' => $source]);
     }
 
     /**
@@ -128,19 +125,7 @@ class CreateEventDto
      */
     public function withSubject(string $subject): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $subject,
-            correlationId: $this->correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $this->clientCode,
-            contextData: $this->contextData,
-            headers: $this->headers,
-        );
+        return $this->with(['subject' => $subject]);
     }
 
     /**
@@ -148,19 +133,7 @@ class CreateEventDto
      */
     public function withMessageGroup(string $messageGroup): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $this->subject,
-            correlationId: $this->correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $messageGroup,
-            clientCode: $this->clientCode,
-            contextData: $this->contextData,
-            headers: $this->headers,
-        );
+        return $this->with(['messageGroup' => $messageGroup]);
     }
 
     /**
@@ -169,19 +142,7 @@ class CreateEventDto
      */
     public function withClientCode(string $clientCode): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $this->subject,
-            correlationId: $this->correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $clientCode,
-            contextData: $this->contextData,
-            headers: $this->headers,
-        );
+        return $this->with(['clientCode' => $clientCode]);
     }
 
     /**
@@ -189,19 +150,7 @@ class CreateEventDto
      */
     public function withHeaders(array $headers): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $this->subject,
-            correlationId: $this->correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $this->clientCode,
-            contextData: $this->contextData,
-            headers: array_merge($this->headers, $headers),
-        );
+        return $this->with(['headers' => array_merge($this->headers, $headers)]);
     }
 
     /**
@@ -209,19 +158,7 @@ class CreateEventDto
      */
     public function withContextData(array $contextData): self
     {
-        return new self(
-            type: $this->type,
-            data: $this->data,
-            source: $this->source,
-            subject: $this->subject,
-            correlationId: $this->correlationId,
-            causationId: $this->causationId,
-            deduplicationId: $this->deduplicationId,
-            messageGroup: $this->messageGroup,
-            clientCode: $this->clientCode,
-            contextData: array_merge($this->contextData, $contextData),
-            headers: $this->headers,
-        );
+        return $this->with(['contextData' => array_merge($this->contextData, $contextData)]);
     }
 
     /**
@@ -238,7 +175,12 @@ class CreateEventDto
             'type' => $this->type,
             'source' => $this->source,
             'subject' => $this->subject,
-            'data' => json_encode($this->data),
+            'time' => $this->time !== null
+                ? \DateTimeImmutable::createFromInterface($this->time)
+                    ->setTimezone(new \DateTimeZone('UTC'))
+                    ->format('Y-m-d\\TH:i:s.v\\Z')
+                : null,
+            'data' => is_string($this->data) ? $this->data : json_encode($this->data),
             'correlationId' => $this->correlationId,
             'causationId' => $this->causationId,
             'deduplicationId' => $this->deduplicationId === null || trim($this->deduplicationId) === ''

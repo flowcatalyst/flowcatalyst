@@ -31,6 +31,19 @@ use Illuminate\Support\Facades\Log;
  *              proceed unfenced. This is the default for backwards
  *              compatibility; flip it on per environment when callers are
  *              ready.
+ *
+ * `$warnOutsideTransaction` (default `true`, wired from
+ * `flowcatalyst.outbox.warn_outside_transaction`) turns that warning off, for
+ * an application that writes the outbox outside a transaction on purpose.
+ * Strict mode wins: with `$strictTransactions` on, the write is still refused.
+ *
+ * Timestamps
+ * ----------
+ * `created_at` / `updated_at` arrive as UTC without an offset
+ * (`Y-m-d H:i:s.v`). On Postgres the driver appends `+00:00`, so a TIMESTAMPTZ
+ * column stores the right instant whatever the session's time zone (a
+ * `timestamp without time zone` column ignores the offset and keeps the UTC
+ * wall clock). MySQL and SQLite get the string as it is.
  */
 class DatabaseDriver implements OutboxDriver
 {
@@ -40,6 +53,7 @@ class DatabaseDriver implements OutboxDriver
         private readonly ?string $connection,
         private readonly string $table = 'outbox_messages',
         private readonly bool $strictTransactions = false,
+        private readonly bool $warnOutsideTransaction = true,
     ) {}
 
     /**
@@ -98,11 +112,7 @@ class DatabaseDriver implements OutboxDriver
      */
     private function notifiesOnInsert(array $message): bool
     {
-        $connection = $this->getConnection();
-
-        return $message['type'] === 'PUSH'
-            && $connection instanceof \Illuminate\Database\Connection
-            && $connection->getDriverName() === 'pgsql';
+        return $message['type'] === 'PUSH' && $this->isPostgres();
     }
 
     /**
@@ -154,9 +164,9 @@ class DatabaseDriver implements OutboxDriver
     }
 
     /**
-     * Refuse (strict mode) or warn (default) when the outbox is written
-     * outside of an active database transaction on this connection. See
-     * the class-level doc for the rationale.
+     * Refuse (strict mode) or warn (default, unless `$warnOutsideTransaction`
+     * is off) when the outbox is written outside of an active database
+     * transaction on this connection. See the class-level doc for the rationale.
      */
     private function assertTransactionalContext(): void
     {
@@ -168,10 +178,15 @@ class DatabaseDriver implements OutboxDriver
             throw OutboxException::noActiveTransaction($this->connection);
         }
 
+        if (!$this->warnOutsideTransaction) {
+            return;
+        }
+
         Log::warning(
             'FlowCatalyst outbox write outside of DB::transaction(...). '
             . 'Business writes and outbox writes will NOT commit atomically — '
-            . 'enable flowcatalyst.outbox.strict_transactions to make this an error.',
+            . 'enable flowcatalyst.outbox.strict_transactions to make this an error, '
+            . 'or set flowcatalyst.outbox.warn_outside_transaction to false to silence it.',
             ['connection' => $this->connection ?? '(default)'],
         );
     }
@@ -182,6 +197,8 @@ class DatabaseDriver implements OutboxDriver
      */
     private function prepareMessage(array $message): array
     {
+        $pgsql = $this->isPostgres();
+
         return [
             // Processor-required columns
             'id' => $message['id'],
@@ -189,13 +206,35 @@ class DatabaseDriver implements OutboxDriver
             'message_group' => $message['message_group'] ?? null,
             'payload' => $message['payload'],
             'status' => $message['status'],
-            'created_at' => $message['created_at'],
-            'updated_at' => $message['updated_at'],
+            'created_at' => $pgsql ? self::withUtcOffset($message['created_at']) : $message['created_at'],
+            'updated_at' => $pgsql ? self::withUtcOffset($message['updated_at']) : $message['updated_at'],
             // SDK-specific columns
             'client_id' => $message['client_id'],
             'payload_size' => $message['payload_size'],
             'headers' => isset($message['headers']) ? json_encode($message['headers']) : null,
         ];
+    }
+
+    private function isPostgres(): bool
+    {
+        $connection = $this->getConnection();
+
+        return $connection instanceof \Illuminate\Database\Connection
+            && $connection->getDriverName() === 'pgsql';
+    }
+
+    /**
+     * A UTC timestamp without an offset (`2026-12-01 10:15:02.481`) with
+     * `+00:00` appended, so Postgres reads it as UTC and not in the session's
+     * time zone. A value that already ends in an offset or `Z` is kept.
+     */
+    public static function withUtcOffset(string $timestamp): string
+    {
+        if (preg_match('/\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/Di', $timestamp) === 1) {
+            return $timestamp;
+        }
+
+        return $timestamp . '+00:00';
     }
 
     /**

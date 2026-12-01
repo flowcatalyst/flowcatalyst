@@ -3,6 +3,32 @@
 ## Unreleased
 
 - Additive: ID tokens and access tokens signed with EdDSA (Ed25519, RFC 8037; `Ed25519` is accepted as the same algorithm) now verify against the platform's JWKS (OKP/Ed25519 keys). Verification uses ext-sodium, which is bundled with PHP; without it an EdDSA token is refused. The algorithm is bound to the key type (RS256 only against RSA keys, EdDSA only against Ed25519 keys). ML-DSA tokens are refused: set the OAuth client's ID-token algorithm to RS256 or EdDSA. Field tokens stay RS256-only.
+- Behaviour change: outbox rows are stamped in UTC with milliseconds (`2026-12-01 10:15:02.481`), whatever PHP's
+  default time zone; before, `created_at`/`updated_at` were PHP's local time to the second. On Postgres the
+  database driver sends them with `+00:00`, so a TIMESTAMPTZ column stores the right instant whatever the session's
+  time zone. The MongoDB driver reads them as UTC and keeps the milliseconds (it read them in PHP's time zone).
+  A MySQL table whose columns are `TIMESTAMP` converts from the session's time zone: keep that session in UTC.
+- The published `create_outbox_messages_table` migration makes `created_at`/`updated_at` millisecond precision:
+  `DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3)` on MySQL, `TIMESTAMPTZ(3)` on Postgres (as the platform's own DDL;
+  the PUSH insert casts to timestamptz), `datetime` on SQLite. An install that already ran the migration keeps
+  its table: alter the columns yourself if you want the precision (`ALTER TABLE outbox_messages MODIFY created_at
+  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)`, likewise `updated_at`, on MySQL; `ALTER COLUMN ... TYPE
+  timestamptz(3) USING created_at AT TIME ZONE 'UTC'` on Postgres if the stored values are UTC).
+- Additive: `flowcatalyst.outbox.warn_outside_transaction` (`FLOWCATALYST_OUTBOX_WARN_OUTSIDE_TRANSACTION`,
+  default `true`). Set false to silence the warning a database-driver write outside `DB::transaction(...)` logs.
+  `strict_transactions` wins: with it on, such a write still throws. `DatabaseDriver` takes
+  `warnOutsideTransaction`; `Outbox::driverForConnection()` takes `?bool $warnOutsideTransaction` (null reads
+  the config).
+- Additive: `CreateDispatchJobDto::withKind('EVENT'|'TASK')` (any other value throws `InvalidArgumentException`),
+  `withDispatchPoolCode()` and `withConnectionCode()` (an explicit `dispatchPoolId` / `connectionId` wins on the
+  platform), each sent only when set. They need a platform that takes them.
+- Behaviour change: `CreateDispatchJobDto` sends `scheduledFor` and `expiresAt` (RFC 3339 UTC with milliseconds,
+  `2026-12-01T10:15:02.481Z`); before, they were dropped. New `withScheduledFor()` / `withExpiresAt()`; the older
+  `scheduledFor()` / `expiresAt()` are their aliases and no longer deprecated, so code that set them now schedules
+  or expires the job. An `expiresAt` at or before `scheduledFor` throws `InvalidArgumentException`.
+- Additive: `CreateEventDto` `data` may be a JSON string, sent as it is (no decode and re-encode); a string that is
+  not valid JSON throws `InvalidArgumentException`. The `data` property is now `array|string`. `withTime()` sets
+  the event's `time` (RFC 3339 UTC with milliseconds); unset, the platform stamps it on accept.
 
 ## 0.24.0
 

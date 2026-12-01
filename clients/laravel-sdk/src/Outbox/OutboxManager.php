@@ -34,10 +34,22 @@ class OutboxManager
      *
      * Useful for writing outbox messages to a different database connection
      * than the default one configured in the service provider.
+     *
+     * @param bool|null $warnOutsideTransaction Whether a write outside a transaction
+     *        logs a warning. Null (the default) takes
+     *        `flowcatalyst.outbox.warn_outside_transaction` (true when unset).
      */
-    public static function driverForConnection(?string $connection, string $table = 'outbox_messages'): DatabaseDriver
-    {
-        return new DatabaseDriver($connection, $table);
+    public static function driverForConnection(
+        ?string $connection,
+        string $table = 'outbox_messages',
+        ?bool $warnOutsideTransaction = null,
+    ): DatabaseDriver {
+        return new DatabaseDriver(
+            $connection,
+            $table,
+            warnOutsideTransaction: $warnOutsideTransaction
+                ?? (bool) config('flowcatalyst.outbox.warn_outside_transaction', true),
+        );
     }
 
     /**
@@ -53,7 +65,7 @@ class OutboxManager
 
         $id = TsidGenerator::generate();
         $payload = json_encode($event->toPayload($id));
-        $now = date('Y-m-d H:i:s');
+        $now = self::now();
 
         $message = $this->buildMessage(
             $id,
@@ -82,7 +94,7 @@ class OutboxManager
 
         $id = TsidGenerator::generate();
         $payload = json_encode($job->toPayload());
-        $now = date('Y-m-d H:i:s');
+        $now = self::now();
 
         $message = $this->buildMessage(
             $id,
@@ -116,7 +128,7 @@ class OutboxManager
 
         $messages = [];
         $ids = [];
-        $now = date('Y-m-d H:i:s');
+        $now = self::now();
 
         foreach ($events as $event) {
             $id = TsidGenerator::generate();
@@ -157,7 +169,7 @@ class OutboxManager
 
         $messages = [];
         $ids = [];
-        $now = date('Y-m-d H:i:s');
+        $now = self::now();
 
         foreach ($jobs as $job) {
             $id = TsidGenerator::generate();
@@ -193,7 +205,7 @@ class OutboxManager
 
         $id = TsidGenerator::generate();
         $payload = json_encode($auditLog->toPayload());
-        $now = date('Y-m-d H:i:s');
+        $now = self::now();
 
         $message = $this->buildMessage(
             $id,
@@ -227,7 +239,7 @@ class OutboxManager
 
         $messages = [];
         $ids = [];
-        $now = date('Y-m-d H:i:s');
+        $now = self::now();
 
         foreach ($auditLogs as $auditLog) {
             $id = TsidGenerator::generate();
@@ -269,7 +281,7 @@ class OutboxManager
         $this->ensureClientId();
         $activeDriver = $driver ?? $this->driver;
 
-        $message = $this->buildPushMessage($push, date('Y-m-d H:i:s'));
+        $message = $this->buildPushMessage($push, self::now());
         $activeDriver->insert($message);
 
         return $message['id'];
@@ -293,7 +305,7 @@ class OutboxManager
         $this->ensureClientId();
         $activeDriver = $driver ?? $this->driver;
 
-        $now = date('Y-m-d H:i:s');
+        $now = self::now();
         $messages = array_map(fn(CreatePushDto $push) => $this->buildPushMessage($push, $now), array_values($pushes));
 
         $activeDriver->insertBatch($messages);
@@ -352,6 +364,19 @@ class OutboxManager
             'payload_size' => strlen($payload),
             'headers' => $headers,
         ];
+    }
+
+    /**
+     * The row's `created_at` / `updated_at`: the current time in UTC with
+     * milliseconds (`2026-12-01 10:15:02.481`), whatever PHP's default time
+     * zone is. The platform's poller reads the table in UTC sessions, and the
+     * published table is DATETIME(3). The string carries no offset; the
+     * database driver adds `+00:00` on Postgres (where a TIMESTAMPTZ column
+     * would otherwise read it in the session's time zone).
+     */
+    private static function now(): string
+    {
+        return (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s.v');
     }
 
     /**

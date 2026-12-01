@@ -293,6 +293,7 @@ class FlowCatalystServiceProvider extends ServiceProvider
                     connection: $config['connection'],
                     table: $config['table'] ?? 'outbox_messages',
                     strictTransactions: (bool) ($config['strict_transactions'] ?? false),
+                    warnOutsideTransaction: (bool) ($config['warn_outside_transaction'] ?? true),
                 ),
             };
         });

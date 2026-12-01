@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static string[] createAuditLogs(array $auditLogs, ?OutboxDriver $driver = null)
  * @method static string createPush(CreatePushDto $push, ?OutboxDriver $driver = null)
  * @method static string[] createPushes(array $pushes, ?OutboxDriver $driver = null)
- * @method static DatabaseDriver driverForConnection(?string $connection, string $table = 'outbox_messages')
+ * @method static DatabaseDriver driverForConnection(?string $connection, string $table = 'outbox_messages', ?bool $warnOutsideTransaction = null)
  * @method static OutboxDriver driver()
  *
  * @see OutboxManager

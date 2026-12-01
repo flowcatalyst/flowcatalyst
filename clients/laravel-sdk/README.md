@@ -120,6 +120,8 @@ FLOWCATALYST_OUTBOX_DRIVER=database
 # Off by default: an outbox write outside a DB transaction only logs a warning.
 # Set true to make the database driver throw instead.
 FLOWCATALYST_OUTBOX_STRICT_TRANSACTIONS=false
+# Set false to silence that warning (strict mode still throws).
+FLOWCATALYST_OUTBOX_WARN_OUTSIDE_TRANSACTION=true
 
 # Webhook validation (optional)
 FLOWCATALYST_SIGNING_SECRET=your_signing_secret
@@ -983,6 +985,13 @@ $eventIds = Outbox::createEvents([
     CreateEventDto::create('shop:orders:order:created', ['orderId' => 'ORD-002']),
     CreateEventDto::create('shop:orders:order:created', ['orderId' => 'ORD-003']),
 ]);
+
+// Data already serialized: the JSON string is sent as it is (invalid JSON throws);
+// withTime() sets when it happened (sent as RFC 3339 UTC, unset = when the platform accepts it)
+Outbox::createEvent(
+    CreateEventDto::create('shop:orders:order:created', $orderJson)
+        ->withTime($order->placed_at)
+);
 ```
 
 ### Client-centric linkage
@@ -1051,8 +1060,14 @@ Both paths send the same item (`CreateDispatchJobDto::toBatchItem()`).
 - `withClientCode()` / `withClientId()` set the job's FlowCatalyst client (an id wins over a code).
 - `withMetadata()` takes an associative array (sent key-sorted as `[{key, value}]`, values as strings)
   or a list of `{key, value}` pairs.
-- `withHeaders()`, `scheduledFor()`, `expiresAt()` and the `retryStrategy` argument are **not sent**:
-  the platform's batch route does not honour them. They remain only so existing code compiles.
+- `withKind('EVENT'|'TASK')` sets the job's kind (anything else throws `InvalidArgumentException`).
+- `withScheduledFor()` / `withExpiresAt()` (or the older `scheduledFor()` / `expiresAt()`) are sent as
+  RFC 3339 UTC with milliseconds (`2026-12-01T10:15:02.481Z`); `expiresAt` must be after `scheduledFor`.
+- `withDispatchPoolCode()` / `withConnectionCode()` name the pool and connection by code; an explicit
+  `dispatchPoolId` / `connectionId` wins over the code on the platform. Pass `''` as the pool id to send
+  the code alone.
+- `withHeaders()` and the `retryStrategy` argument are **not sent**: the platform's batch route does not
+  honour them. They remain only so existing code compiles.
 - `dispatchJobs()` needs `platform:messaging:batch:dispatch-jobs-write`. The batch is all-or-nothing:
   a refused item fails the request with a `FlowCatalystException` and creates nothing.
 

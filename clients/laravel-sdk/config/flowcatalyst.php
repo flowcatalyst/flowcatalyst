@@ -932,5 +932,20 @@ return [
         |
         */
         'strict_transactions' => env('FLOWCATALYST_OUTBOX_STRICT_TRANSACTIONS', false),
+
+        /*
+        |----------------------------------------------------------------------
+        | Warn Outside A Transaction
+        |----------------------------------------------------------------------
+        |
+        | With strict_transactions off, a database-driver write outside of
+        | DB::transaction(...) logs a warning (the default, `true`). Set this
+        | to false to silence it, for an application that writes the outbox
+        | outside a transaction on purpose (for example a command that has no
+        | business write to commit with it). It never weakens strict mode:
+        | with strict_transactions on, such a write is still an error.
+        |
+        */
+        'warn_outside_transaction' => env('FLOWCATALYST_OUTBOX_WARN_OUTSIDE_TRANSACTION', true),
     ],
 ];

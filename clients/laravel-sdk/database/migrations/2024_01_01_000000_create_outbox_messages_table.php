@@ -12,15 +12,21 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('outbox_messages', function (Blueprint $table) {
-            // Columns required by the Java outbox-processor
+            // Columns required by the platform's outbox processor
             $table->string('id', 26)->primary();
             $table->string('type', 20);
             $table->string('message_group', 255)->nullable();
             $table->longText('payload');
             $table->smallInteger('status')->default(0);
             $table->smallInteger('retry_count')->default(0);
-            $table->timestamp('created_at')->useCurrent();
-            $table->timestamp('updated_at')->useCurrent();
+            // Millisecond precision, written by the SDK in UTC. On MySQL this is
+            // DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3) (the grammar carries the
+            // precision into the default), on SQLite datetime. On Postgres it is
+            // TIMESTAMPTZ(3), as in the platform's own DDL: the PUSH insert casts
+            // its timestamps to timestamptz, which a column without a time zone
+            // would turn back into the session's local time.
+            $table->dateTimeTz('created_at', 3)->useCurrent();
+            $table->dateTimeTz('updated_at', 3)->useCurrent();
             $table->text('error_message')->nullable();
 
             // SDK-specific columns (ignored by the processor)

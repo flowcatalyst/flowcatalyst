@@ -12,12 +12,23 @@ use FlowCatalyst\Outbox\QualifiedCode;
  * `->batch()`). Both paths send the same item, built by {@see toBatchItem()},
  * in the shape of `POST /api/dispatch-jobs/batch`.
  *
+ * Optional fields are sent only when set: `kind` (`EVENT` or `TASK`),
+ * `scheduledFor` and `expiresAt` (RFC 3339, UTC, milliseconds:
+ * `2026-12-01T10:15:02.481Z`), and the pool and connection by code
+ * (`dispatchPoolCode`, `connectionCode`) for a caller that does not hold their
+ * ids. The platform resolves a code only when the matching id is absent: an
+ * explicit `dispatchPoolId` / `connectionId` wins over the code. `expiresAt`
+ * must be after `scheduledFor` when both are set.
+ *
  * Fields the platform does not honour on that route are kept for source
- * compatibility but are NOT sent: `headers`, `retryStrategy`, `scheduledFor`
- * and `expiresAt` (and their withers). Setting them has no effect.
+ * compatibility but are NOT sent: `headers` and `retryStrategy` (and their
+ * withers). Setting them has no effect.
  */
 class CreateDispatchJobDto
 {
+    /** The kinds a dispatch job may have. */
+    public const KINDS = ['EVENT', 'TASK'];
+
     /**
      * @param array<string, scalar|null>|list<array{key: string, value: string}> $metadata
      *        Additional metadata. An associative array is sent as the platform's
@@ -25,8 +36,10 @@ class CreateDispatchJobDto
      *        `{key, value}` pairs is sent as given.
      * @param array<string, string> $headers Not sent: the platform does not take per-job headers.
      * @param string|null $retryStrategy Not sent: the batch route does not take one.
-     * @param \DateTimeInterface|null $scheduledFor Not sent: the batch route does not take one.
-     * @param \DateTimeInterface|null $expiresAt Not sent: the batch route does not take one.
+     * @param \DateTimeInterface|null $scheduledFor When the job becomes due. Sent as RFC 3339 UTC with
+     *        milliseconds.
+     * @param \DateTimeInterface|null $expiresAt When the job stops being worth delivering. Sent as RFC 3339
+     *        UTC with milliseconds; must be after $scheduledFor when both are set.
      * @param string|null $idempotencyKey Makes the create idempotent: the first job with a key, within
      *        its application (the code's first segment) and client, wins it; a repeat answers that
      *        job's id and creates nothing. At most 100 characters.
@@ -36,6 +49,14 @@ class CreateDispatchJobDto
      * @param string|null $clientCode The FlowCatalyst client the job belongs to, by identifier. Ignored
      *        by the platform when $clientId is set. The delivery then carries X-FlowCatalyst-Client.
      * @param string|null $clientId The FlowCatalyst client the job belongs to, by id. Wins over $clientCode.
+     * @param string|null $kind `EVENT` or `TASK`. Unset is left to the platform.
+     * @param string|null $dispatchPoolCode The dispatch pool by code. Ignored by the platform when
+     *        $dispatchPoolId is set.
+     * @param string|null $connectionCode The connection by code. Ignored by the platform when
+     *        $connectionId is set.
+     *
+     * @throws \InvalidArgumentException for a kind other than EVENT or TASK, or an $expiresAt
+     *         that is not after $scheduledFor
      */
     public function __construct(
         public readonly string $source,
@@ -64,8 +85,23 @@ class CreateDispatchJobDto
         public readonly ?string $queue = null,
         public readonly ?string $clientCode = null,
         public readonly ?string $clientId = null,
+        public readonly ?string $kind = null,
+        public readonly ?string $dispatchPoolCode = null,
+        public readonly ?string $connectionCode = null,
     ) {
         QualifiedCode::assert($this->code, 'Dispatch job code');
+
+        if ($this->kind !== null && !in_array($this->kind, self::KINDS, true)) {
+            throw new \InvalidArgumentException(
+                "Dispatch job kind must be one of " . implode(', ', self::KINDS) . "; got '{$this->kind}'"
+            );
+        }
+        if ($this->scheduledFor !== null && $this->expiresAt !== null && $this->expiresAt <= $this->scheduledFor) {
+            throw new \InvalidArgumentException(
+                'Dispatch job expiresAt (' . self::rfc3339($this->expiresAt) . ') must be after scheduledFor ('
+                . self::rfc3339($this->scheduledFor) . ')'
+            );
+        }
     }
 
     /**
@@ -156,24 +192,70 @@ class CreateDispatchJobDto
     }
 
     /**
-     * Schedule the job for later execution.
+     * Schedule the job: it is not dispatched before this time. Sent as RFC 3339
+     * UTC with milliseconds, whatever the value's own time zone.
      *
-     * @deprecated Not sent: the batch route has no scheduledFor, so the job was always created
-     *             for immediate dispatch. Kept so existing callers keep compiling.
+     * @throws \InvalidArgumentException when an expiresAt already set is not after it
      */
-    public function scheduledFor(\DateTimeInterface $scheduledFor): self
+    public function withScheduledFor(\DateTimeInterface $scheduledFor): self
     {
         return $this->with(['scheduledFor' => $scheduledFor]);
     }
 
     /**
-     * Set an expiration time.
+     * Set when the job expires: it is not delivered after this time. Sent as
+     * RFC 3339 UTC with milliseconds; must be after scheduledFor when that is set.
      *
-     * @deprecated Not sent: the batch route has no expiresAt. Kept so existing callers keep compiling.
+     * @throws \InvalidArgumentException when it is not after a scheduledFor already set
+     */
+    public function withExpiresAt(\DateTimeInterface $expiresAt): self
+    {
+        return $this->with(['expiresAt' => $expiresAt]);
+    }
+
+    /**
+     * Alias of {@see withScheduledFor()}.
+     */
+    public function scheduledFor(\DateTimeInterface $scheduledFor): self
+    {
+        return $this->withScheduledFor($scheduledFor);
+    }
+
+    /**
+     * Alias of {@see withExpiresAt()}.
      */
     public function expiresAt(\DateTimeInterface $expiresAt): self
     {
-        return $this->with(['expiresAt' => $expiresAt]);
+        return $this->withExpiresAt($expiresAt);
+    }
+
+    /**
+     * Set the job's kind: `EVENT` or `TASK` (matched ignoring case, sent upper case).
+     *
+     * @throws \InvalidArgumentException for any other value
+     */
+    public function withKind(string $kind): self
+    {
+        return $this->with(['kind' => strtoupper($kind)]);
+    }
+
+    /**
+     * Set the dispatch pool by code, for a caller that does not hold its id.
+     * The platform resolves it only when no dispatchPoolId is set (an explicit
+     * id wins); pass `''` as the id to send the code alone.
+     */
+    public function withDispatchPoolCode(string $dispatchPoolCode): self
+    {
+        return $this->with(['dispatchPoolCode' => $dispatchPoolCode]);
+    }
+
+    /**
+     * Set the connection the job is delivered through, by code. The platform
+     * resolves it only when no connectionId is set (an explicit id wins).
+     */
+    public function withConnectionCode(string $connectionCode): self
+    {
+        return $this->with(['connectionCode' => $connectionCode]);
     }
 
     /**
@@ -244,6 +326,7 @@ class CreateDispatchJobDto
             'payload' => $this->payload,
             'payloadContentType' => $this->payloadContentType,
             'dispatchPoolId' => $this->dispatchPoolId !== '' ? $this->dispatchPoolId : null,
+            'dispatchPoolCode' => $this->dispatchPoolCode,
             'subject' => $this->subject,
             'correlationId' => $this->correlationId,
             'eventId' => $this->eventId,
@@ -257,10 +340,25 @@ class CreateDispatchJobDto
             'idempotencyKey' => $this->idempotencyKey,
             'externalId' => $this->externalId,
             'connectionId' => $this->connectionId,
+            'connectionCode' => $this->connectionCode,
             'queue' => $this->queue,
             'clientCode' => $this->clientCode,
             'clientId' => $this->clientId,
+            'kind' => $this->kind,
+            'scheduledFor' => $this->scheduledFor !== null ? self::rfc3339($this->scheduledFor) : null,
+            'expiresAt' => $this->expiresAt !== null ? self::rfc3339($this->expiresAt) : null,
         ], fn($v) => $v !== null);
+    }
+
+    /**
+     * A time as the platform takes it: RFC 3339 in UTC with milliseconds
+     * (`2026-12-01T10:15:02.481Z`).
+     */
+    public static function rfc3339(\DateTimeInterface $time): string
+    {
+        return \DateTimeImmutable::createFromInterface($time)
+            ->setTimezone(new \DateTimeZone('UTC'))
+            ->format('Y-m-d\\TH:i:s.v\\Z');
     }
 
     /**
