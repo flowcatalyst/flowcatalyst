@@ -63,6 +63,12 @@ type CreateDispatchJobRequest struct {
 	// ConnectionID is the job's own connection, checked as on the batch
 	// (JobConnections).
 	ConnectionID *string `json:"connectionId,omitempty"`
+	// ScheduledFor, ExpiresAt, DispatchPoolCode and ConnectionCode: as on the
+	// batch item (BatchItem).
+	ScheduledFor     *string `json:"scheduledFor,omitempty" doc:"Not delivered before this instant (RFC 3339)."`
+	ExpiresAt        *string `json:"expiresAt,omitempty" doc:"Not delivered after this instant (RFC 3339); then EXPIRED. Must be after scheduledFor."`
+	DispatchPoolCode *string `json:"dispatchPoolCode,omitempty" doc:"Dispatch pool by code when dispatchPoolId is absent: the job's client's pool of that code, else the platform-wide one."`
+	ConnectionCode   *string `json:"connectionCode,omitempty" doc:"Connection by code when connectionId is absent: the job's application's connection of that code (its client's, else global), else a shared one."`
 }
 
 // CreatedResponse is the wire body for POST /api/dispatch-jobs: {id},
@@ -138,8 +144,15 @@ func (s *DispatchJobsBatchState) createOne(w http.ResponseWriter, r *http.Reques
 		Queue:              req.Queue,
 		Descriptor:         req.Descriptor,
 		IdempotencyKey:     req.IdempotencyKey,
+		ScheduledFor:       req.ScheduledFor,
+		ExpiresAt:          req.ExpiresAt,
 	})
 	if err != nil {
+		httperror.Write(w, err)
+		return
+	}
+	pools := s.newJobPools()
+	if err := pools.resolveCode(r.Context(), &j, req.DispatchPoolCode); err != nil {
 		httperror.Write(w, err)
 		return
 	}
@@ -178,11 +191,11 @@ func (s *DispatchJobsBatchState) createOne(w http.ResponseWriter, r *http.Reques
 		httperror.Write(w, httperror.Forbidden(msg))
 		return
 	}
-	if err := s.newJobConnections().Apply(r.Context(), &j, req.ConnectionID); err != nil {
+	if err := s.newJobConnections().ApplyRef(r.Context(), &j, req.ConnectionID, req.ConnectionCode); err != nil {
 		httperror.Write(w, err)
 		return
 	}
-	if err := s.newJobPools().check(r.Context(), &j); err != nil {
+	if err := pools.check(r.Context(), &j); err != nil {
 		httperror.Write(w, err)
 		return
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
@@ -84,7 +85,7 @@ func newJobFixture(t *testing.T) *jobFixture {
 	})
 	RegisterRoutes(r, &DispatchJobsBatchState{
 		Repo: f.repo, Clients: client.NewRepository(pool), Connections: connection.NewRepository(pool),
-		Subs: subscription.NewRepository(pool),
+		Subs: subscription.NewRepository(pool), Pools: dispatchpool.NewRepository(pool),
 	})
 	f.srv = httptest.NewServer(r)
 	t.Cleanup(f.srv.Close)

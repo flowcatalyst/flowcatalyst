@@ -47,6 +47,49 @@ func (s *DispatchJobsBatchState) newJobConnections() *JobConnections {
 	return &JobConnections{conns: s.Connections, subs: s.Subs, cache: map[string]*connection.Connection{}}
 }
 
+// ApplyRef is Apply for a connection named by id or, when connectionID is
+// blank, by code: Resolve finds the id, then every rule of Apply holds.
+func (c *JobConnections) ApplyRef(ctx context.Context, j *dispatchjob.DispatchJob, connectionID, connectionCode *string) error {
+	if NonBlank(connectionID) == nil && NonBlank(connectionCode) != nil {
+		id, err := c.Resolve(ctx, j, strings.TrimSpace(*connectionCode))
+		if err != nil {
+			return err
+		}
+		connectionID = &id
+	}
+	return c.Apply(ctx, j, connectionID)
+}
+
+// Resolve finds the connection of code for job j (its client and code final),
+// most specific first, among the connections in the job's scope
+// (connection.ScopeProblem): the job's application's connection for its
+// client, then its global one; then a shared (application-less) connection
+// for its client, then a global shared one. 400 CONNECTION_NOT_FOUND when
+// none exists.
+func (c *JobConnections) Resolve(ctx context.Context, j *dispatchjob.DispatchJob, code string) (string, error) {
+	app := FirstSegment(j.Code)
+	var clients []*string
+	if j.ClientID != nil {
+		clients = append(clients, j.ClientID)
+	}
+	clients = append(clients, nil)
+	if c.conns != nil {
+		for _, a := range []*string{&app, nil} {
+			for _, cl := range clients {
+				conn, err := c.conns.FindByCode(ctx, code, a, cl)
+				if err != nil {
+					return "", usecase.Internal("REPO", "connection find_by_code failed", err)
+				}
+				if conn != nil {
+					c.cache[conn.ID] = conn
+					return conn.ID, nil
+				}
+			}
+		}
+	}
+	return "", httperror.BadRequest("CONNECTION_NOT_FOUND", "Connection not found: code "+code)
+}
+
 // Apply checks connectionID (blank = none) for job j and sets it as the job's
 // connection. j's client and code must already be final.
 func (c *JobConnections) Apply(ctx context.Context, j *dispatchjob.DispatchJob, connectionID *string) error {

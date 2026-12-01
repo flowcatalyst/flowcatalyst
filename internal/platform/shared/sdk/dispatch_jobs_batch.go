@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -184,6 +185,18 @@ type BatchItem struct {
 	// and a later item naming it answers that job's id, creating nothing
 	// (dispatchjob.InsertBatchKeyed). At most 100 characters; blank is none.
 	IdempotencyKey *string `json:"idempotencyKey,omitempty" maxLength:"100"`
+	// ScheduledFor delays the job: it is not delivered before this instant
+	// (RFC 3339). Absent or blank: deliverable at once.
+	ScheduledFor *string `json:"scheduledFor,omitempty" doc:"Not delivered before this instant (RFC 3339)."`
+	// ExpiresAt bounds the job: not delivered after this instant (RFC 3339);
+	// a job still undelivered then is EXPIRED. Must be after scheduledFor.
+	ExpiresAt *string `json:"expiresAt,omitempty" doc:"Not delivered after this instant (RFC 3339); then EXPIRED. Must be after scheduledFor."`
+	// DispatchPoolCode names the pool by code when no dispatchPoolId is given:
+	// the job's client's pool of that code, else the platform-wide one.
+	DispatchPoolCode *string `json:"dispatchPoolCode,omitempty" doc:"Dispatch pool by code when dispatchPoolId is absent: the job's client's pool of that code, else the platform-wide one. 400 DISPATCH_POOL_NOT_FOUND when neither exists."`
+	// ConnectionCode names the connection by code when no connectionId is
+	// given (JobConnections.Resolve for the order).
+	ConnectionCode *string `json:"connectionCode,omitempty" doc:"Connection by code when connectionId is absent: the job's application's connection of that code (its client's, else global), else a shared one (its client's, else global). 400 CONNECTION_NOT_FOUND when none exists."`
 }
 
 // BatchRequest is the inbound POST shape.
@@ -258,6 +271,17 @@ func jobFromItem(it BatchItem) (dispatchjob.DispatchJob, error) {
 		}
 		idemKey = &trimmed
 	}
+	scheduledFor, err := jobInstant("scheduledFor", it.ScheduledFor)
+	if err != nil {
+		return dispatchjob.DispatchJob{}, err
+	}
+	expiresAt, err := jobInstant("expiresAt", it.ExpiresAt)
+	if err != nil {
+		return dispatchjob.DispatchJob{}, err
+	}
+	if scheduledFor != nil && expiresAt != nil && !expiresAt.After(*scheduledFor) {
+		return dispatchjob.DispatchJob{}, httperror.BadRequest("VALIDATION", "expiresAt must be after scheduledFor")
+	}
 	var queue *string
 	if it.Queue != nil {
 		p, err := dispatchqueue.Parse(*it.Queue)
@@ -297,6 +321,8 @@ func jobFromItem(it BatchItem) (dispatchjob.DispatchJob, error) {
 		Queue:              queue,
 		Descriptor:         it.Descriptor,
 		IdempotencyKey:     idemKey,
+		ScheduledFor:       scheduledFor,
+		ExpiresAt:          expiresAt,
 	}
 	if it.ID != nil && *it.ID != "" {
 		j.ID = *it.ID
@@ -305,6 +331,20 @@ func jobFromItem(it BatchItem) (dispatchjob.DispatchJob, error) {
 		j.ID = tsid.GenerateUntyped()
 	}
 	return j, nil
+}
+
+// jobInstant parses an optional RFC 3339 instant of a job (UTC); field names it
+// in the 400 VALIDATION a malformed one answers.
+func jobInstant(field string, v *string) (*time.Time, error) {
+	if v == nil || strings.TrimSpace(*v) == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*v))
+	if err != nil {
+		return nil, httperror.BadRequest("VALIDATION", field+" must be an RFC 3339 timestamp (e.g. 2026-12-01T10:15:02.481Z)")
+	}
+	t = t.UTC()
+	return &t, nil
 }
 
 // NewJobFromItem is jobFromItem for callers outside the package that create a
@@ -361,6 +401,10 @@ func (s *DispatchJobsBatchState) batchIngest(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		j.ClientID = cid
+		if err := pools.resolveCode(r.Context(), &j, it.DispatchPoolCode); err != nil {
+			httperror.Write(w, err)
+			return
+		}
 		if j.ServiceAccountID, err = s.resolveJobServiceAccount(r.Context(), j.ServiceAccountID); err != nil {
 			httperror.Write(w, err)
 			return
@@ -378,7 +422,7 @@ func (s *DispatchJobsBatchState) batchIngest(w http.ResponseWriter, r *http.Requ
 		}
 		// The job's own connection, checked against the client and code
 		// settled above; any refusal rejects the whole batch.
-		if err := conns.Apply(r.Context(), &j, it.ConnectionID); err != nil {
+		if err := conns.ApplyRef(r.Context(), &j, it.ConnectionID, it.ConnectionCode); err != nil {
 			httperror.Write(w, err)
 			return
 		}

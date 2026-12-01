@@ -484,11 +484,31 @@ wins. Keys are kept 7 days (`dispatchjob.JobKeysRetention`). An SDK-supplied
 `id` is not an idempotency key: `msg_dispatch_jobs` is partitioned by
 `created_at`, so a repeated id is a second row.
 
+**Dispatch-job schedule and expiry** (`scheduledFor`, `expiresAt` on a batch item and on
+`POST /api/dispatch-jobs`, 2026-12-01). Optional RFC 3339 instants (a zone offset is
+accepted; stored in UTC). `scheduledFor`: the job is not claimed before it (the claim's
+`scheduled_for <= NOW()`). `expiresAt`: a job still undelivered then is settled `EXPIRED`
+at delivery, nothing sent. Malformed, or `expiresAt` not after `scheduledFor`:
+`400 VALIDATION` (whole batch). Absent or blank: deliverable at once, never expiring.
+
+**Dispatch pools and connections by code** (`dispatchPoolCode`, `connectionCode` on a batch
+item and on `POST /api/dispatch-jobs`, 2026-12-01), for producers that know codes, not
+platform ids. An explicit `dispatchPoolId` / `connectionId` wins and the code is ignored.
+- `dispatchPoolCode`: the pool of that code belonging to the job's client, else the
+  platform-wide one; neither is `400 DISPATCH_POOL_NOT_FOUND`. An archived pool is still
+  `409 POOL_ARCHIVED`.
+- `connectionCode`, most specific first among the connections in the job's scope: the
+  application's (the code's first segment) for the job's client, then its global one; then
+  a shared (application-less) one for the client, then a global shared one. None is
+  `400 CONNECTION_NOT_FOUND`; the connection rules above then apply as to a `connectionId`.
+
+Resolved once per code within a request. Any refusal rejects the whole batch.
+
 **Dispatch-job batch fields not honoured.** A batch item's `metadata` is a list
 of `{key, value}` (an object fails the JSON decode: `400 INVALID_JSON`, whole
-batch). `headers`, `retryStrategy`, `scheduledFor` and `expiresAt` are not batch
-fields and are ignored (`retryStrategy` is taken by the singular route only;
-see "Dispatch delivery" below for what each strategy does).
+batch). `headers` and `retryStrategy` are not batch fields and are ignored
+(`retryStrategy` is taken by the singular route only; see "Dispatch delivery"
+below for what each strategy does).
 The outbox processor (`internal/outbox`) forwards a `DISPATCH_JOB` row's
 payload as written except that an object `metadata` (written by Laravel SDK
 and TypeScript SDK releases before 2026-11-06) is turned into the
