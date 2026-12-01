@@ -518,6 +518,10 @@
           "code": {
             "type": "string"
           },
+          "connectionCode": {
+            "description": "Connection by code when connectionId is absent: the job's application's connection of that code (its client's, else global), else a shared one (its client's, else global). 400 CONNECTION_NOT_FOUND when none exists.",
+            "type": "string"
+          },
           "connectionId": {
             "type": "string"
           },
@@ -531,10 +535,18 @@
             "maxLength": 255,
             "type": "string"
           },
+          "dispatchPoolCode": {
+            "description": "Dispatch pool by code when dispatchPoolId is absent: the job's client's pool of that code, else the platform-wide one. 400 DISPATCH_POOL_NOT_FOUND when neither exists.",
+            "type": "string"
+          },
           "dispatchPoolId": {
             "type": "string"
           },
           "eventId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "Not delivered after this instant (RFC 3339); then EXPIRED. Must be after scheduledFor.",
             "type": "string"
           },
           "externalId": {
@@ -574,6 +586,10 @@
             "type": "string"
           },
           "queue": {
+            "type": "string"
+          },
+          "scheduledFor": {
+            "description": "Not delivered before this instant (RFC 3339).",
             "type": "string"
           },
           "sequence": {
@@ -1048,6 +1064,10 @@
           "code": {
             "type": "string"
           },
+          "connectionCode": {
+            "description": "Connection by code when connectionId is absent: the job's application's connection of that code (its client's, else global), else a shared one.",
+            "type": "string"
+          },
           "connectionId": {
             "type": "string"
           },
@@ -1061,10 +1081,18 @@
             "maxLength": 255,
             "type": "string"
           },
+          "dispatchPoolCode": {
+            "description": "Dispatch pool by code when dispatchPoolId is absent: the job's client's pool of that code, else the platform-wide one.",
+            "type": "string"
+          },
           "dispatchPoolId": {
             "type": "string"
           },
           "eventId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "Not delivered after this instant (RFC 3339); then EXPIRED. Must be after scheduledFor.",
             "type": "string"
           },
           "externalId": {
@@ -1103,6 +1131,10 @@
             "type": "string"
           },
           "retryStrategy": {
+            "type": "string"
+          },
+          "scheduledFor": {
+            "description": "Not delivered before this instant (RFC 3339).",
             "type": "string"
           },
           "sequence": {

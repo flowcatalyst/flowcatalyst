@@ -1118,6 +1118,23 @@ export type CreateConnectionRequest = {
     [key: string]: unknown | string | undefined;
 };
 
+export type CreateDispatchJobDescriptorRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Dispatch job code: application:subdomain:aggregate:action
+     */
+    code: string;
+    description?: string;
+    /**
+     * What a job of this code is, in words
+     */
+    name: string;
+    [key: string]: unknown | string | string | string | undefined;
+};
+
 export type CreateDispatchPoolRequest = {
     /**
      * A URL to the JSON Schema for this object.
@@ -1835,6 +1852,29 @@ export type Dispatch = {
     subject?: string;
     target: string;
     timeoutSeconds?: number;
+};
+
+export type DispatchJobDescriptorListResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items: Array<DispatchJobDescriptorResponse>;
+    total: number;
+};
+
+export type DispatchJobDescriptorResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    applicationCode: string;
+    code: string;
+    createdAt: string;
+    description?: string;
+    id: string;
+    name: string;
+    updatedAt: string;
 };
 
 export type DispatchJobFilterOptionsResponse = {
@@ -6548,6 +6588,19 @@ export type UpdateConnectionRequest = {
     [key: string]: unknown | string | undefined;
 };
 
+export type UpdateDispatchJobDescriptorRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Omitted leaves it; blank clears it.
+     */
+    description?: string;
+    name?: string;
+    [key: string]: unknown | string | string | undefined;
+};
+
 export type UpdateDispatchPoolRequest = {
     /**
      * A URL to the JSON Schema for this object.
@@ -7542,6 +7595,19 @@ export type CreateConnectionRequestWritable = {
     [key: string]: unknown | string | undefined;
 };
 
+export type CreateDispatchJobDescriptorRequestWritable = {
+    /**
+     * Dispatch job code: application:subdomain:aggregate:action
+     */
+    code: string;
+    description?: string;
+    /**
+     * What a job of this code is, in words
+     */
+    name: string;
+    [key: string]: unknown | string | string | string | undefined;
+};
+
 export type CreateDispatchPoolRequestWritable = {
     clientId?: string;
     /**
@@ -8093,6 +8159,21 @@ export type DesiredWritable = {
 export type DeveloperUserListResponseWritable = {
     principals: Array<PrincipalResponseWritable>;
     total: number;
+};
+
+export type DispatchJobDescriptorListResponseWritable = {
+    items: Array<DispatchJobDescriptorResponseWritable>;
+    total: number;
+};
+
+export type DispatchJobDescriptorResponseWritable = {
+    applicationCode: string;
+    code: string;
+    createdAt: string;
+    description?: string;
+    id: string;
+    name: string;
+    updatedAt: string;
 };
 
 export type DispatchJobFilterOptionsResponseWritable = {
@@ -10686,6 +10767,15 @@ export type UpdateConnectionRequestWritable = {
     serviceAccountId?: string;
     status?: string;
     [key: string]: unknown | string | undefined;
+};
+
+export type UpdateDispatchJobDescriptorRequestWritable = {
+    /**
+     * Omitted leaves it; blank clears it.
+     */
+    description?: string;
+    name?: string;
+    [key: string]: unknown | string | string | undefined;
 };
 
 export type UpdateDispatchPoolRequestWritable = {
@@ -13878,6 +13968,142 @@ export type PauseConnectionResponses = {
 };
 
 export type PauseConnectionResponse = PauseConnectionResponses[keyof PauseConnectionResponses];
+
+export type ListDispatchJobDescriptorsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Filter by application code
+         */
+        application?: string;
+    };
+    url: '/api/dispatch-job-descriptors';
+};
+
+export type ListDispatchJobDescriptorsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListDispatchJobDescriptorsError = ListDispatchJobDescriptorsErrors[keyof ListDispatchJobDescriptorsErrors];
+
+export type ListDispatchJobDescriptorsResponses = {
+    /**
+     * OK
+     */
+    200: DispatchJobDescriptorListResponse;
+};
+
+export type ListDispatchJobDescriptorsResponse = ListDispatchJobDescriptorsResponses[keyof ListDispatchJobDescriptorsResponses];
+
+export type CreateDispatchJobDescriptorData = {
+    body: CreateDispatchJobDescriptorRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/dispatch-job-descriptors';
+};
+
+export type CreateDispatchJobDescriptorErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CreateDispatchJobDescriptorError = CreateDispatchJobDescriptorErrors[keyof CreateDispatchJobDescriptorErrors];
+
+export type CreateDispatchJobDescriptorResponses = {
+    /**
+     * Created
+     */
+    201: CreatedResponse;
+};
+
+export type CreateDispatchJobDescriptorResponse = CreateDispatchJobDescriptorResponses[keyof CreateDispatchJobDescriptorResponses];
+
+export type DeleteDispatchJobDescriptorData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/dispatch-job-descriptors/{id}';
+};
+
+export type DeleteDispatchJobDescriptorErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type DeleteDispatchJobDescriptorError = DeleteDispatchJobDescriptorErrors[keyof DeleteDispatchJobDescriptorErrors];
+
+export type DeleteDispatchJobDescriptorResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteDispatchJobDescriptorResponse = DeleteDispatchJobDescriptorResponses[keyof DeleteDispatchJobDescriptorResponses];
+
+export type GetDispatchJobDescriptorData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/dispatch-job-descriptors/{id}';
+};
+
+export type GetDispatchJobDescriptorErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetDispatchJobDescriptorError = GetDispatchJobDescriptorErrors[keyof GetDispatchJobDescriptorErrors];
+
+export type GetDispatchJobDescriptorResponses = {
+    /**
+     * OK
+     */
+    200: DispatchJobDescriptorResponse;
+};
+
+export type GetDispatchJobDescriptorResponse = GetDispatchJobDescriptorResponses[keyof GetDispatchJobDescriptorResponses];
+
+export type UpdateDispatchJobDescriptorData = {
+    body: UpdateDispatchJobDescriptorRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/dispatch-job-descriptors/{id}';
+};
+
+export type UpdateDispatchJobDescriptorErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type UpdateDispatchJobDescriptorError = UpdateDispatchJobDescriptorErrors[keyof UpdateDispatchJobDescriptorErrors];
+
+export type UpdateDispatchJobDescriptorResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UpdateDispatchJobDescriptorResponse = UpdateDispatchJobDescriptorResponses[keyof UpdateDispatchJobDescriptorResponses];
 
 export type ListDispatchJobsData = {
     body?: never;

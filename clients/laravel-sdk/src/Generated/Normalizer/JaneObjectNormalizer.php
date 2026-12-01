@@ -200,6 +200,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\CreateConnectionRequest::class => \FlowCatalyst\Generated\Normalizer\CreateConnectionRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\CreateDispatchJobDescriptorRequest::class => \FlowCatalyst\Generated\Normalizer\CreateDispatchJobDescriptorRequestNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\CreateDispatchPoolRequest::class => \FlowCatalyst\Generated\Normalizer\CreateDispatchPoolRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\CreateDomainRequest::class => \FlowCatalyst\Generated\Normalizer\CreateDomainRequestNormalizer::class,
@@ -269,6 +271,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\DeveloperUserListResponse::class => \FlowCatalyst\Generated\Normalizer\DeveloperUserListResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\Dispatch::class => \FlowCatalyst\Generated\Normalizer\DispatchNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\DispatchJobDescriptorListResponse::class => \FlowCatalyst\Generated\Normalizer\DispatchJobDescriptorListResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\DispatchJobDescriptorResponse::class => \FlowCatalyst\Generated\Normalizer\DispatchJobDescriptorResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\DispatchJobFilterOptionsResponse::class => \FlowCatalyst\Generated\Normalizer\DispatchJobFilterOptionsResponseNormalizer::class,
         
@@ -899,6 +905,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\UpdateClientRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateClientRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\UpdateConnectionRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateConnectionRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\UpdateDispatchJobDescriptorRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateDispatchJobDescriptorRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\UpdateDispatchPoolRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateDispatchPoolRequestNormalizer::class,
         

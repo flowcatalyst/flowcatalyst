@@ -2077,6 +2077,10 @@
           "code": {
             "type": "string"
           },
+          "connectionCode": {
+            "description": "Connection by code when connectionId is absent: the job's application's connection of that code (its client's, else global), else a shared one (its client's, else global). 400 CONNECTION_NOT_FOUND when none exists.",
+            "type": "string"
+          },
           "connectionId": {
             "type": "string"
           },
@@ -2090,10 +2094,18 @@
             "maxLength": 255,
             "type": "string"
           },
+          "dispatchPoolCode": {
+            "description": "Dispatch pool by code when dispatchPoolId is absent: the job's client's pool of that code, else the platform-wide one. 400 DISPATCH_POOL_NOT_FOUND when neither exists.",
+            "type": "string"
+          },
           "dispatchPoolId": {
             "type": "string"
           },
           "eventId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "Not delivered after this instant (RFC 3339); then EXPIRED. Must be after scheduledFor.",
             "type": "string"
           },
           "externalId": {
@@ -2133,6 +2145,10 @@
             "type": "string"
           },
           "queue": {
+            "type": "string"
+          },
+          "scheduledFor": {
+            "description": "Not delivered before this instant (RFC 3339).",
             "type": "string"
           },
           "sequence": {
@@ -3329,6 +3345,38 @@
         ],
         "type": "object"
       },
+      "CreateDispatchJobDescriptorRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/CreateDispatchJobDescriptorRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "code": {
+            "description": "Dispatch job code: application:subdomain:aggregate:action",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "description": "What a job of this code is, in words",
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateDispatchJobRequest": {
         "additionalProperties": true,
         "properties": {
@@ -3350,6 +3398,10 @@
           "code": {
             "type": "string"
           },
+          "connectionCode": {
+            "description": "Connection by code when connectionId is absent: the job's application's connection of that code (its client's, else global), else a shared one.",
+            "type": "string"
+          },
           "connectionId": {
             "type": "string"
           },
@@ -3363,10 +3415,18 @@
             "maxLength": 255,
             "type": "string"
           },
+          "dispatchPoolCode": {
+            "description": "Dispatch pool by code when dispatchPoolId is absent: the job's client's pool of that code, else the platform-wide one.",
+            "type": "string"
+          },
           "dispatchPoolId": {
             "type": "string"
           },
           "eventId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "Not delivered after this instant (RFC 3339); then EXPIRED. Must be after scheduledFor.",
             "type": "string"
           },
           "externalId": {
@@ -3405,6 +3465,10 @@
             "type": "string"
           },
           "retryStrategy": {
+            "type": "string"
+          },
+          "scheduledFor": {
+            "description": "Not delivered before this instant (RFC 3339).",
             "type": "string"
           },
           "sequence": {
@@ -5100,6 +5164,81 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "DispatchJobDescriptorListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/DispatchJobDescriptorListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DispatchJobDescriptorResponse"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
+      "DispatchJobDescriptorResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/DispatchJobDescriptorResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "applicationCode",
+          "name",
+          "createdAt",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -17710,6 +17849,29 @@
         ],
         "type": "object"
       },
+      "UpdateDispatchJobDescriptorRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/UpdateDispatchJobDescriptorRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "description": {
+            "description": "Omitted leaves it; blank clears it.",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "UpdateDispatchPoolRequest": {
         "additionalProperties": true,
         "properties": {
@@ -23985,6 +24147,208 @@
         "summary": "Pause a connection",
         "tags": [
           "connections"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/dispatch-job-descriptors": {
+      "get": {
+        "operationId": "listDispatchJobDescriptors",
+        "parameters": [
+          {
+            "description": "Filter by application code",
+            "explode": false,
+            "in": "query",
+            "name": "application",
+            "schema": {
+              "description": "Filter by application code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchJobDescriptorListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List dispatch job descriptors",
+        "tags": [
+          "dispatch-job-descriptors"
+        ],
+        "x-sdk": "admin"
+      },
+      "post": {
+        "operationId": "createDispatchJobDescriptor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDispatchJobDescriptorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a dispatch job descriptor",
+        "tags": [
+          "dispatch-job-descriptors"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/dispatch-job-descriptors/{id}": {
+      "delete": {
+        "operationId": "deleteDispatchJobDescriptor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a dispatch job descriptor",
+        "tags": [
+          "dispatch-job-descriptors"
+        ],
+        "x-sdk": "admin"
+      },
+      "get": {
+        "operationId": "getDispatchJobDescriptor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchJobDescriptorResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a dispatch job descriptor by id",
+        "tags": [
+          "dispatch-job-descriptors"
+        ],
+        "x-sdk": "admin"
+      },
+      "put": {
+        "operationId": "updateDispatchJobDescriptor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDispatchJobDescriptorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update a dispatch job descriptor",
+        "tags": [
+          "dispatch-job-descriptors"
         ],
         "x-sdk": "admin"
       }
