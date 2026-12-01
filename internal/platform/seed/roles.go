@@ -148,6 +148,9 @@ func PlatformRoles() []role.Role {
 				permAdminSubscriptionUpdate, permAdminSubscriptionDelete, permAdminSubscriptionSync,
 				permAdminDispatchPoolRead, permAdminDispatchPoolCreate,
 				permAdminDispatchPoolUpdate, permAdminDispatchPoolDelete, permAdminDispatchPoolSync,
+				// Migration 133 grants these to existing deployments' role.
+				permAdminDispatchJobDescriptorRead, permAdminDispatchJobDescriptorCreate,
+				permAdminDispatchJobDescriptorUpdate, permAdminDispatchJobDescriptorDelete,
 				permAdminConnectionRead, permAdminConnectionCreate,
 				permAdminConnectionUpdate, permAdminConnectionDelete, permAdminConnectionSync,
 				permAdminEventRead, permAdminEventViewRaw,
@@ -180,6 +183,7 @@ func PlatformRoles() []role.Role {
 				permAdminSubscriptionRead,
 				permAdminDispatchJobRead,
 				permAdminDispatchPoolRead,
+				permAdminDispatchJobDescriptorRead, // migration 133 grants it to existing deployments
 				permAdminScheduledJobRead,
 				permAdminScheduledJobInstanceRead,
 				permAdminProcessRead,

@@ -113,3 +113,9 @@ VALUES (@subscription_id, @config_key, @config_value);
 SELECT subscription_id, config_key, config_value
 FROM msg_subscription_custom_configs
 WHERE subscription_id = ANY(@subscription_ids::text[]);
+
+-- name: SubscriptionNamesByIDs :many
+-- The names of the given subscriptions, for labelling the dispatch jobs they
+-- raised (one batched read per page; an id that names no subscription is
+-- absent).
+SELECT id, name FROM msg_subscriptions WHERE id = ANY(@ids::text[]);

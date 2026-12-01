@@ -251,6 +251,24 @@ func (r *Repository) FindCodesByConnectionID(ctx context.Context, connectionID s
 	return codes, rows.Err()
 }
 
+// NamesByIDs maps each id among ids that names a subscription to the
+// subscription's name, in one read: the dispatch-jobs pages label a page of
+// jobs with the names of the subscriptions that raised them.
+func (r *Repository) NamesByIDs(ctx context.Context, ids []string) (map[string]string, error) {
+	if len(ids) == 0 {
+		return map[string]string{}, nil
+	}
+	rows, err := r.q.SubscriptionNamesByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("subscription repo: names by ids: %w", err)
+	}
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		out[row.ID] = row.Name
+	}
+	return out, nil
+}
+
 // Persist implements usecasepgx.Persist[Subscription]. Replaces the
 // junction-table rows (event_types, custom_config) wholesale.
 func (r *Repository) Persist(ctx context.Context, s *Subscription, tx *usecasepgx.DbTx) error {

@@ -64,6 +64,12 @@ const (
 	permAdminDispatchPoolManage = "platform:messaging:dispatch-pool:manage"
 	permAdminDispatchPoolSync   = "platform:messaging:dispatch-pool:sync"
 
+	// Dispatch job descriptor (the display names of dispatch job codes)
+	permAdminDispatchJobDescriptorRead   = "platform:messaging:dispatch-job-descriptor:view"
+	permAdminDispatchJobDescriptorCreate = "platform:messaging:dispatch-job-descriptor:create"
+	permAdminDispatchJobDescriptorUpdate = "platform:messaging:dispatch-job-descriptor:update"
+	permAdminDispatchJobDescriptorDelete = "platform:messaging:dispatch-job-descriptor:delete"
+
 	// Connection
 	permAdminConnectionRead   = "platform:messaging:connection:view"
 	permAdminConnectionCreate = "platform:messaging:connection:create"

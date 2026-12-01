@@ -98,16 +98,18 @@ func TestFanOut_CopiesSubscriptionQueueOntoJob(t *testing.T) {
 	assert.False(t, fannedOut.IsZero())
 }
 
-// TestFanOut_CopiesSubscriptionNameAndEventContextOntoJob pins 2026-09-22:
-// a raised job's descriptor is the raising subscription's NAME, and its
-// metadata is the raising event's context_data, verbatim — so the
-// dispatch-jobs grid can say what a job is and show the same "additional
-// data" its event does. Real SQL (insertJobsInTx + the context_data column
-// on the claim), not just buildJobs.
+// TestFanOut_LeavesDescriptorUnsetAndCopiesEventContextOntoJob pins the
+// read-time naming of fanned-out jobs: a raised job carries NO descriptor
+// (the console names it by its subscription when it shows it, so the name is
+// not repeated across every job row), and its metadata is the raising
+// event's context_data, verbatim, so the dispatch-jobs grid shows the same
+// "additional data" its event does. Real SQL (insertJobsInTx + the
+// context_data column on the claim), not just buildJobs.
 //
-// Mutants: drop `descriptor`/`metadata` from insertJobsInTx's column list;
-// drop e.context_data from claimUnfannedEvents' RETURNING.
-func TestFanOut_CopiesSubscriptionNameAndEventContextOntoJob(t *testing.T) {
+// Mutants: write the subscription's name into the job's descriptor again;
+// drop `metadata` from insertJobsInTx's column list; drop e.context_data from
+// claimUnfannedEvents' RETURNING.
+func TestFanOut_LeavesDescriptorUnsetAndCopiesEventContextOntoJob(t *testing.T) {
 	pool := testpg.Pool(t)
 	ctx := context.Background()
 
@@ -136,8 +138,7 @@ func TestFanOut_CopiesSubscriptionNameAndEventContextOntoJob(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT descriptor, metadata FROM msg_dispatch_jobs WHERE event_id = 'evt_fo_desc1'`).
 		Scan(&descriptor, &metadata))
-	require.NotNil(t, descriptor, "the raised job carries the subscription's name as its descriptor")
-	assert.Equal(t, "Notify Value of user logins", *descriptor)
+	assert.Nil(t, descriptor, "the fan-out writes no descriptor: the job is named at read time")
 	assert.JSONEq(t, `[{"key":"tenant","value":"acme"},{"key":"actor","value":"usr_1"}]`, string(metadata),
 		"the raised job carries the event's context_data as its metadata")
 

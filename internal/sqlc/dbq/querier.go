@@ -96,6 +96,16 @@ type Querier interface {
 	// attempts are numbered from 1 again, so ordering by number interleaves
 	// runs. attempted_at is the order an operator reads them in.
 	DispatchJobAttemptsByJob(ctx context.Context, dispatchJobID string) ([]DispatchJobAttemptsByJobRow, error)
+	DispatchJobDescriptorDelete(ctx context.Context, id string) error
+	DispatchJobDescriptorFindAll(ctx context.Context) ([]MsgDispatchJobDescriptor, error)
+	DispatchJobDescriptorFindByApplication(ctx context.Context, applicationCode string) ([]MsgDispatchJobDescriptor, error)
+	DispatchJobDescriptorFindByCode(ctx context.Context, code string) (MsgDispatchJobDescriptor, error)
+	// Queries for msg_dispatch_job_descriptors.
+	DispatchJobDescriptorFindByID(ctx context.Context, id string) (MsgDispatchJobDescriptor, error)
+	// The catalogued names of the given job codes, for labelling a page of
+	// dispatch jobs (one batched read; a code with no descriptor is absent).
+	DispatchJobDescriptorNamesByCodes(ctx context.Context, codes []string) ([]DispatchJobDescriptorNamesByCodesRow, error)
+	DispatchJobDescriptorUpsert(ctx context.Context, arg DispatchJobDescriptorUpsertParams) error
 	// Read queries for msg_dispatch_jobs + the attempts table. The column set
 	// matches the post-019 (partitioned) schema. Composite PK is (id, created_at).
 	//
@@ -743,6 +753,10 @@ type Querier interface {
 	// created_by was added Go-side in migration 035 (legacy-platform never had it; its
 	// rows read back NULL).
 	SubscriptionFindByID(ctx context.Context, id string) (MsgSubscription, error)
+	// The names of the given subscriptions, for labelling the dispatch jobs they
+	// raised (one batched read per page; an id that names no subscription is
+	// absent).
+	SubscriptionNamesByIDs(ctx context.Context, argIds []string) ([]SubscriptionNamesByIDsRow, error)
 	SubscriptionUpsert(ctx context.Context, arg SubscriptionUpsertParams) error
 	WebauthnCeremonyConsume(ctx context.Context, id string) (json.RawMessage, error)
 	WebauthnCeremonyPurgeExpired(ctx context.Context, arg WebauthnCeremonyPurgeExpiredParams) (int64, error)

@@ -1089,6 +1089,16 @@ type MsgDispatchJobAttempt struct {
 	RequestInfo     json.RawMessage `db:"request_info"`
 }
 
+type MsgDispatchJobDescriptor struct {
+	ID              string    `db:"id"`
+	Code            string    `db:"code"`
+	ApplicationCode string    `db:"application_code"`
+	Name            string    `db:"name"`
+	Description     *string   `db:"description"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
+}
+
 type MsgDispatchJobKey struct {
 	ApplicationCode string    `db:"application_code"`
 	ClientID        string    `db:"client_id"`

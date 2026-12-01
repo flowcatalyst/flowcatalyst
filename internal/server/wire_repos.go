@@ -13,6 +13,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/cors"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/credentialpublish"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
@@ -55,6 +56,7 @@ type repoSet struct {
 	connectionRepo              *connection.Repository
 	subscriptionRepo            *subscription.Repository
 	dispatchPoolRepo            *dispatchpool.Repository
+	dispatchJobDescriptorRepo   *dispatchjobdescriptor.Repository
 	dispatchJobRepo             *dispatchjob.Repository
 	eventTypeRepo               *eventtype.Repository
 	functionRepo                *function.Repository
@@ -98,6 +100,7 @@ func buildRepos(pool *pgxpool.Pool) *repoSet {
 		connectionRepo:              connection.NewRepository(pool),
 		subscriptionRepo:            subscription.NewRepository(pool),
 		dispatchPoolRepo:            dispatchpool.NewRepository(pool),
+		dispatchJobDescriptorRepo:   dispatchjobdescriptor.NewRepository(pool),
 		dispatchJobRepo:             dispatchjob.NewRepository(pool),
 		eventTypeRepo:               eventtype.NewRepository(pool),
 		functionRepo:                function.NewRepository(pool),

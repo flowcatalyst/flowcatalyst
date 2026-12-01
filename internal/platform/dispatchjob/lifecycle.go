@@ -676,8 +676,9 @@ type FanOutJob struct {
 	MaxRetries     int32
 	IdempotencyKey string
 	CreatedAt      time.Time
-	// Descriptor is the raising subscription's name; Metadata the raising
-	// event's context_data, verbatim. nil when absent.
+	// Descriptor is the stored descriptor (the fan-out no longer writes one:
+	// the console names a fanned-out job by its subscription at read time);
+	// Metadata the raising event's context_data, verbatim. nil when absent.
 	Descriptor *string
 	Metadata   json.RawMessage
 	// Queue is the raising subscription's queue value, copied verbatim — nil

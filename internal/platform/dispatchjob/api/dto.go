@@ -200,9 +200,10 @@ type DispatchJobRead struct {
 	Priority         *int32  `json:"priority,omitempty"`
 	CorrelationID    *string `json:"correlationId,omitempty"`
 	MessageGroup     *string `json:"messageGroup,omitempty"`
-	// Descriptor is what the job is, in words (the raising subscription's
-	// name for a fanned-out job); Metadata its key/value tags — both on the
-	// list row so the grid can show them (2026-09-22).
+	// Descriptor is what the job is, in words, named at read time (the
+	// raising subscription's name, else the descriptor catalogue's name for
+	// the code, else the descriptor stored on the job); Metadata its
+	// key/value tags — both on the list row so the grid can show them.
 	Descriptor    *string          `json:"descriptor,omitempty"`
 	Metadata      []MetadataDTO    `json:"metadata,omitempty"`
 	ScheduledFor  *httpcompat.Time `json:"scheduledFor,omitempty"`

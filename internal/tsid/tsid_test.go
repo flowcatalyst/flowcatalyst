@@ -226,6 +226,7 @@ func TestIngestionPrefixes(t *testing.T) {
 		tsid.AppInstallLink:     "lnk",
 
 		tsid.IdentityProviderCertificate: "ipc",
+		tsid.DispatchJobDescriptor:       "djd",
 	}
 	for et, prefix := range want {
 		assert.Equal(t, prefix, et.Prefix())

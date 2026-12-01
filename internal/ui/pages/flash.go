@@ -171,6 +171,10 @@ const (
 	flashCorsAdded   = "cors-origin-added"
 	flashCorsRemoved = "cors-origin-removed"
 
+	flashDjdCreated = "dispatch-job-descriptor-created"
+	flashDjdUpdated = "dispatch-job-descriptor-updated"
+	flashDjdDeleted = "dispatch-job-descriptor-deleted"
+
 	flashIngSetReapplied = "ingestion-set-reapplied"
 	flashIngSetReleased  = "ingestion-set-released"
 )
@@ -416,6 +420,10 @@ var FlashMessages = map[string]kit.FlashMessageProps{
 	// flash key after a native post carries no request text.
 	flashCorsAdded:   success("CORS origin added successfully"),
 	flashCorsRemoved: success("CORS origin removed"),
+
+	flashDjdCreated: success("Descriptor added"),
+	flashDjdUpdated: success("Descriptor updated"),
+	flashDjdDeleted: success("Descriptor deleted"),
 
 	// The Datastar answers of the sets name the set and the apply; a flash key
 	// after a native post carries no request text.

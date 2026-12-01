@@ -17,6 +17,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/operations"
 	dispatchprocessing "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/processing"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
@@ -52,6 +53,10 @@ type State struct {
 	// for (FC_DISPATCH_JOB_MAX_WINDOW_DAYS); < 1 means
 	// dispatchjob.DefaultMaxWindowDays.
 	MaxWindowDays int
+	// Labels names each job at read time for the list, by-event and get
+	// responses' descriptor (see withLabels). The zero value reads nothing and
+	// leaves the stored descriptor.
+	Labels dispatchjobdescriptor.Labeler
 
 	// filterOptions keeps the filter-options answers for a short time.
 	foCache filterOptionsCache
@@ -61,6 +66,34 @@ type State struct {
 // it (see dispatchjob.EnforceWindow).
 func (s *State) window(f dispatchjob.FilterParams) (dispatchjob.FilterParams, dispatchjob.Window, error) {
 	return dispatchjob.EnforceWindow(f, time.Now(), s.MaxWindowDays)
+}
+
+// withLabels sets each job's descriptor to its display name, read in one
+// batch for the slice: the raising subscription's name, else the descriptor
+// catalogue's name for its code, else the descriptor stored on the job
+// (dispatchjobdescriptor.Labeler). With none of these the descriptor stays
+// absent; the code is on the response beside it.
+func (s *State) withLabels(ctx context.Context, jobs ...*dispatchjob.DispatchJob) {
+	refs := make([]dispatchjobdescriptor.JobRef, len(jobs))
+	for i, j := range jobs {
+		refs[i] = dispatchjobdescriptor.JobRef{SubscriptionID: j.SubscriptionID, Code: j.Code, Descriptor: j.Descriptor}
+	}
+	names := s.Labels.Names(ctx, refs) // one name per ref, in order
+	for i, j := range jobs {
+		j.Descriptor = nil
+		if name := names[i]; name != "" {
+			j.Descriptor = &name
+		}
+	}
+}
+
+// labelAll is withLabels over a slice of jobs.
+func (s *State) labelAll(ctx context.Context, jobs []dispatchjob.DispatchJob) {
+	ptrs := make([]*dispatchjob.DispatchJob, len(jobs))
+	for i := range jobs {
+		ptrs[i] = &jobs[i]
+	}
+	s.withLabels(ctx, ptrs...)
 }
 
 // withClientIdentifier fills each list row's clientIdentifier through the
@@ -428,6 +461,7 @@ func (s *State) list(ctx context.Context, in *listInput) (*DispatchJobListOut, e
 	if err != nil {
 		return nil, usecase.Internal("REPO", "find_with_filters failed", err)
 	}
+	s.labelAll(ctx, rows)
 	out := s.withClientIdentifier(ctx, apicommon.MapSlice(rows, readFromEntity))
 	return windowedList(win, out), nil
 }
@@ -505,6 +539,7 @@ func (s *State) getByID(ctx context.Context, in *apicommon.IDInput) (*apicommon.
 	// One job returned with its payload: an offloaded one is read now; one
 	// that cannot be read leaves payloadUnavailable set.
 	s.Repo.ResolvePayloadForView(ctx, j)
+	s.withLabels(ctx, j)
 	return &apicommon.Out[DispatchJobResponse]{Body: fromEntity(j)}, nil
 }
 
@@ -578,7 +613,7 @@ func (s *State) byEvent(ctx context.Context, in *byEventInput) (*apicommon.Out[[
 	if err != nil {
 		return nil, usecase.Internal("REPO", "by_event failed", err)
 	}
-	out := make([]DispatchJobRead, 0, len(rows))
+	shown := make([]*dispatchjob.DispatchJob, 0, len(rows))
 	for i := range rows {
 		// A2: a non-anchor caller only sees jobs for clients it can access.
 		// NOTE: CanAccessScope (not FilterClientScoped) — platform-scoped
@@ -590,7 +625,12 @@ func (s *State) byEvent(ctx context.Context, in *byEventInput) (*apicommon.Out[[
 		if !ownedBy(apps, rows[i].Code) {
 			continue
 		}
-		out = append(out, readFromEntity(&rows[i]))
+		shown = append(shown, &rows[i])
+	}
+	s.withLabels(ctx, shown...)
+	out := make([]DispatchJobRead, 0, len(shown))
+	for _, j := range shown {
+		out = append(out, readFromEntity(j))
 	}
 	return &apicommon.Out[[]DispatchJobRead]{Body: out}, nil
 }

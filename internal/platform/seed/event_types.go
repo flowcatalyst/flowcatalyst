@@ -107,6 +107,8 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 		"created", "updated", "suspended", "activated", "archived", "deleted")
 	push("platform:admin:dispatch-pools:synced", "Dispatch Pools Synced")
 
+	groupAs("platform:admin:dispatch-job-descriptor", "Dispatch Job Descriptor", "created", "updated", "deleted")
+
 	group("platform:admin:subscription",
 		"created", "updated", "paused", "resumed", "deleted", "synced")
 

@@ -34,6 +34,8 @@ import (
 	corsapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/cors/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatch"
 	dispatchjobapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/api"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
+	dispatchjobdescriptorapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor/api"
 	dispatchpoolapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/docsapi"
 	emaildomainapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping/api"
@@ -411,6 +413,12 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			UoW:  uow,
 		})
 
+		dispatchjobdescriptorapi.Register(humaAPI, &dispatchjobdescriptorapi.State{
+			Repo: repos.dispatchJobDescriptorRepo,
+			UoW:  uow,
+			Apps: repos.applicationRepo,
+		})
+
 		eventtypeapi.Register(humaAPI, &eventtypeapi.State{
 			Repo: repos.eventTypeRepo,
 			UoW:  uow,
@@ -518,7 +526,12 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		// through the use-case envelope rather than a bare UPDATE.
 		dispatchjobapi.Register(humaAPI, &dispatchjobapi.State{
 			Repo: repos.dispatchJobRepo, UoW: uow, Apps: repos.applicationRepo,
-			MaxWindowDays:    cfg.DispatchJobMaxWindowDays,
+			MaxWindowDays: cfg.DispatchJobMaxWindowDays,
+			// Labels names each job at read time (subscription name, else the
+			// descriptor catalogue's name for its code, else the stored descriptor).
+			Labels: dispatchjobdescriptor.Labeler{
+				Subscriptions: repos.subscriptionRepo, Descriptors: repos.dispatchJobDescriptorRepo,
+			},
 			ClientIdentifier: client.NewCachedIdentifierResolver(repos.clientRepo, time.Minute),
 			// The sign action builds a delivery exactly as /api/dispatch/process
 			// would (same resolvers), minus the send — no verifier needed.

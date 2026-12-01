@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/shell"
 	"github.com/flowcatalyst/framework/go/ui/ds"
@@ -145,8 +147,9 @@ func (h *DispatchJobs) listView(ctx context.Context, ac *auth.AuthContext, q djQ
 	if err != nil {
 		return djView{}, usecase.Internal("REPO", "find_with_filters failed", err)
 	}
+	labels := h.Labels.Names(ctx, djLabelRefs(jobs))
 	for i := range jobs {
-		row := h.toRow(ctx, q, &jobs[i])
+		row := h.toRow(ctx, q, &jobs[i], labels[i])
 		row.CanRequeue = v.CanRequeue && slices.Contains(dispatchjob.RequeueableStatuses, jobs[i].Status)
 		row.CanRedrive = v.CanRedrive && jobs[i].Status == common.DispatchCompleted
 		v.Rows = append(v.Rows, row)
@@ -233,9 +236,25 @@ func metadataPreview(meta []dispatchjob.Metadata) (preview, full string) {
 	return preview, strings.Join(lines, "\n")
 }
 
-func (h *DispatchJobs) toRow(ctx context.Context, q djQuery, j *dispatchjob.DispatchJob) djRow {
+// djLabelRefs is what naming each job of a page reads from it (see
+// DispatchJobs.Labels).
+func djLabelRefs(jobs []dispatchjob.DispatchJob) []dispatchjobdescriptor.JobRef {
+	refs := make([]dispatchjobdescriptor.JobRef, len(jobs))
+	for i := range jobs {
+		refs[i] = djLabelRef(&jobs[i])
+	}
+	return refs
+}
+
+func djLabelRef(j *dispatchjob.DispatchJob) dispatchjobdescriptor.JobRef {
+	return dispatchjobdescriptor.JobRef{SubscriptionID: j.SubscriptionID, Code: j.Code, Descriptor: j.Descriptor}
+}
+
+// toRow is a job's grid row; name is its display name (DispatchJobs.Labels,
+// "" when none is known: the code stands in).
+func (h *DispatchJobs) toRow(ctx context.Context, q djQuery, j *dispatchjob.DispatchJob, name string) djRow {
 	row := djRow{
-		ID: j.ID, Href: djURL(j.ID), Descriptor: deref(j.Descriptor), Code: j.Code,
+		ID: j.ID, Href: djURL(j.ID), Descriptor: cmp.Or(name, j.Code), Code: j.Code,
 		Status: string(j.Status), Severity: djSeverity(string(j.Status)), Created: j.CreatedAt,
 		RequeueAction: djURL(j.ID) + "/requeue", RedriveAction: djURL(j.ID) + "/redrive", ValidID: kit.ValidRecordID(j.ID),
 	}

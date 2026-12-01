@@ -200,6 +200,11 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqStrArray("syncedCodes"),
 	)
 
+	// ── platform:admin:dispatch-job-descriptor ──────────────────────────
+	m["platform:admin:dispatch-job-descriptor:created"] = obj(reqStr("descriptorId"), reqStr("code"), reqStr("name"))
+	m["platform:admin:dispatch-job-descriptor:updated"] = obj(reqStr("descriptorId"), reqStr("code"), reqStr("name"))
+	m["platform:admin:dispatch-job-descriptor:deleted"] = obj(reqStr("descriptorId"), reqStr("code"))
+
 	// ── platform:admin:subscription ─────────────────────────────────────
 	m["platform:admin:subscription:created"] = obj(
 		reqStr("subscriptionId"), reqStr("code"), reqStr("name"),

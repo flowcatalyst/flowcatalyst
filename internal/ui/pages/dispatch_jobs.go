@@ -10,6 +10,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/audit"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	djops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/operations"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/shell"
 	"github.com/flowcatalyst/framework/go/ui/kit"
@@ -61,6 +62,11 @@ type DispatchJobs struct {
 	Subs        SubscriptionStore
 	Connections ConnectionStore
 	Audit       DispatchJobAudit
+	// Labels names each job shown (the grid's and the drawer's Descriptor):
+	// one subscription-name read and one descriptor-catalogue read per page,
+	// never written per job. The zero value reads nothing: the stored
+	// descriptor, else the code, shows.
+	Labels dispatchjobdescriptor.Labeler
 	// ClientIdentifier resolves a job's client id to the client's
 	// identifier for the grid (the API's cached resolver); nil shows ids.
 	ClientIdentifier func(ctx context.Context, clientID string) (string, bool)

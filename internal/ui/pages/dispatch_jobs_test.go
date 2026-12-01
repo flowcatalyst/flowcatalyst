@@ -18,6 +18,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	djops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/operations"
 	dispatchprocessing "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/processing"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
@@ -198,6 +199,8 @@ type djHarness struct {
 	subs  *fakeSubs
 	conns *fakeConns
 	audit *fakeDJAudit
+	// labels names the jobs when a test sets it.
+	labels dispatchjobdescriptor.Labeler
 }
 
 type fakeDJAudit struct {
@@ -222,6 +225,7 @@ func (h *djHarness) wire(page *DispatchJobs) *DispatchJobs {
 	if h.audit != nil {
 		page.Audit = h.audit
 	}
+	page.Labels = h.labels
 	return page
 }
 
@@ -533,7 +537,7 @@ func BenchmarkDispatchJobsTable(b *testing.B) {
 		for i := range n {
 			j := tmpl
 			j.ID = "djb_" + strconv.Itoa(100000+i)
-			v.Rows = append(v.Rows, (&DispatchJobs{}).toRow(context.Background(), v.Query, &j))
+			v.Rows = append(v.Rows, (&DispatchJobs{}).toRow(context.Background(), v.Query, &j, ""))
 		}
 		b.Run(strconv.Itoa(n), func(b *testing.B) {
 			var buf bytes.Buffer

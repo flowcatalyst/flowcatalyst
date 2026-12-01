@@ -141,6 +141,7 @@ var effectProbes = map[int64]string{
 		both(both(colExists("field_policies", "unlock_keys_enabled"), colExists("field_policies", "unlock_key_attestation")),
 			colExists("field_sessions", "unlock_key_id"))),
 	130: both(tblExists("field_policy_overrides"), tblExists("field_policy_locks")),
+	133: tblExists("msg_dispatch_job_descriptors"),
 }
 
 // impliedBy: a migration with no effect of its own (it only alters columns of

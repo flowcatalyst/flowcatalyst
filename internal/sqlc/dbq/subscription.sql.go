@@ -321,6 +321,38 @@ func (q *Queries) SubscriptionFindByID(ctx context.Context, id string) (MsgSubsc
 	return i, err
 }
 
+const subscriptionNamesByIDs = `-- name: SubscriptionNamesByIDs :many
+SELECT id, name FROM msg_subscriptions WHERE id = ANY($1::text[])
+`
+
+type SubscriptionNamesByIDsRow struct {
+	ID   string `db:"id"`
+	Name string `db:"name"`
+}
+
+// The names of the given subscriptions, for labelling the dispatch jobs they
+// raised (one batched read per page; an id that names no subscription is
+// absent).
+func (q *Queries) SubscriptionNamesByIDs(ctx context.Context, argIds []string) ([]SubscriptionNamesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, subscriptionNamesByIDs, argIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SubscriptionNamesByIDsRow{}
+	for rows.Next() {
+		var i SubscriptionNamesByIDsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const subscriptionUpsert = `-- name: SubscriptionUpsert :exec
 INSERT INTO msg_subscriptions
     (id, code, application_code, name, description, client_id, client_identifier,

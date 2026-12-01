@@ -68,6 +68,12 @@ const (
 	permDispatchPoolDelete = "platform:messaging:dispatch-pool:delete"
 	permDispatchPoolSync   = "platform:messaging:dispatch-pool:sync"
 	permDispatchPoolManage = "platform:messaging:dispatch-pool:manage"
+	// DispatchJobDescriptor (messaging): the display names of dispatch job
+	// codes (internal/platform/dispatchjobdescriptor).
+	permDispatchJobDescriptorView   = "platform:messaging:dispatch-job-descriptor:view"
+	permDispatchJobDescriptorCreate = "platform:messaging:dispatch-job-descriptor:create"
+	permDispatchJobDescriptorUpdate = "platform:messaging:dispatch-job-descriptor:update"
+	permDispatchJobDescriptorDelete = "platform:messaging:dispatch-job-descriptor:delete"
 	// Process (messaging)
 	permProcessView   = "platform:messaging:process:view"
 	permProcessCreate = "platform:messaging:process:create"
@@ -797,6 +803,23 @@ func CanDeleteDispatchPools(a *AuthContext) error {
 
 func CanWriteDispatchPools(a *AuthContext) error {
 	return requireAny(a, permDispatchPoolCreate, permDispatchPoolUpdate, permDispatchPoolDelete)
+}
+
+// ── Dispatch job descriptor permissions ─────────────────────────────────
+func CanReadDispatchJobDescriptors(a *AuthContext) error {
+	return requirePermission(a, permDispatchJobDescriptorView)
+}
+
+func CanCreateDispatchJobDescriptors(a *AuthContext) error {
+	return requirePermission(a, permDispatchJobDescriptorCreate)
+}
+
+func CanUpdateDispatchJobDescriptors(a *AuthContext) error {
+	return requirePermission(a, permDispatchJobDescriptorUpdate)
+}
+
+func CanDeleteDispatchJobDescriptors(a *AuthContext) error {
+	return requirePermission(a, permDispatchJobDescriptorDelete)
 }
 
 // ── Process permissions ──────────────────────────────────────────────────

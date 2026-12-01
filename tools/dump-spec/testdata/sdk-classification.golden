@@ -4,6 +4,7 @@ admin	DELETE /api/applications/{id}	deleteApplication
 admin	DELETE /api/auth-configs/{id}	deleteAuthConfig
 admin	DELETE /api/clients/{id}	deleteClient
 admin	DELETE /api/connections/{id}	deleteConnection
+admin	DELETE /api/dispatch-job-descriptors/{id}	deleteDispatchJobDescriptor
 admin	DELETE /api/dispatch-pools/{id}	deleteDispatchPool
 admin	DELETE /api/email-domain-mappings/{id}	deleteEmailDomainMapping
 admin	DELETE /api/event-types/{id}	deleteEventType
@@ -71,6 +72,8 @@ admin	GET /api/audit-logs/{id}	getAuditLog
 admin	GET /api/auth-configs	listAuthConfigs
 admin	GET /api/clients/{id}/applications	getClientApplications
 admin	GET /api/config/{app}/{section}/{property}/secret	revealPlatformConfigSecret
+admin	GET /api/dispatch-job-descriptors	listDispatchJobDescriptors
+admin	GET /api/dispatch-job-descriptors/{id}	getDispatchJobDescriptor
 admin	GET /api/dispatch-jobs/filter-options	dispatchJobFilterOptions
 admin	GET /api/docs	listDocs
 admin	GET /api/docs/applications/{appCode}/{slug}	getApplicationDoc
@@ -176,6 +179,7 @@ admin	POST /api/clients/{id}/suspend	suspendClient
 admin	POST /api/connections	createConnection
 admin	POST /api/connections/{id}/activate	activateConnection
 admin	POST /api/connections/{id}/pause	pauseConnection
+admin	POST /api/dispatch-job-descriptors	createDispatchJobDescriptor
 admin	POST /api/dispatch-jobs/requeue	requeueDispatchJobs
 admin	POST /api/dispatch-jobs/requeue-by-filter	requeueDispatchJobsByFilter
 admin	POST /api/dispatch-jobs/requeue-by-filter/preview	previewRequeueDispatchJobsByFilter
@@ -276,6 +280,7 @@ admin	PUT /api/auth-configs/{id}	updateAuthConfig
 admin	PUT /api/clients/{id}	updateClient
 admin	PUT /api/clients/{id}/applications	updateClientApplications
 admin	PUT /api/connections/{id}	updateConnection
+admin	PUT /api/dispatch-job-descriptors/{id}	updateDispatchJobDescriptor
 admin	PUT /api/dispatch-jobs/{id}/payload	editDispatchJobPayload
 admin	PUT /api/dispatch-pools/{id}	updateDispatchPool
 admin	PUT /api/email-domain-mappings/{id}	updateEmailDomainMapping

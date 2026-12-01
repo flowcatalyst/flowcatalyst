@@ -124,6 +124,7 @@ var navigation = []navSection{
 		{label: "Dispatch Pools", icon: "database", spa: "/dispatch-pools", ui: "/ui/dispatch-pools", permission: "platform:messaging:dispatch-pool:view"},
 		{label: "Functions", icon: "box", spa: "/functions", ui: "/ui/functions", permission: "platform:function:function:view"},
 		{label: "Dispatch Jobs", icon: "send", spa: "/dispatch-jobs", ui: "/ui/dispatch-jobs", permission: "platform:messaging:dispatch-job:view"},
+		{label: "Job Descriptors", icon: "tag", ui: "/ui/dispatch-job-descriptors", permission: "platform:messaging:dispatch-job-descriptor:view"},
 		{label: "Scheduled Jobs", icon: "clock", spa: "/scheduled-jobs", ui: "/ui/scheduled-jobs", permission: "platform:messaging:scheduled-job:view"},
 	}},
 	{"Developer", []navEntry{

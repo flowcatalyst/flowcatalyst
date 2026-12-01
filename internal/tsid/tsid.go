@@ -123,6 +123,9 @@ const (
 	// FieldUnlockKey backs field_unlock_keys: a worker's biometric-gated key on
 	// a PERSONAL device - docs/field-unlock-keys-spec.md.
 	FieldUnlockKey
+	// DispatchJobDescriptor backs msg_dispatch_job_descriptors: the display
+	// name of a dispatch job code (internal/platform/dispatchjobdescriptor).
+	DispatchJobDescriptor
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -265,6 +268,8 @@ func (e EntityType) Prefix() string {
 		return "ipc"
 	case FieldUnlockKey:
 		return "fwk"
+	case DispatchJobDescriptor:
+		return "djd"
 	default:
 		return "unk"
 	}

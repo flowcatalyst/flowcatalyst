@@ -244,10 +244,13 @@ func (h *DispatchJobs) detailOf(ctx context.Context, ac *auth.AuthContext, j *di
 	if err != nil {
 		return djDetail{}, usecase.Internal("REPO", "attempts failed", err)
 	}
+	// The job's display name: its subscription's, else the descriptor
+	// catalogue's for its code, else its stored descriptor, else its code.
+	name := h.Labels.Name(ctx, djLabelRef(j))
 	d := djDetail{
-		ID: j.ID, Title: cmp.Or(deref(j.Descriptor), j.Code, "Dispatch job"),
+		ID: j.ID, Title: cmp.Or(name, j.Code, "Dispatch job"),
 		Status: string(j.Status), StatusSeverity: djDrawerSeverity(string(j.Status)),
-		Descriptor: cmp.Or(deref(j.Descriptor), "-"), Code: j.Code, ClientID: cmp.Or(deref(j.ClientID), "-"),
+		Descriptor: cmp.Or(name, j.Code, "-"), Code: j.Code, ClientID: cmp.Or(deref(j.ClientID), "-"),
 		Group: cmp.Or(deref(j.MessageGroup), "-"), Mode: string(j.Mode), Target: j.TargetURL,
 		Subscription: cmp.Or(deref(j.SubscriptionID), "-"), Event: cmp.Or(deref(j.EventID), "-"),
 		Attempts:     fmt.Sprintf("%d / %d", j.AttemptCount, j.MaxRetries),

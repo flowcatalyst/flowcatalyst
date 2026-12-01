@@ -125,7 +125,7 @@ var internalOps = idSet(
 // operationId is listed above.
 var adminTags = idSet(
 	"anchor-domains", "app-updates", "applications", "audit-logs", "auth-configs", "clients", "connections",
-	"cors-origins", "dispatch-jobs", "dispatch-pools", "docs", "email-domain-mappings",
+	"cors-origins", "dispatch-job-descriptors", "dispatch-jobs", "dispatch-pools", "docs", "email-domain-mappings",
 	"event-types", "events", "field-devices", "field-policies", "field-tokens", "field-workers", "function-domains", "functions", "identity-providers",
 	"idp-role-mappings", "ingestion-sets", "ingestions", "login-attempts", "oauth-clients", "platform-config",
 	"portal-apps", "portal-users", "principals", "processes", "push-gateway", "reset-approvals",

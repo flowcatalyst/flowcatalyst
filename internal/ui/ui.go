@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 
 	"github.com/go-chi/chi/v5"
 
@@ -76,6 +77,14 @@ type Config struct {
 
 	DispatchJobs   pages.DispatchJobStore
 	DispatchJobOps pages.DispatchJobCommands
+	// DispatchJobLabels names the jobs the dispatch jobs pages show (one
+	// batched read per page); the zero value shows stored descriptors.
+	DispatchJobLabels dispatchjobdescriptor.Labeler
+	// Descriptors backs the dispatch job descriptors page; DescriptorApps
+	// confines an application-scoped caller to its own applications'.
+	Descriptors    pages.DescriptorStore
+	DescriptorOps  pages.DescriptorCommands
+	DescriptorApps dispatchjobdescriptor.ApplicationLookup
 	// DispatchJobApps confines an application-scoped caller's sign action.
 	DispatchJobApps  *application.Repository
 	DispatchJobAudit pages.DispatchJobAudit
@@ -349,7 +358,7 @@ func Mount(r chi.Router, cfg Config) error {
 			(&pages.Applications{Apps: cfg.ApplicationStore, Ops: cfg.ApplicationOps, Logins: cfg.LoginClients, Docs: cfg.AppDocs, Publish: cfg.CredentialPublishing, Shell: sh}).Mount(r)
 			(&pages.ClientsPage{Clients: cfg.ClientStore, Ops: cfg.ClientOps, Apps: cfg.ApplicationStore, Configs: cfg.ClientConfigs, Shell: sh}).Mount(r)
 			(&pages.ScheduledJobs{Jobs: cfg.ScheduledJobs, Instances: cfg.ScheduledJobInstances, Ops: cfg.ScheduledJobOps, Clients: cfg.ClientStore, Apps: cfg.ApplicationStore, Shell: sh}).Mount(r)
-			(&pages.DispatchJobs{Jobs: cfg.DispatchJobs, Ops: cfg.DispatchJobOps, Apps: cfg.DispatchJobApps, Subs: cfg.Subscriptions, Connections: cfg.Connections, Audit: cfg.DispatchJobAudit, Clients: cfg.ClientStore, ClientIdentifier: cfg.ClientIdentifier, MaxWindowDays: cfg.DispatchJobMaxWindow, PayloadFormBytes: cfg.DispatchJobPayloadFormBytes, Shell: sh}).Mount(r)
+			(&pages.DispatchJobs{Jobs: cfg.DispatchJobs, Ops: cfg.DispatchJobOps, Apps: cfg.DispatchJobApps, Subs: cfg.Subscriptions, Connections: cfg.Connections, Audit: cfg.DispatchJobAudit, Labels: cfg.DispatchJobLabels, Clients: cfg.ClientStore, ClientIdentifier: cfg.ClientIdentifier, MaxWindowDays: cfg.DispatchJobMaxWindow, PayloadFormBytes: cfg.DispatchJobPayloadFormBytes, Shell: sh}).Mount(r)
 			(&pages.Events{Events: cfg.Events, Clients: cfg.ClientStore, Shell: sh}).Mount(r)
 			(&pages.Processes{Store: cfg.Processes, Ops: cfg.ProcessOps, Shell: sh}).Mount(r)
 			(&pages.PlatformConfig{Config: cfg.PlatformConfig, Ops: cfg.PlatformConfigOps, Apps: cfg.Applications, ClientIdentifier: cfg.ClientIdentifier, Shell: sh}).Mount(r)
@@ -379,6 +388,9 @@ func Mount(r chi.Router, cfg Config) error {
 				cfg.Push.Mount(r)
 			}
 			(&pages.CorsOrigins{Store: cfg.Cors, Ops: cfg.CorsOps, Shell: sh}).Mount(r)
+			if cfg.Descriptors != nil {
+				(&pages.DispatchJobDescriptors{Store: cfg.Descriptors, Ops: cfg.DescriptorOps, Apps: cfg.DescriptorApps, Shell: sh}).Mount(r)
+			}
 			(&pages.RolesPage{Store: cfg.Roles, Ops: cfg.RoleOps, Permissions: cfg.Permissions, Apps: cfg.Applications, Shell: sh}).Mount(r)
 			(&pages.PermissionsPage{Catalogue: cfg.Permissions, Apps: cfg.Applications, Shell: sh}).Mount(r)
 			(&pages.ServiceAccounts{Accounts: cfg.ServiceAccountStore, Ops: cfg.ServiceAccountOps, Principals: cfg.ServicePrincipals, OAuthClients: cfg.ServiceOAuthClients, Roles: cfg.ServiceAccountRoles, Clients: cfg.ClientStore, Apps: cfg.ApplicationStore, Connections: cfg.Connections, ConnectionOps: cfg.ConnectionOps, Publish: cfg.CredentialPublishing, Shell: sh}).Mount(r)

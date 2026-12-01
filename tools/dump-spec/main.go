@@ -29,6 +29,7 @@ import (
 	corsapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/cors/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatch"
 	dispatchjobapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/api"
+	dispatchjobdescriptorapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor/api"
 	dispatchpoolapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/docsapi"
 	emaildomainapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping/api"
@@ -87,6 +88,7 @@ func buildSpec(withSDK bool) (*huma.OpenAPI, error) {
 	dispatch.Register(api, &dispatch.State{})
 	dispatchjobapi.Register(api, &dispatchjobapi.State{})
 	dispatchpoolapi.Register(api, &dispatchpoolapi.State{})
+	dispatchjobdescriptorapi.Register(api, &dispatchjobdescriptorapi.State{})
 	emaildomainapi.Register(api, &emaildomainapi.State{})
 	eventapi.Register(api, &eventapi.State{})
 	eventtypeapi.Register(api, &eventtypeapi.State{})

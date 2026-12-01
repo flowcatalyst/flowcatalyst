@@ -214,10 +214,7 @@ type cachedSubscription struct {
 	// Queue is the subscription's raw stored dispatch priority — copied
 	// verbatim onto a raised job's own queue column (R2). nil when the
 	// subscription has none set.
-	Queue *string
-	// Name becomes each raised job's descriptor — what the job IS, in
-	// words, on the dispatch-jobs grid (2026-09-22).
-	Name              string
+	Queue             *string
 	EventTypePatterns []string
 	// DelaySeconds and MaxAgeSeconds are the subscription's delivery delay and
 	// age limit; fan-out makes them absolute against the event's created_at
@@ -285,7 +282,7 @@ func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedS
 	rows, err := pool.Query(ctx,
 		`SELECT s.id, s.client_id, s.target, s.mode, s.data_only,
 		        s.dispatch_pool_id, s.service_account_id, s.max_retries,
-		        s.timeout_seconds, s.sequence, s.queue, s.name,
+		        s.timeout_seconds, s.sequence, s.queue,
 		        s.delay_seconds, s.max_age_seconds, e.event_type_code
 		   FROM msg_subscriptions s
 		   LEFT JOIN msg_subscription_event_types e ON e.subscription_id = s.id
@@ -299,7 +296,7 @@ func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedS
 	var order []string
 	for rows.Next() {
 		var (
-			id, target, mode, name                        string
+			id, target, mode                              string
 			clientID, dispatchPoolID, saID, queue, etCode *string
 			dataOnly                                      bool
 			maxRetries, timeoutSeconds, sequence          int32
@@ -307,7 +304,7 @@ func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedS
 		)
 		if err := rows.Scan(&id, &clientID, &target, &mode, &dataOnly,
 			&dispatchPoolID, &saID, &maxRetries, &timeoutSeconds,
-			&sequence, &queue, &name, &delaySeconds, &maxAgeSeconds, &etCode); err != nil {
+			&sequence, &queue, &delaySeconds, &maxAgeSeconds, &etCode); err != nil {
 			return nil, err
 		}
 		entry, ok := byID[id]
@@ -324,7 +321,6 @@ func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedS
 				TimeoutSeconds:   timeoutSeconds,
 				Sequence:         sequence,
 				Queue:            queue,
-				Name:             name,
 				DelaySeconds:     delaySeconds,
 				MaxAgeSeconds:    maxAgeSeconds,
 			}
@@ -403,10 +399,13 @@ func buildJobs(events []claimedEvent, subs []cachedSubscription) []newJob {
 				IdempotencyKey: fmt.Sprintf("%s:%s", e.ID, s.ID),
 				CreatedAt:      e.CreatedAt,
 				Queue:          s.Queue,
-				Descriptor:     descriptorFor(s.Name),
-				Metadata:       e.ContextData,
-				NotBefore:      offsetFrom(e.CreatedAt, s.DelaySeconds),
-				ExpiresAt:      offsetFrom(e.CreatedAt, s.MaxAgeSeconds),
+				// No descriptor: the console names a fanned-out job by its
+				// subscription when it shows it (dispatchjobdescriptor.Labeler),
+				// so the name is not repeated on every job row.
+				Descriptor: nil,
+				Metadata:   e.ContextData,
+				NotBefore:  offsetFrom(e.CreatedAt, s.DelaySeconds),
+				ExpiresAt:  offsetFrom(e.CreatedAt, s.MaxAgeSeconds),
 			})
 		}
 	}
@@ -421,20 +420,6 @@ func offsetFrom(t time.Time, seconds int32) *time.Time {
 	}
 	at := t.Add(time.Duration(seconds) * time.Second)
 	return &at
-}
-
-// descriptorFor is the raised job's descriptor: the subscription's name,
-// nil when it has none (the column is nullable and absent is the legacy
-// state, not an empty string). Clipped to the column's width.
-func descriptorFor(name string) *string {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil
-	}
-	if len(name) > 255 {
-		name = name[:255]
-	}
-	return &name
 }
 
 // dispatchModeStr renders the subscription's mode for the job row. Each mode

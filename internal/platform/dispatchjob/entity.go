@@ -254,11 +254,12 @@ type DispatchJob struct {
 	// the subscription is later edited or deleted.
 	// (docs/spec/dispatch-job-priority.md R1/R2)
 	Queue *string `json:"queue,omitempty"`
-	// Descriptor is what the job IS, in words: for a job the event fan-out
-	// raises, the raising subscription's name ("Notify Value of user
-	// logins"); a directly created job may supply its own. The grid shows
-	// it where a code and a target URL say nothing to an operator. Nil is
-	// the legacy state (2026-09-22).
+	// Descriptor is the descriptor stored on the row: a directly created job
+	// may supply one, and jobs the event fan-out raised before 2026-12 carry
+	// their subscription's name. The fan-out no longer writes it: the
+	// console names a job at read time (dispatchjobdescriptor.Labeler: the
+	// subscription's name, else the descriptor catalogue's name for the
+	// code, else this, else the code).
 	Descriptor *string `json:"descriptor,omitempty"`
 	// ConnectionID is the connection the job is delivered through, when the
 	// job names one itself: a function's fn.dispatch always does (its
