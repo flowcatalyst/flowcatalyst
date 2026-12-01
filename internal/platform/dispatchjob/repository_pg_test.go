@@ -91,7 +91,8 @@ func TestFindWithFilters_CursorPages(t *testing.T) {
 	repo := dispatchjob.NewRepository(pool)
 
 	const code = "cursortest:jobs:list"
-	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	// a partition always exists for the current month; a fixed date falls out of the window
+	base := time.Now().UTC().Truncate(time.Second)
 	// Seven jobs; djcur02..04 share one instant (the tie the id breaks).
 	at := []time.Duration{0, time.Second, 2 * time.Second, 2 * time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second}
 	var want []string

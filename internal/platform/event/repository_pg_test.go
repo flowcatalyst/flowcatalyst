@@ -90,7 +90,8 @@ func TestFindWithFilters_CursorPages(t *testing.T) {
 	pool := testpg.Pool(t)
 	repo := event.NewRepository(pool)
 	const typ = "cursortest:events:list:made"
-	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	// a partition always exists for the current month; a fixed date falls out of the window
+	base := time.Now().UTC().Truncate(time.Second)
 	at := []time.Duration{0, time.Second, 2 * time.Second, 2 * time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second}
 	var want []string
 	for i, d := range at {
