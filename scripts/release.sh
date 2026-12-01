@@ -492,6 +492,7 @@ elif [ "$workflow" = "none" ]; then
 else
 	echo "  Workflow: https://github.com/flowcatalyst/flowcatalyst/actions/workflows/${workflow:-release-$prefix.yml}"
 	[ "$kind" = "dev" ] && echo "  Image:    https://github.com/flowcatalyst/flowcatalyst/actions/workflows/release-fc-server-image.yml (ghcr.io/flowcatalyst/fc-server)"
+	[ "$kind" = "dev" ] && echo "  Image:    https://github.com/flowcatalyst/flowcatalyst/actions/workflows/release-fcdev-image.yml (ghcr.io/flowcatalyst/fcdev)"
 fi
 # A line no workflow publishes has no GitHub Release page.
 if [ "$workflow" != "none" ]; then

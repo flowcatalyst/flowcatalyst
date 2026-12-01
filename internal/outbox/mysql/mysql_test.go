@@ -260,6 +260,14 @@ func TestParseDSN(t *testing.T) {
 	assert.Equal(t, time.UTC, cfg.Loc, "UTC whatever the DSN says")
 	assert.Equal(t, "'+00:00'", cfg.Params["time_zone"])
 
+	t.Setenv("MYSQL_PWD", "from-env")
+	cfg, err = outboxmysql.ParseDSN("mysql://app@db.example/shop")
+	require.NoError(t, err)
+	assert.Equal(t, "from-env", cfg.Passwd, "no password in the URL: MYSQL_PWD")
+	cfg, err = outboxmysql.ParseDSN("mysql://app:in-url@db.example/shop")
+	require.NoError(t, err)
+	assert.Equal(t, "in-url", cfg.Passwd, "the URL's password wins")
+
 	_, err = outboxmysql.ParseDSN("mysql://app@db.example/")
 	require.ErrorContains(t, err, "names no database")
 	_, err = outboxmysql.ParseDSN("postgres://app@db.example/shop")

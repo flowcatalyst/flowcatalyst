@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -85,7 +86,9 @@ func Open(ctx context.Context, dsn string) (*Repository, error) {
 func New(db *sql.DB) *Repository { return &Repository{db: db} }
 
 // ParseDSN parses a URL or Go MySQL DSN (see [Open]) and sets what the repository relies on:
-// parseTime, UTC, the session time zone '+00:00', and utf8mb4.
+// parseTime, UTC, the session time zone '+00:00', and utf8mb4. A URL without a password takes it
+// from MYSQL_PWD (the MySQL client's variable, as libpq takes PGPASSWORD), so a deployment can
+// keep it out of the URL, which is logged.
 func ParseDSN(raw string) (*gomysql.Config, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -124,6 +127,9 @@ func ParseDSN(raw string) (*gomysql.Config, error) {
 	}
 	if cfg.DBName == "" {
 		return nil, errors.New("mysql outbox: the database URL names no database")
+	}
+	if cfg.Passwd == "" {
+		cfg.Passwd = os.Getenv("MYSQL_PWD")
 	}
 	cfg.ParseTime = true
 	cfg.Loc = time.UTC

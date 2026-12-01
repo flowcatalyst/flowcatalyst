@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+#
+# The fcdev binary in a minimal image, for running `fcdev outbox` (the outbox poller) beside an
+# application whose own image has no fcdev: a PHP or TypeScript application, for instance. The Go
+# applications built on the framework carry fcdev in their own images instead.
+#
+# Build:  docker build -f Dockerfile.fcdev -t fcdev --build-arg VERSION=$(cat cmd/fcdev/VERSION) .
+# Run:    docker run -e FC_OUTBOX_SOURCE_DB_URL=... -e FC_OUTBOX_PLATFORM_URL=... fcdev outbox
+#
+# Published by .github/workflows/release-fcdev-image.yml as ghcr.io/flowcatalyst/fcdev:X.Y.Z.
+
+# Pinned to the build host's platform and cross-compiled (CGO is off), as the fc-server image.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine3.24 AS build
+WORKDIR /src
+ENV CGO_ENABLED=0
+ARG TARGETOS
+ARG TARGETARCH
+COPY go.mod go.sum ./
+COPY pkg/fcsdk/go.mod pkg/fcsdk/go.sum ./pkg/fcsdk/
+RUN go mod download
+COPY . .
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/fcdev ./cmd/fcdev
+
+# ca-certificates for TLS to the platform and to the application's database.
+FROM alpine:3.24 AS runtime
+RUN apk add --no-cache ca-certificates \
+ && adduser -D -u 10001 fcdev
+USER fcdev
+WORKDIR /home/fcdev
+COPY --from=build /out/fcdev /usr/local/bin/fcdev
+ENTRYPOINT ["/usr/local/bin/fcdev"]
