@@ -140,9 +140,9 @@ type EnvCfg struct {
 	StreamPartitionScheduledJobRetentionDays int
 	StreamPartitionTickHours                 int
 
-	// Outbox processor — only Postgres is supported in the unified
-	// binary; the standalone cmd/fc-outbox-processor remains the home
-	// for the (future) sqlite/mysql/mongo backends.
+	// Outbox processor (FC_OUTBOX_BACKEND: postgres, the default, on the
+	// platform's own pool; mysql/mariadb, mongo or sqlite on the database
+	// their URL names). `fcdev outbox` is the standalone poller.
 	OutboxPlatformURL       string
 	OutboxPlatformAuthToken string
 	OutboxBatchSize         int
@@ -164,6 +164,9 @@ type EnvCfg struct {
 	OutboxMongoURI   string
 	OutboxMongoDB    string
 	OutboxSQLitePath string
+	// OutboxMySQLURL is the MySQL / MariaDB database of FC_OUTBOX_BACKEND=mysql
+	// (FC_OUTBOX_MYSQL_URL, or FC_OUTBOX_DB_URL): a mysql:// URL or a Go DSN.
+	OutboxMySQLURL string
 
 	// Router — used when FC_ROUTER_ENABLED=true. Mirrors the env vars
 	// the standalone cmd/fc-router binary reads.
@@ -548,6 +551,7 @@ func LoadEnv() EnvCfg {
 		OutboxMongoURI:   envFirst("FC_OUTBOX_MONGO_URI", "FC_OUTBOX_DB_URL", "", ""),
 		OutboxMongoDB:    envOr("FC_OUTBOX_MONGO_DB", "flowcatalyst"),
 		OutboxSQLitePath: envFirst("FC_OUTBOX_SQLITE_PATH", "FC_OUTBOX_DB_URL", "", ""),
+		OutboxMySQLURL:   envFirst("FC_OUTBOX_MYSQL_URL", "FC_OUTBOX_DB_URL", "", ""),
 
 		RouterConfigURL:              os.Getenv("FLOWCATALYST_CONFIG_URL"),
 		RouterDevMode:                envBool("FLOWCATALYST_DEV_MODE", false),

@@ -41,9 +41,9 @@ If you publish events via the **outbox pattern**, you also need
 # In your project directory (where this SDK is installed):
 
 # Once (optional): create the `outbox_messages` table. `fcdev outbox`
-# also creates it on first run for Postgres; use this for MySQL/MongoDB or
-# to provision it ahead of time (the poller can read those; note this SDK
-# itself only ships a Postgres driver, `PgOutboxDriver`). Postgres shown:
+# also creates it on first run (Postgres, MySQL 8.0+ or MariaDB 10.6+); use
+# this to provision it ahead of time (note this SDK itself only ships a
+# Postgres driver, `PgOutboxDriver`). Postgres shown:
 fcdev outbox create-table --db-type pg --db-url postgres://user:pass@localhost:5432/app
 
 # Run the poller. It loads ./.env (override with --env-file) and reads

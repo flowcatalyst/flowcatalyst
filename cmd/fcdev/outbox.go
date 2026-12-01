@@ -15,11 +15,10 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/outbox"
 	outboxpg "github.com/flowcatalyst/flowcatalyst-go/internal/outbox/postgres"
-	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/database"
 )
 
 // newOutboxCmd runs the SDK outbox poller pointed at an external app's
-// Postgres + an external FlowCatalyst platform. Use this when the
+// Postgres or MySQL / MariaDB database + an external FlowCatalyst platform. Use this when the
 // consumer app's DB can't be the embedded one (e.g. it is a shared or
 // production-like database of its own, or needs an extension the embedded
 // Postgres lacks; PostGIS it can have, through `fcdev install postgis`).
@@ -27,8 +26,13 @@ func newOutboxCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "outbox",
 		Short: "Standalone outbox poller against an external app DB → external platform",
-		Long: `Run the outbox poller against an application's Postgres database: it claims the rows
-the application writes to outbox_messages and delivers them to the FlowCatalyst platform.
+		Long: `Run the outbox poller against an application's database: it claims the rows the
+application writes to outbox_messages and delivers them to the FlowCatalyst platform.
+
+The database (--source-db-url, env FC_OUTBOX_SOURCE_DB_URL) is Postgres, or MySQL 8.0+ /
+MariaDB 10.6+ for a mysql:// or mariadb:// URL or a Go MySQL DSN (user:pass@tcp(host:3306)/db);
+FC_OUTBOX_DB_TYPE=postgres|mysql overrides the guess. On MySQL the table is the SDK's MySQL
+migration (clients/*/migrations/mysql), and the URL must name the database.
 
 Who creates outbox_messages (--init-schema, env FC_OUTBOX_INIT_SCHEMA, default true):
 
@@ -50,8 +54,8 @@ with 'relation "outbox_messages" already exists', the application exits, and eve
 fails the same way because the table stays and no migration is recorded.
 
 More than one poller per outbox (--leader, env FC_OUTBOX_LEADER, default true): the pollers of
-one outbox (the outbox_messages table the connection's search_path resolves to) elect one leader
-through a lock held in the source database itself, so an application may run any number of
+one outbox (the outbox_messages table the connection's search_path resolves to; on MySQL, the
+table in the URL's database) elect one leader through a lock held in the source database itself, so an application may run any number of
 tasks, each with a poller. Only the leader claims and sends; the others stand by on one connection
 each and take over within seconds when the leader goes. The leader holds a transaction-level
 advisory lock (classid 1717784386) in a transaction it keeps open and confirms every lease/5; it
@@ -60,7 +64,10 @@ last confirmation, the server ends a holder silent for two leases, and a new lea
 leases before it sends. Rows a previous leader left claimed are put back HTTP timeout + 5 s (35 s)
 after the takeover; until then their message groups wait, so a group is never sent out of order.
 The election works directly and through session- or transaction-mode poolers (PgBouncer, RDS
-Proxy); a statement-mode pooler refuses it and the poller exits. --leader=false: no election (and
+Proxy); a statement-mode pooler refuses it and the poller exits. On MySQL / MariaDB the leader
+holds a named lock (GET_LOCK) on a connection of its own whose wait_timeout is two leases (whole
+seconds); every poller must reach the same server (the primary), as a named lock is not shared
+across a Galera or Group Replication cluster. --leader=false: no election (and
 no lock connection), for a deployment that guarantees one poller some other way.
 
 Health (--health-addr, FC_OUTBOX_HEALTH_ADDR, default 127.0.0.1:9180; off disables it): the poller
@@ -71,8 +78,7 @@ table do not count) and the platform token could be obtained within it
 (FC_OUTBOX_HEALTH_REQUIRE_TOKEN); a standby, or a poller waiting for outbox_messages, reached the
 database within it. A leader whose poll loop stalls for the stall timeout gives the leadership up
 and the command exits with status 1, as it does on any condition it cannot recover from.
-
-The poller reads Postgres only; there is no other backend for this command.`,
+`,
 		// Load a dotenv file (default ./.env) before resolving flags, so the
 		// FC_OUTBOX_* vars can live in the app's .env instead of being exported.
 		// Existing env vars always win; this also runs for `create-table`.
@@ -85,7 +91,7 @@ The poller reads Postgres only; there is no other backend for this command.`,
 		RunE: runOutbox,
 	}
 	cmd.PersistentFlags().String("env-file", ".env", "load environment from this dotenv file (does not override existing env)")
-	cmd.Flags().String("source-db-url", envStrDefault("FC_OUTBOX_SOURCE_DB_URL", ""), "external app's Postgres URL (required)")
+	cmd.Flags().String("source-db-url", envStrDefault("FC_OUTBOX_SOURCE_DB_URL", ""), "external app's Postgres or MySQL / MariaDB URL (required; env FC_OUTBOX_SOURCE_DB_URL)")
 	cmd.Flags().String("target-url", envStrDefault("FC_OUTBOX_PLATFORM_URL", "http://localhost:8080"), "FlowCatalyst platform URL")
 	cmd.Flags().String("auth-token", envStrDefault("FC_OUTBOX_PLATFORM_AUTH_TOKEN", ""), "static bearer token for the platform (used when client-id/secret are not set)")
 	cmd.Flags().String("client-id", "", "OAuth client_credentials client id (env FC_OUTBOX_CLIENT_ID, falls back to FLOWCATALYST_CLIENT_ID)")
@@ -188,13 +194,13 @@ func runOutbox(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	pool, err := database.NewPool(rootCtx, database.Config{URL: sourceURL})
+	src, err := openOutboxSource(rootCtx, sourceURL, os.Getenv("FC_OUTBOX_DB_TYPE"))
 	if err != nil {
-		return fmt.Errorf("connect source: %w", err)
+		return err
 	}
-	defer pool.Close()
+	defer src.close()
 
-	repo := outboxpg.New(pool)
+	repo := src.repo
 	if initSchema {
 		if err := repo.InitSchema(rootCtx); err != nil {
 			return fmt.Errorf("init schema: %w", err)
@@ -211,7 +217,7 @@ func runOutbox(cmd *cobra.Command, _ []string) error {
 			return err
 		}
 	}
-	lock, err := repo.Lock(rootCtx)
+	outboxName, err := src.name(rootCtx)
 	if err != nil {
 		if rootCtx.Err() != nil {
 			return nil
@@ -264,27 +270,30 @@ func runOutbox(cmd *cobra.Command, _ []string) error {
 	var electionDone chan error // nil (never ready) with leadership off
 	if leader {
 		electionDone = make(chan error, 1)
-		election = outboxpg.NewLeadership(pool.Config().ConnConfig, lock, outboxpg.LeaderOptions{
+		election, err = src.leadership(outboxpg.LeaderOptions{
 			Lease:      lease,
 			Alive:      proc.LastIteration,
 			StallAfter: stall,
 			OnRole: func(r outboxpg.Role) {
 				if r == outboxpg.RoleStandby {
-					pool.Reset() // a standby keeps the lock connection only
+					src.standby() // a standby keeps the lock connection only
 				}
 			},
 		})
+		if err != nil {
+			return err
+		}
 		proc.IsLeader, proc.Term = election.IsLeader, election.Term
 	} else {
 		slog.Warn("outbox leadership is off: this poller dispatches without an election; run exactly one per outbox",
-			"outbox", lock.String())
+			"outbox", outboxName)
 	}
-	health.running(lock.String(), election, proc)
+	health.running(outboxName, election, proc)
 	if src := pcfg.TokenSource; src != nil {
 		go probeToken(rootCtx, health, src, func() bool { return proc.IsLeader == nil || proc.IsLeader() })
 	}
 
-	slog.Info("fcdev outbox started", "source", redactDBURL(sourceURL), "outbox", lock.String(), "target", targetURL,
+	slog.Info("fcdev outbox started", "source", redactDBURL(sourceURL), "database", src.kind, "outbox", outboxName, "target", targetURL,
 		"auth", authMode, "leadership", leader, "lease", lease.String(), "health", healthAddr)
 	if election != nil {
 		go func() { electionDone <- election.Run(rootCtx) }()
@@ -314,7 +323,7 @@ func runOutbox(cmd *cobra.Command, _ []string) error {
 		fatal = <-electionDone // it gives the lock up and returns
 	}
 	if fatal != nil {
-		slog.Error("fcdev outbox cannot carry on", "outbox", lock.String(), "err", fatal)
+		slog.Error("fcdev outbox cannot carry on", "outbox", outboxName, "err", fatal)
 		return fatal
 	}
 	slog.Info("fcdev outbox stopped")

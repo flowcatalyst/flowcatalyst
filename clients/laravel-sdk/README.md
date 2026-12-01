@@ -79,12 +79,13 @@ forwards them to the platform.
 # In your Laravel project directory:
 
 # Once (optional): create the `outbox_messages` table. `fcdev outbox`
-# also creates it on first run for Postgres; use this for MySQL/MongoDB or
-# to provision it ahead of time. Postgres shown:
+# also creates it on first run (Postgres, MySQL 8.0+ or MariaDB 10.6+); use
+# this to provision it ahead of time. Postgres shown:
 fcdev outbox create-table --db-type pg --db-url postgres://user:pass@localhost:5432/app
 
 # Run the poller. It loads ./.env (override with --env-file) and reads
-# FC_OUTBOX_SOURCE_DB_URL (your app database), FC_OUTBOX_PLATFORM_URL and
+# FC_OUTBOX_SOURCE_DB_URL (your app database: postgres://..., or
+# mysql://user:pass@host:3306/app for MySQL / MariaDB), FC_OUTBOX_PLATFORM_URL and
 # the service-account credentials FLOWCATALYST_CLIENT_ID /
 # FLOWCATALYST_CLIENT_SECRET (or FC_OUTBOX_PLATFORM_AUTH_TOKEN for a static
 # token). Existing environment variables win over .env.

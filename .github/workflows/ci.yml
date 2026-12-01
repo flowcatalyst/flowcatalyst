@@ -33,6 +33,18 @@ jobs:
           --health-retries 5
         ports:
           - 5432:5432
+      # The MySQL outbox backend's tests (internal/outbox/mysql, cmd/fcdev): FC_TEST_MYSQL_DSN.
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: flowcatalyst
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pflowcatalyst"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 3306:3306
     steps:
       - uses: actions/checkout@v4
 
@@ -99,6 +111,7 @@ jobs:
         run: make test-integration
         env:
           POSTGRES_URL: postgres://flowcatalyst:flowcatalyst@localhost:5432/flowcatalyst_test?sslmode=disable
+          FC_TEST_MYSQL_DSN: root:flowcatalyst@tcp(127.0.0.1:3306)/
           GITHUB_ACTOR: ${{ github.actor }}
           FRAMEWORK_PACKAGES_TOKEN: ${{ secrets.FRAMEWORK_PACKAGES_TOKEN }}
 

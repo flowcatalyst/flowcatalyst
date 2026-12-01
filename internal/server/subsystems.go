@@ -21,6 +21,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/mcp"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/outbox"
 	outboxmongo "github.com/flowcatalyst/flowcatalyst-go/internal/outbox/mongo"
+	outboxmysql "github.com/flowcatalyst/flowcatalyst-go/internal/outbox/mysql"
 	outboxpg "github.com/flowcatalyst/flowcatalyst-go/internal/outbox/postgres"
 	outboxsqlite "github.com/flowcatalyst/flowcatalyst-go/internal/outbox/sqlite"
 	platformauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
@@ -415,7 +416,9 @@ func StartStreamProcessorWithHealth(ctx context.Context, pool *pgxpool.Pool, cfg
 
 // StartOutboxProcessor runs the consumer-app SDK outbox poller. The backend
 // is selected by FC_OUTBOX_BACKEND: "postgres" (default) reuses the shared
-// pool; "mongo" dials FC_OUTBOX_MONGO_URI. Blocks until ctx is cancelled.
+// pool; "mysql" (or "mariadb") dials FC_OUTBOX_MYSQL_URL; "mongo" dials
+// FC_OUTBOX_MONGO_URI; "sqlite" opens FC_OUTBOX_SQLITE_PATH. Blocks until ctx
+// is cancelled.
 //
 // The processor is leader-gated (newLeaderGate): when standby is enabled only
 // the leader polls — the Mongo backend has no atomic claim, so a single
@@ -487,7 +490,7 @@ func StartOutboxProcessor(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg) {
 }
 
 // buildOutboxRepo selects the outbox backend. Returns an optional cleanup
-// func (non-nil for Mongo and SQLite, which own their connection).
+// func (non-nil for MySQL, Mongo and SQLite, which own their connection).
 func buildOutboxRepo(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg) (outbox.Repository, func(), error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.OutboxBackend)) {
 	case "mongo", "mongodb":
@@ -503,6 +506,15 @@ func buildOutboxRepo(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg) (outbo
 			defer cancel()
 			_ = repo.Close(cctx)
 		}, nil
+	case "mysql", "mariadb":
+		if cfg.OutboxMySQLURL == "" {
+			return nil, nil, fmt.Errorf("FC_OUTBOX_BACKEND=mysql requires FC_OUTBOX_MYSQL_URL (or FC_OUTBOX_DB_URL)")
+		}
+		repo, err := outboxmysql.Open(ctx, cfg.OutboxMySQLURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		return repo, func() { _ = repo.Close() }, nil
 	case "sqlite", "sqlite3":
 		if cfg.OutboxSQLitePath == "" {
 			return nil, nil, fmt.Errorf("FC_OUTBOX_BACKEND=sqlite requires FC_OUTBOX_SQLITE_PATH (or FC_OUTBOX_DB_URL)")
@@ -515,7 +527,7 @@ func buildOutboxRepo(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg) (outbo
 	case "", "postgres", "postgresql":
 		return outboxpg.New(pool), nil, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown FC_OUTBOX_BACKEND %q (want postgres|mongo|sqlite)", cfg.OutboxBackend)
+		return nil, nil, fmt.Errorf("unknown FC_OUTBOX_BACKEND %q (want postgres|mysql|mongo|sqlite)", cfg.OutboxBackend)
 	}
 }
 

@@ -347,6 +347,8 @@ var (
 	dsnPassword  = regexp.MustCompile(`(?i)(password\s*=\s*)('(?:[^'\\]|\\.)*'|\S+)`)
 	urlUserinfo  = regexp.MustCompile(`(://[^:/@]*:)[^/]*@`)
 	urlPasswordQ = regexp.MustCompile(`(?i)([?&]password=)[^&]*`)
+	// a Go MySQL DSN: user:password@tcp(host:3306)/db
+	mysqlDSNPassword = regexp.MustCompile(`^([^:@/()]*:).*@((?:tcp|unix)[0-9]*\()`)
 )
 
 // redactDBURL returns a database address for a log line: a URL's password (in its userinfo or a
@@ -360,6 +362,7 @@ func redactDBURL(s string) string {
 		return u.Redacted()
 	}
 	// not a URL Go can parse (or a keyword string): replace what looks like a password
+	s = mysqlDSNPassword.ReplaceAllString(s, "${1}xxxxx@${2}")
 	s = urlUserinfo.ReplaceAllString(s, "${1}xxxxx@")
 	s = urlPasswordQ.ReplaceAllString(s, "${1}xxxxx")
 	return dsnPassword.ReplaceAllString(s, "${1}xxxxx")

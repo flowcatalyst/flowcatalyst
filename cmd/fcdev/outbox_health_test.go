@@ -25,6 +25,10 @@ func TestRedactDBURL(t *testing.T) {
 		"postgres://app:s3cret@db.internal/app?options=-c%20x%3Dy":    "postgres://app:xxxxx@db.internal/app?options=-c%20x%3Dy",
 		"postgres://app:s3cret@/app?host=/var/run/postgresql":         "postgres://app:xxxxx@/app?host=/var/run/postgresql",
 		"postgres:///app?host=/tmp&user=app&password=s3cret&sslmode=": "postgres:///app?host=/tmp&user=app&password=xxxxx",
+		"app:s3cret@tcp(db.internal:3306)/app?parseTime=true":         "app:xxxxx@tcp(db.internal:3306)/app?parseTime=true",
+		"app:s3@cr:et@tcp(db.internal)/app":                           "app:xxxxx@tcp(db.internal)/app",
+		"app:s3cret@unix(/tmp/mysql.sock)/app":                        "app:xxxxx@unix(/tmp/mysql.sock)/app",
+		"mysql://app:s3cret@db.internal:3306/app":                     "mysql://app:xxxxx@db.internal:3306/app",
 	} {
 		got := redactDBURL(in)
 		assert.Equal(t, want, got, in)

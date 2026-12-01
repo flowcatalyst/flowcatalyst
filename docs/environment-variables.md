@@ -271,11 +271,12 @@ ALB self-registration are in families 11 and 1.
 | `FC_OUTBOX_MAX_CONCURRENT_GROUPS` | `0` (library default `10`) | `FC_MAX_CONCURRENT_GROUPS` | `internal/server/envcfg.go` | Max message groups processed concurrently. |
 | `FC_OUTBOX_BLOCK_ON_ERROR` | `true` | — | `internal/server/envcfg.go` | Stop a message group at a row the platform refuses (`BAD_REQUEST`, `FORBIDDEN`) until an operator unblocks (retries) or skips it on the admin API; the group's later rows wait in order. The block is rebuilt at start-up and on taking leadership from the stored rows this version refused (`[blocking] ` marker, see below), so a restart never moves a group past the row; rows refused by earlier versions do not block. `false`: the row stays failed and its group carries on past it. Retryable failures never block (see below). |
 | `FC_OUTBOX_ADMIN_PORT` | `0` (off) | — | `internal/server/envcfg.go` | Serves the operational admin API (pause/resume/unblock/skip groups, `GET /outbox/holds` for what is waiting out a backoff or a 429) on `127.0.0.1:<port>`. |
-| `FC_OUTBOX_BACKEND` | `postgres` | `FC_OUTBOX_DB_TYPE` (legacy name) | `internal/server/envcfg.go` | Storage backend: `postgres` (shared pool), `mongo`, or `sqlite`; anything else errors clearly. |
+| `FC_OUTBOX_BACKEND` | `postgres` | `FC_OUTBOX_DB_TYPE` (legacy name) | `internal/server/envcfg.go` | Storage backend: `postgres` (shared pool), `mysql` (or `mariadb`), `mongo`, or `sqlite`; anything else errors clearly. |
+| `FC_OUTBOX_MYSQL_URL` | — | `FC_OUTBOX_DB_URL` | `internal/server/envcfg.go` | MySQL 8.0+ / MariaDB 10.6+ database (required when backend is `mysql`): a `mysql://user:pass@host:3306/db?param=value` URL (`mariadb://` too) or a Go MySQL DSN (`user:pass@tcp(host:3306)/db`). It must name the database. The connection always runs in UTC (`time_zone '+00:00'`, `parseTime`), whatever the URL says. |
 | `FC_OUTBOX_MONGO_URI` | — | `FC_OUTBOX_DB_URL` | `internal/server/envcfg.go` | Mongo connection string (required when backend is `mongo`). |
 | `FC_OUTBOX_MONGO_DB` | `flowcatalyst` | — | `internal/server/envcfg.go` | Mongo database name. |
 | `FC_OUTBOX_SQLITE_PATH` | — | `FC_OUTBOX_DB_URL` | `internal/server/envcfg.go` | SQLite database file path or DSN (required when backend is `sqlite`). |
-| `FC_OUTBOX_SOURCE_DB_URL` | — | — | `cmd/fcdev` | `fcdev outbox` only: the external app's Postgres URL to poll (flag default). |
+| `FC_OUTBOX_SOURCE_DB_URL` | — | — | `cmd/fcdev` | `fcdev outbox` only: the external app's database to poll (flag default): a Postgres URL, or MySQL 8.0+ / MariaDB 10.6+ as a `mysql://` or `mariadb://` URL or a Go MySQL DSN (`user:pass@tcp(host:3306)/db`), which must name the database. The kind is read from the URL; `FC_OUTBOX_DB_TYPE=postgres|mysql` overrides it. |
 | `FC_OUTBOX_INIT_SCHEMA` | `true` | — | `cmd/fcdev` | `fcdev outbox` only (flag `--init-schema`): `true` creates `outbox_messages` and its indexes at start if missing (`CREATE TABLE IF NOT EXISTS`). `false` runs no DDL at all against the source database: if the table is not there yet the poller waits for it (checks every 2 s, logs that it is waiting and again every minute), then polls; a database it cannot reach or a wrong password is still an error. **Set `false` whenever the application's own migrations create `outbox_messages`** (the Go framework's outbox module, an SDK migration run by the application's migration tool, Laravel's `migrate`): those use a plain `CREATE TABLE`, and a poller started beside the application (a second container of the same task) can create the table first, so the application's first migration fails with `relation "outbox_messages" already exists` and so does every restart. A value other than `true`/`false`/`1`/`0`/`yes`/`no`/`on`/`off` is refused. |
 | `FC_OUTBOX_LEADER` | `true` | — | `cmd/fcdev` | `fcdev outbox` only (flag `--leader`): the pollers of one outbox elect one leader through a lock in the source database, so any number may run (one per application task); only the leader claims and sends, the others stand by on one connection each. `false`: no election and no lock connection, as before: for a deployment that guarantees one poller some other way. See *fcdev outbox: more than one poller, and the health check* below. A value other than `true`/`false`/`1`/`0`/`yes`/`no`/`on`/`off` is refused. |
 | `FC_OUTBOX_LEADER_LEASE_MS` | `5000` | — | `cmd/fcdev` | `fcdev outbox` only (`--leader-lease-ms`, at least 100): how long a leader keeps sending after it last confirmed its lock. The lock is confirmed every lease/5, the server ends a holder that has been silent for two leases, and a new leader waits 1.2 leases before it sends. A standby takes over 1.4 leases (7 s) after the leader's process ends, 3.4 leases (17 s) after it goes silent (host lost, partition, paused process). |
@@ -323,6 +324,16 @@ connection of its own (it creates nothing, so `FC_OUTBOX_INIT_SCHEMA=false` stil
 That transaction holds no snapshot and no table lock, so it holds back no vacuum and blocks no
 migration; it shows in `pg_stat_activity` as `idle in transaction` with `application_name`
 `fc-outbox-leader`. The design note is at the top of `internal/outbox/postgres/leader.go`.
+
+On MySQL / MariaDB the leader holds a named lock, `GET_LOCK('fcob_<hash of database.table>', 0)`,
+on a connection of its own, which is in no transaction (it holds no row or table lock). The
+connection runs with `wait_timeout` set to two leases, rounded up to whole seconds, so the server
+closes it, and releases the lock, once the leader goes silent; each confirmation checks that
+`IS_USED_LOCK` is still this connection's `CONNECTION_ID()`, so a proxy that moves the session
+(ProxySQL multiplexing) is caught and the poller exits. A named lock is per server: every poller
+must reach the same server (the primary), and the election does not work across a Galera or Group
+Replication cluster's nodes. The design note is at the top of `internal/outbox/mysql/leader.go`;
+the election itself is `internal/outbox/leader`, shared by both.
 
 * **At most one sends.** A leader checks its leadership immediately before every request and
   stops one lease after its last confirmation; a new leader starts 1.2 leases after it took the
