@@ -52,8 +52,8 @@ jobs:
           cache: maven
           cache-dependency-path: ingestor/pom.xml
           server-id: github-framework
-          server-username: GITHUB_ACTOR
-          server-password: FRAMEWORK_PACKAGES_TOKEN
+          server-username-env-var: GITHUB_ACTOR
+          server-password-env-var: FRAMEWORK_PACKAGES_TOKEN
 
       # The ingestor's framework BOM pins io.flowcatalyst:flowcatalyst-sdk; versions before 0.0.30
       # were never published (a Java SDK release was only a tag here). Install that version from its tag

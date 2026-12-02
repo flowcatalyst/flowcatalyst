@@ -63,8 +63,8 @@ jobs:
           # The framework is on GitHub Packages (ingestor/pom.xml, server github-framework), which needs a
           # token with read:packages for flowcatalyst/framework; GITHUB_TOKEN cannot read another repo's packages.
           server-id: github-framework
-          server-username: GITHUB_ACTOR
-          server-password: FRAMEWORK_PACKAGES_TOKEN
+          server-username-env-var: GITHUB_ACTOR
+          server-password-env-var: FRAMEWORK_PACKAGES_TOKEN
 
       # The ingestor's framework BOM pins io.flowcatalyst:flowcatalyst-sdk, which no remote
       # repository serves (a Java SDK release is a tag here). Install that version from its tag
