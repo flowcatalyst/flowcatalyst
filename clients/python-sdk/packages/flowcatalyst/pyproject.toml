@@ -9,6 +9,12 @@ description = "FlowCatalyst platform SDK for Python (async-first)."
 requires-python = ">=3.11"
 dependencies = ["httpx>=0.27", "pydantic>=2.7"]
 
+[project.optional-dependencies]
+# The outbox drivers take your own connection; these are the clients they are
+# tested with (flowcatalyst.outbox: DbApiOutboxDriver / AsyncDbApiOutboxDriver).
+postgres = ["psycopg[binary]>=3.2"]
+mysql = ["PyMySQL>=1.1"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/flowcatalyst"]
 

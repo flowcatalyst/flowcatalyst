@@ -201,6 +201,9 @@ def order_placed() -> tuple[str, int]:
 
 ## Transactional outbox
 
+The drivers take your own connection; install the client you use with the matching extra,
+`flowcatalyst[postgres]` (psycopg 3) or `flowcatalyst[mysql]` (PyMySQL).
+
 `flowcatalyst.outbox` writes events, dispatch jobs and audit entries to an `outbox_messages` table
 in **your own database, inside your own transaction**. The platform's outbox poller (Postgres or
 MySQL/MariaDB) then sends each row's payload to `/api/events/batch`, `/api/dispatch-jobs/batch` or
@@ -264,13 +267,11 @@ Everything runs in a venv inside this directory (git-ignored). No network is nee
 
 ```sh
 cd clients/python-sdk
-python3.14 -m venv .venv && .venv/bin/pip install uv      # python >= 3.11 works
-.venv/bin/uv pip install --python .venv/bin/python -e packages/flowcatalyst \
-    httpx "pydantic>=2.7" pytest pytest-asyncio pytest-cov respx mypy pyright ruff
-.venv/bin/python -m pytest                 # 150+ tests, all faked with respx
-.venv/bin/ruff check . && .venv/bin/ruff format --check .
-.venv/bin/mypy && .venv/bin/pyright        # both strict
-.venv/bin/python tools/mutate.py           # manual mutation check; every mutant must be KILLED
+uv sync --all-packages                     # both packages, the dev group (psycopg included); uv.lock pins it
+uv run pytest                              # 400+ tests, all faked with respx
+uv run ruff check . && uv run ruff format --check .
+uv run mypy && uv run pyright              # both strict
+uv run python tools/mutate.py              # manual mutation check; every mutant must be KILLED
 ```
 
 `tests/test_contract_lock.py` reads `api/openapi.lock.json` from the repository at test time (never
@@ -281,6 +282,6 @@ Tests never touch a real platform: all HTTP is faked with `respx`.
 
 The outbox has one extra test, `tests/test_outbox_postgres_integration.py` (marker `integration`): it
 starts a throwaway Postgres cluster on a free loopback port and writes through both managers,
-rolling back once and committing once. It needs `pip install "psycopg[binary]"` and a Postgres
+rolling back once and committing once. It needs psycopg (in the dev group) and a Postgres
 server install (a directory with `initdb`, `pg_ctl` and `postgres`: on PATH, or `FC_TEST_PG_BIN=<bin dir>`),
 and skips otherwise.
