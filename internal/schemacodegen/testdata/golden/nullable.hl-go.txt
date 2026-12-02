@@ -1,0 +1,23 @@
+<span class="hl-kw">package</span> c
+
+<span class="hl-comment">// EFData is the payload of the a:b:c:d:e:f event.</span>
+<span class="hl-kw">type</span> EFData <span class="hl-kw">struct</span> {
+	A *<span class="hl-type">string</span>  <span class="hl-str">`json:&quot;a&quot;`</span>
+	B *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;b&quot;`</span>
+	C *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;c,omitempty&quot;`</span>
+	D *<span class="hl-type">bool</span>    <span class="hl-str">`json:&quot;d,omitempty&quot;`</span>
+	E <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;e,omitempty&quot;`</span>
+	F <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;f,omitempty&quot;`</span>
+	G []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;g,omitempty&quot;`</span>
+	H *EFDataH <span class="hl-str">`json:&quot;h,omitempty&quot;`</span>
+	I <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;i,omitempty&quot;`</span>
+	J *<span class="hl-type">string</span>  <span class="hl-str">`json:&quot;j&quot;`</span>
+	K *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;k&quot;`</span>
+	L <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;l,omitempty&quot;`</span>
+	M <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;m,omitempty&quot;`</span>
+	N <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;n,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> EFDataH <span class="hl-kw">struct</span> {
+	X *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;x,omitempty&quot;`</span>
+}

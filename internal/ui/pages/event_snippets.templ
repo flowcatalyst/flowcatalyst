@@ -1,0 +1,70 @@
+package pages
+
+import "github.com/flowcatalyst/framework/go/ui/kit"
+
+// EventSnippetSections is an event type's samples (an example payload, the
+// schema and generated types), then how to send it through each SDK's
+// outbox (or POST /api/events) and receive it as a subscription's webhook.
+// Build v with NewEventSnippetView (or EventSnippetsForCurrent) under a key
+// no other copy on the page uses.
+templ EventSnippetSections(v EventSnippetView) {
+	@kit.FormSection(kit.FormSectionProps{Title: v.samplesTitle(), Description: snippetSamplesHelp}) {
+		@snippetTabs(v.Samples)
+	}
+	@EventSendReceiveSections(v)
+}
+
+// EventSendReceiveSections is the send and receive sections alone, for a
+// page that already shows the schema and its types (the developer portal's
+// schema viewer).
+templ EventSendReceiveSections(v EventSnippetView) {
+	@kit.FormSection(kit.FormSectionProps{Title: "Send this event", Description: snippetSendHelp}) {
+		@snippetTabs(v.Send)
+	}
+	@kit.FormSection(kit.FormSectionProps{Title: "Receive this event", Description: snippetReceiveHelp}) {
+		@snippetTabs(v.Receive)
+		@snippetOutcomeTable()
+	}
+}
+
+// snippetTabs is a section's tabs with a copy button for the visible one
+// (the schema viewer's layout).
+templ snippetTabs(g snippetGroup) {
+	<div class="flex flex-col gap-3" { g.signals()... }>
+		<div class="flex flex-wrap items-center justify-end gap-2">
+			<span class="text-xs text-muted-foreground" role="status" data-show={ g.copiedShow() } style="display: none">Copied</span>
+			@kit.IconButton(kit.IconButtonProps{Icon: "copy", Label: "Copy", Attrs: templ.Attributes{"title": "Copy", "data-on:click": g.copyExpr()}})
+		</div>
+		@kit.Tabs(g.tabs())
+	</div>
+}
+
+// snippetOutcomeTable is what each answer to a delivery does.
+templ snippetOutcomeTable() {
+	<div class="mt-4">
+		@kit.Table(kit.TableProps{Dense: true}) {
+			@kit.THead(kit.THeadProps{Caps: true}) {
+				@kit.TR(kit.TRProps{Static: true}) {
+					@kit.TH(kit.THProps{}) {
+						Your endpoint answers
+					}
+					@kit.TH(kit.THProps{}) {
+						The platform
+					}
+				}
+			}
+			@kit.TBody(kit.TBodyProps{}) {
+				for _, o := range snippetOutcomes {
+					@kit.TR(kit.TRProps{Static: true}) {
+						@kit.TD(kit.TDProps{Class: "whitespace-normal! wrap-anywhere"}) {
+							<code class="fc-mono-chip">{ o.Answer }</code>
+						}
+						@kit.TD(kit.TDProps{Class: "whitespace-normal!"}) {
+							{ o.Effect }
+						}
+					}
+				}
+			}
+		}
+	</div>
+}

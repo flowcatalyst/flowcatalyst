@@ -1,0 +1,32 @@
+<span class="hl-kw">package</span> orderline
+
+<span class="hl-comment">// OrderLineItemAddedData is the payload of the my_app:Sub-Domain:order_line:item-added event.</span>
+<span class="hl-kw">type</span> OrderLineItemAddedData <span class="hl-kw">struct</span> {
+	N1             *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;1,omitempty&quot;`</span>
+	N2             *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;2,omitempty&quot;`</span>
+	N10            <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;10&quot;`</span>
+	N4294967294    *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;4294967294,omitempty&quot;`</span>
+	SnakeCaseName  *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;snake_case_name,omitempty&quot;`</span>
+	KebabCaseName  <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;kebab-case-name&quot;`</span>
+	CamelCaseName  <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;camelCaseName&quot;`</span>
+	PascalCaseName *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;PascalCaseName,omitempty&quot;`</span>
+	HTTPStatusCode *<span class="hl-type">int64</span>  <span class="hl-str">`json:&quot;HTTPStatusCode,omitempty&quot;`</span>
+	N9lives        *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;9lives,omitempty&quot;`</span>
+	Class          <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;class&quot;`</span>
+	Int            *<span class="hl-type">int64</span>  <span class="hl-str">`json:&quot;int,omitempty&quot;`</span>
+	Public         *<span class="hl-type">bool</span>   <span class="hl-str">`json:&quot;public,omitempty&quot;`</span>
+	Def            *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;def,omitempty&quot;`</span>
+	Import         *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;import,omitempty&quot;`</span>
+	New            *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;new,omitempty&quot;`</span>
+	Return         *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;return,omitempty&quot;`</span>
+	Function       *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;function,omitempty&quot;`</span>
+	None           *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;None,omitempty&quot;`</span>
+	WithSpace      *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;with space,omitempty&quot;`</span>
+	DottedName     *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;dotted.name,omitempty&quot;`</span>
+	Anything       *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;Anything,omitempty&quot;`</span>
+	X              *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;,omitempty&quot;`</span>
+	B              *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;b,omitempty&quot;`</span>
+	N01            *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;01,omitempty&quot;`</span>
+	A              *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;a,omitempty&quot;`</span>
+	N4294967295    *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;4294967295,omitempty&quot;`</span>
+}

@@ -1,0 +1,34 @@
+<?php
+
+// routes/api.php: the flowcatalyst.webhook middleware verifies the
+// X-FlowCatalyst-Signature header over the raw body with
+// flowcatalyst.signing_secret (FLOWCATALYST_SIGNING_SECRET) and answers 401
+// when it does not match (and, when FLOWCATALYST_WEBHOOK_AUTH_TOKEN is set,
+// also checks the Authorization bearer).
+Route::post('/webhooks/order-placed', OrderPlacedWebhook::class)
+    ->middleware('flowcatalyst.webhook');
+
+// app/Http/Controllers/OrderPlacedWebhook.php
+use Flowcatalyst\Events\Orders\Sales\Order\OrderPlacedData; // the PHP tab
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class OrderPlacedWebhook
+{
+    public function __invoke(Request $request): JsonResponse
+    {
+        // The body: id, type, attemptNumber, time, source, subject,
+        // messageGroup, clientId, clientCode and data.
+        $jobId = $request->json('id'); // the dispatch job id: the same on every retry, so handle the delivery idempotently on it
+        $data = OrderPlacedData::fromArray($request->json('data'));
+
+        // ... handle $data, idempotently on $jobId ...
+
+        // Answer 2xx when done (an empty body or {"ack": true}).
+        // Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with
+        // Retry-After: the platform delivers again then, without spending a retry.
+        // Never: 422 with "FlowCatalyst-Outcome: reject" fails the job without retrying.
+        // Anything else (5xx, other 4xx, a timeout) is retried with backoff.
+        return response()->json(['ack' => true]);
+    }
+}

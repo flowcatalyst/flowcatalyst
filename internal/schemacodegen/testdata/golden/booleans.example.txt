@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "maybe": {},
+  "maybe": true,
   "alwaysTrue": true,
   "alwaysFalse": false,
   "nothing": null,

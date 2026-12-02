@@ -1,0 +1,22 @@
+<span class="hl-kw">package</span> events
+
+<span class="hl-comment">// ShopOrdersData is the payload of the shop:orders event.</span>
+<span class="hl-kw">type</span> ShopOrdersData <span class="hl-kw">struct</span> {
+	ID      <span class="hl-type">string</span>                <span class="hl-str">`json:&quot;id&quot;`</span>
+	Profile ShopOrdersDataProfile <span class="hl-str">`json:&quot;profile&quot;`</span>
+}
+
+<span class="hl-kw">type</span> ShopOrdersDataProfileAddressGeo <span class="hl-kw">struct</span> {
+	Lat <span class="hl-type">float64</span> <span class="hl-str">`json:&quot;lat&quot;`</span>
+	Lng <span class="hl-type">float64</span> <span class="hl-str">`json:&quot;lng&quot;`</span>
+}
+
+<span class="hl-kw">type</span> ShopOrdersDataProfileAddress <span class="hl-kw">struct</span> {
+	Street <span class="hl-type">string</span>                           <span class="hl-str">`json:&quot;street&quot;`</span>
+	Geo    *ShopOrdersDataProfileAddressGeo <span class="hl-str">`json:&quot;geo,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> ShopOrdersDataProfile <span class="hl-kw">struct</span> {
+	Name    <span class="hl-type">string</span>                        <span class="hl-str">`json:&quot;name&quot;`</span>
+	Address *ShopOrdersDataProfileAddress <span class="hl-str">`json:&quot;address,omitempty&quot;`</span>
+}

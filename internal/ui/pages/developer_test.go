@@ -170,7 +170,7 @@ func TestDeveloperPermissionMatrix(t *testing.T) {
 	h := newDevHarness()
 	routes := []string{
 		"/ui/developer", devOrdersURL, devOrdersURL + "?tab=event-types", devOrdersURL + "/tabs/event-types", devOrdersURL + "/tabs/processes", devOrdersURL + "/tabs/api-docs",
-		devOrdersURL + "/operation?m=get&p=/orders", devOrdersURL + "/openapi.json", devOrdersURL + "/versions",
+		devOrdersURL + "/operation?m=get&p=/orders", devOrdersURL + "/operations?q=x", devOrdersURL + "/model?name=Order", devOrdersURL + "/openapi.json", devOrdersURL + "/versions",
 	}
 	otherPerm := connUser("platform:developer:application-openapi:sync", procViewPerm)
 	clientScoped := &auth.AuthContext{PrincipalID: "prn_x", Scope: auth.ScopeClient, Roles: []string{"r"}, Permissions: []string{devViewPerm, procViewPerm}, PrincipalType: auth.PrincipalTypeUser}
@@ -296,32 +296,46 @@ func TestDeveloperProcessesTab(t *testing.T) {
 func TestDeveloperAPIDocs(t *testing.T) {
 	h := newDevHarness()
 	body := h.do(t, devPortalUser(), req{target: devOrdersURL})
-	mustContain(t, body, "Version 1.2.0", "2026-10-01 09:00:00 UTC", "3 operations", "<strong>service</strong>",
+	mustContain(t, body, "Version 1.2.0", "2026-10-01 09:00:00 UTC", "3 operations", "2 models", "<strong>service</strong>",
+		// The info strip: the base URL (no servers: the address used) and the bearer token the platform takes.
+		"Base URL", ">http://example.com<", "The document declares no security scheme",
 		// Groups: the declared tag first, then the untagged ones.
 		"Order operations", ">GET<", ">POST<", ">deprecated<",
 		"/orders", "/health", "List orders", "Create &lt;order&gt;",
-		// Each operation loads its detail from an attribute.
-		`data-detail-url="`+devOrdersURL+`/operation?m=get&amp;n=1&amp;p=%2Forders"`, `data-on:toggle__once="@get(el.dataset.detailUrl)"`, `id="dev-op-1-body"`)
-	mustNotContain(t, body, "X-Trace", "limit")
+		// Each operation has a stable anchor and loads its detail from an attribute.
+		`id="op-listOrders"`, `id="op-post-orders"`, `id="op-get-health"`,
+		`data-detail-url="`+devOrdersURL+`/operation?n=1&amp;op=op-listOrders"`, `data-on:toggle__once="@get(el.dataset.detailUrl)"`, `id="dev-op-1-body"`,
+		// The search and the models.
+		`action="`+devOrdersURL+`/operations"`, `data-on:submit__prevent="@get(el.action, {contentType: &#39;form&#39;})"`, `data-on:input__debounce.300ms="@get(el.form.action, {contentType: &#39;form&#39;})"`,
+		`id="dev-models"`, `id="model-Order"`, `id="model-OrderList"`, `data-detail-url="`+devOrdersURL+`/model?name=Order"`)
+	mustNotContain(t, body, "X-Trace", "limit", "New UI preview", "Request samples")
 
-	// The detail: parameters (path level too, refs followed), the body and the responses, schemas as highlighted JSON.
-	d := h.do(t, devPortalUser(), req{target: devOrdersURL + "/operation?m=get&p=/orders&n=1", datastar: true})
-	mustContain(t, d, `data: elements <div id="dev-op-1-body"`, "listOrders", "X-Trace", "limit", "tenant", "int32", "Page &lt;size&gt;", `title="required"`,
-		"application/json", `<span class="hl-`, `<span class="hl-key">"type"</span>`, ">200<", "ok")
-	post := h.do(t, devPortalUser(), req{target: devOrdersURL + "/operation?m=post&p=/orders&n=2", datastar: true})
-	mustContain(t, post, "Request body", "The order", ">201<", ">400<", "bad request", `<span class="hl-key">"$ref"</span>: <span class="hl-str">"#/components/schemas/Order"</span>`)
+	// The detail: parameters (path level too, refs followed), the responses as trees and examples, the samples.
+	d := h.do(t, devPortalUser(), req{target: devOrdersURL + "/operation?op=op-listOrders&n=1", datastar: true})
+	mustContain(t, d, `data: elements <div id="dev-op-1-body"`, "listOrders", "X-Trace", "limit", "tenant", "integer (int32)", "Page &lt;size&gt;", `title="required"`,
+		"application/json", ">200<", "ok", ">Example<", ">Schema<", ">Raw<", "Generated from the schema.",
+		// The response is an array of a model, linked to the model (the operation kept open).
+		`array&lt;<a href="`+devOrdersURL+`?model=Order&amp;op=op-listOrders&amp;tab=api-docs#model-Order"`,
+		"Request samples", ">cURL<", ">TypeScript<", ">PHP<", ">Go<", ">Java<", "Bearer &lt;token&gt;", "X-Trace: ",
+		`href="`+devOrdersURL+`?op=op-listOrders&amp;tab=api-docs#op-listOrders"`)
+	post := h.do(t, devPortalUser(), req{target: devOrdersURL + "/operation?op=op-post-orders&n=2", datastar: true})
+	mustContain(t, post, "Request body", "The order", ">201<", ">400<", "bad request", "No body.",
+		"Refers back to Order (recursive); see the model.", `<span class="hl-kw">-X</span> POST`, "--data-raw", "withToken", "http.MethodPost", "HttpRequest.BodyPublishers.ofString")
 
-	// Without scripts the operation is a page of its own.
-	page := h.do(t, devPortalUser(), req{target: devOrdersURL + "/operation?m=get&p=/orders"})
+	// Without scripts the operation is a page of its own; the older address (method and path) still works.
+	page := h.do(t, devPortalUser(), req{target: devOrdersURL + "/operation?op=op-listOrders"})
 	mustContain(t, page, "<title>get /orders · FlowCatalyst</title>", "GET /orders", "X-Trace", `href="`+devOrdersURL+`?tab=api-docs"`)
+	mustContain(t, h.do(t, devPortalUser(), req{target: devOrdersURL + "/operation?m=get&p=/orders"}), "GET /orders", "X-Trace")
 
-	for _, bad := range []string{"m=get&p=/nope", "m=trace&p=/orders", "m=constructor&p=/orders", "p=/orders"} {
+	for _, bad := range []string{"op=op-nope", "op=", "m=get&p=/nope", "m=trace&p=/orders", "m=constructor&p=/orders", "p=/orders"} {
 		if rec := h.rec(t, devPortalUser(), req{target: devOrdersURL + "/operation?" + bad + "&n=1"}); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", bad, rec.Code)
 		}
 	}
-	if rec := h.rec(t, devPortalUser(), req{target: devOrdersURL + "/operation?m=get&p=/orders&n=x", datastar: true}); !strings.Contains(rec.Body.String(), "fc-flash-error") {
-		t.Errorf("bad row number: %s", rec.Body.String())
+	for _, bad := range []string{"op=op-listOrders&n=x", "op=op-listOrders&n=2", "op=op-listOrders&n=99"} {
+		if rec := h.rec(t, devPortalUser(), req{target: devOrdersURL + "/operation?" + bad, datastar: true}); !strings.Contains(rec.Body.String(), "fc-flash-error") {
+			t.Errorf("bad row number %s: %s", bad, rec.Body.String())
+		}
 	}
 
 	// A closed application document: nothing published, then unreadable.
@@ -371,27 +385,24 @@ func TestOpenAPIParsing(t *testing.T) {
 	if got := doc.Groups[0].Ops; got[0].Method != "get" || got[1].Method != "post" || got[0].N != 1 || got[1].N != 2 || doc.Groups[1].Ops[0].N != 3 {
 		t.Errorf("ops = %+v", got)
 	}
+	if len(doc.Models) != 2 || doc.Models[0].Name != "Order" || doc.Models[1].Anchor != "model-OrderList" {
+		t.Errorf("models = %+v", doc.Models)
+	}
 
-	// A recursive schema is cut where it recurses; a missing target stays a reference.
-	op, ok := doc.operation("post", "/orders")
-	if !ok || len(op.Body.Content) != 1 {
+	// A recursive schema is cut where it recurses.
+	ctx := oaViewCtx{Base: "https://api.test"}
+	op := doc.operation(doc.byAnchor["op-post-orders"], ctx)
+	if op.Body == nil || len(op.Body.Media) != 1 || op.Body.Media[0].Tree == nil {
 		t.Fatalf("op = %+v", op)
 	}
-	html := op.Body.Content[0].SchemaHTML
-	if strings.Count(html, "components/schemas/Order") != 1 {
-		t.Errorf("the recursion was not cut once: %s", html)
-	}
-	r := &oaResolver{root: map[string]any{}}
-	if got := r.resolve(map[string]any{"$ref": "#/components/schemas/Gone"}); got.(map[string]any)["$ref"] != "#/components/schemas/Gone" {
-		t.Errorf("missing ref = %v", got)
-	}
-	if got := r.resolve(map[string]any{"$ref": "https://example.com/x.json"}); got.(map[string]any)["$ref"] != "https://example.com/x.json" {
-		t.Errorf("remote ref = %v", got)
+	tree := op.Body.Media[0].Tree
+	if len(tree.Children) != 2 || tree.Children[1].Name != "parent" || !strings.Contains(tree.Children[1].Note, "recursive") {
+		t.Errorf("tree = %+v", tree)
 	}
 
 	// The operation's parameter overrides the path-level one of the same name and place.
-	op, _ = doc.operation("get", "/orders")
-	if len(op.Params) != 3 || op.Params[0].Name != "tenant" || op.Params[1].Type != "integer (int32)" || !op.Params[2].Required {
+	op = doc.operation(doc.byAnchor["op-listOrders"], ctx)
+	if len(op.Params) != 3 || op.Params[0].Name != "tenant" || devTypeText(op.Params[1].Node.Type) != "integer (int32)" || !op.Params[2].Required {
 		t.Errorf("params = %+v", op.Params)
 	}
 
@@ -404,6 +415,15 @@ func TestOpenAPIParsing(t *testing.T) {
 			t.Errorf("downloadName(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// devTypeText is a type label as text.
+func devTypeText(parts []oaTypePart) string {
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(p.Text)
+	}
+	return b.String()
 }
 
 func TestDeveloperTabStateInURL(t *testing.T) {

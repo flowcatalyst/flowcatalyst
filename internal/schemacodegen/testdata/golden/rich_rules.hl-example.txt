@@ -1,0 +1,61 @@
+{
+  <span class="hl-key">"withExample"</span>: <span class="hl-str">"from-example"</span>,
+  <span class="hl-key">"withExamples"</span>: <span class="hl-num">42</span>,
+  <span class="hl-key">"withDefault"</span>: <span class="hl-str">"dflt"</span>,
+  <span class="hl-key">"withConst"</span>: <span class="hl-str">"fixed"</span>,
+  <span class="hl-key">"withEnum"</span>: <span class="hl-str">"ACTIVE"</span>,
+  <span class="hl-key">"nullFirstEnum"</span>: <span class="hl-str">"x"</span>,
+  <span class="hl-key">"exampleBeatsDefault"</span>: <span class="hl-str">"ex"</span>,
+  <span class="hl-key">"nullableTypeArray"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"nullableObject"</span>: {
+    <span class="hl-key">"x"</span>: <span class="hl-num">5</span>
+  },
+  <span class="hl-key">"nullable30"</span>: <span class="hl-str">"user@example.com"</span>,
+  <span class="hl-key">"createdAt"</span>: <span class="hl-str">"2026-03-14T09:30:00Z"</span>,
+  <span class="hl-key">"dueDate"</span>: <span class="hl-str">"2026-03-14"</span>,
+  <span class="hl-key">"id"</span>: <span class="hl-str">"0HZXEQ5Y8JY5Z"</span>,
+  <span class="hl-key">"customerId"</span>: <span class="hl-str">"0HZXEQ5Y8JY5Z"</span>,
+  <span class="hl-key">"contact_email"</span>: <span class="hl-str">"user@example.com"</span>,
+  <span class="hl-key">"homepageUrl"</span>: <span class="hl-str">"https://example.com"</span>,
+  <span class="hl-key">"customerName"</span>: <span class="hl-str">"Example name"</span>,
+  <span class="hl-key">"description"</span>: <span class="hl-str">"Example description"</span>,
+  <span class="hl-key">"currency"</span>: <span class="hl-str">"USD"</span>,
+  <span class="hl-key">"country"</span>: <span class="hl-str">"US"</span>,
+  <span class="hl-key">"code"</span>: <span class="hl-str">"example-code"</span>,
+  <span class="hl-key">"short"</span>: <span class="hl-str">"stri"</span>,
+  <span class="hl-key">"dateTime"</span>: <span class="hl-str">"2026-03-14T09:30:00Z"</span>,
+  <span class="hl-key">"date"</span>: <span class="hl-str">"2026-03-14"</span>,
+  <span class="hl-key">"time"</span>: <span class="hl-str">"09:30:00Z"</span>,
+  <span class="hl-key">"duration"</span>: <span class="hl-str">"PT15M"</span>,
+  <span class="hl-key">"uuid"</span>: <span class="hl-str">"3fa85f64-5717-4562-b3fc-2c963f66afa6"</span>,
+  <span class="hl-key">"mail"</span>: <span class="hl-str">"user@example.com"</span>,
+  <span class="hl-key">"link"</span>: <span class="hl-str">"https://example.com"</span>,
+  <span class="hl-key">"host"</span>: <span class="hl-str">"example.com"</span>,
+  <span class="hl-key">"v4"</span>: <span class="hl-str">"192.0.2.10"</span>,
+  <span class="hl-key">"v6"</span>: <span class="hl-str">"2001:db8::10"</span>,
+  <span class="hl-key">"blob"</span>: <span class="hl-str">"U3dhZ2dlciByb2Nrcw=="</span>,
+  <span class="hl-key">"secret"</span>: <span class="hl-str">"********"</span>,
+  <span class="hl-key">"minInt"</span>: <span class="hl-num">3</span>,
+  <span class="hl-key">"exclusiveInt"</span>: <span class="hl-num">10</span>,
+  <span class="hl-key">"plainNumber"</span>: <span class="hl-num">0</span>,
+  <span class="hl-key">"flag"</span>: <span class="hl-kw">true</span>,
+  <span class="hl-key">"nothing"</span>: <span class="hl-kw">null</span>,
+  <span class="hl-key">"tuple"</span>: [
+    <span class="hl-str">"string"</span>,
+    <span class="hl-num">0</span>
+  ],
+  <span class="hl-key">"tags"</span>: [
+    <span class="hl-str">"string"</span>
+  ],
+  <span class="hl-key">"scores"</span>: {
+    <span class="hl-key">"key"</span>: <span class="hl-num">0</span>
+  },
+  <span class="hl-key">"byPattern"</span>: {
+    <span class="hl-key">"key"</span>: <span class="hl-kw">true</span>
+  },
+  <span class="hl-key">"implicitObject"</span>: {
+    <span class="hl-key">"a"</span>: <span class="hl-str">"string"</span>
+  },
+  <span class="hl-key">"anyOfNullFirst"</span>: <span class="hl-num">0</span>,
+  <span class="hl-key">"oneOfPick"</span>: <span class="hl-kw">true</span>
+}

@@ -1,0 +1,15 @@
+package user
+
+import "time"
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	Entity      UserCreatedDataEntity `json:"entity"`
+	ScalarMerge *int64                `json:"scalarMerge,omitempty"`
+}
+
+type UserCreatedDataEntity struct {
+	ID        string     `json:"id"`
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+	Name      string     `json:"name"`
+}

@@ -1,18 +1,13 @@
 {
-  "propsAsArray": {
-    "0": "string",
-    "1": 0
-  },
+  "propsAsArray": {},
   "propsAsTrue": {},
   "propsAsZero": {},
   "itemsFalse": [],
-  "addlArray": {
-    "key": {}
-  },
+  "addlArray": {},
   "addlNull": {},
   "patternEmpty": {},
   "patternFalsy": {},
   "typeNumber": {},
-  "typeMixedArray": {},
+  "typeMixedArray": "string",
   "requiredBad": "string"
 }

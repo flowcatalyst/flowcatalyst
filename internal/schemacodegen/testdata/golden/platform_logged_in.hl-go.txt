@@ -1,0 +1,32 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserLoggedInData is the payload of the platform:iam:user:logged-in event.</span>
+<span class="hl-kw">type</span> UserLoggedInData <span class="hl-kw">struct</span> {
+	Email                <span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;email&quot;`</span>
+	FederatedClaims      *UserLoggedInDataFederatedClaims   <span class="hl-str">`json:&quot;federatedClaims,omitempty&quot;`</span>
+	FlowcatalystClaims   UserLoggedInDataFlowcatalystClaims <span class="hl-str">`json:&quot;flowcatalystClaims&quot;`</span>
+	IdentityProviderCode *<span class="hl-type">string</span>                            <span class="hl-str">`json:&quot;identityProviderCode,omitempty&quot;`</span>
+	LoginMethod          UserLoggedInDataLoginMethod        <span class="hl-str">`json:&quot;loginMethod&quot;`</span>
+	UserID               <span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;userId&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserLoggedInDataFederatedClaims <span class="hl-kw">struct</span> {
+	AccessToken <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">any</span> <span class="hl-str">`json:&quot;accessToken&quot;`</span>
+	IDToken     <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">any</span> <span class="hl-str">`json:&quot;idToken&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserLoggedInDataFlowcatalystClaims <span class="hl-kw">struct</span> {
+	Applications []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;applications&quot;`</span>
+	Clients      []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;clients&quot;`</span>
+	Email        <span class="hl-type">string</span>   <span class="hl-str">`json:&quot;email&quot;`</span>
+	Roles        []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;roles&quot;`</span>
+	Type         <span class="hl-type">string</span>   <span class="hl-str">`json:&quot;type&quot;`</span>
+}
+
+<span class="hl-comment">// UserLoggedInDataLoginMethod enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserLoggedInDataLoginMethod <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserLoggedInDataLoginMethodInternal UserLoggedInDataLoginMethod = <span class="hl-str">&quot;INTERNAL&quot;</span>
+	UserLoggedInDataLoginMethodOidc     UserLoggedInDataLoginMethod = <span class="hl-str">&quot;OIDC&quot;</span>
+)

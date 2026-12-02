@@ -2,7 +2,7 @@ package schemacodegen
 
 // Schema export (port of frontend/src/utils/schema-export.ts): a zip of the
 // CURRENT JSON Schemas of a set of event types plus generated PHP, TypeScript,
-// Python and Java sources.
+// Python, Java and Go sources.
 //
 // File structure inside the zip:
 //
@@ -11,6 +11,7 @@ package schemacodegen
 //	typescript/{application}/{subdomain}/{aggregate}/{aggregateEventData}.ts
 //	python/{application}/{subdomain}/{aggregate}/{aggregate_event_data}.py
 //	java/com/{app}/events/{subdomain}/{aggregate}/{AggregateEventData}.java
+//	go/{application}/{subdomain}/{aggregate}/{aggregate_event_data}.go
 
 import (
 	"archive/zip"
@@ -48,7 +49,7 @@ func (f *orderedFiles) set(path, content string) {
 // ExportZip builds the schema export archive. Entries are written in the
 // order the TS assigns them (fflate zipSync keeps object insertion order):
 // per event type, in input order, the schema JSON then PHP, TypeScript,
-// Python and Java; a path assigned twice keeps its first position with the
+// Python, Java and Go; a path assigned twice keeps its first position with the
 // last content. Every entry is deflated with a fixed 1980-01-01 timestamp,
 // so output is deterministic.
 //
@@ -97,6 +98,8 @@ func ExportZip(ets []ExportEventType) (zipBytes []byte, exported int, errs []str
 			"python/"+a+"/"+s+"/"+g+"/"+exportSnakeCase(g)+"_"+exportSnakeCase(e)+"_data.py", Python)
 		exportOne("Java",
 			"java/com/"+jsLower(a)+"/events/"+jsLower(s)+"/"+jsLower(g)+"/"+pascalCase(g)+pascalCase(e)+"Data.java", Java)
+		exportOne("Go",
+			"go/"+a+"/"+s+"/"+g+"/"+exportSnakeCase(g)+"_"+exportSnakeCase(e)+"_data.go", Go)
 
 		exported++
 	}

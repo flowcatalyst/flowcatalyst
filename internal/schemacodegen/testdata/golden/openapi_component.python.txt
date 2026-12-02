@@ -1,0 +1,34 @@
+from __future__ import annotations
+from typing import Any
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class UserCreatedData:
+    id: str
+    status: Any
+    customer: Any
+    lines: list[Any] | None = None
+    placed_at: str | None = None
+    note: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> UserCreatedData:
+        return cls(
+            id=data.get("id"),
+            status=data.get("status"),
+            customer=data.get("customer"),
+            lines=data.get("lines"),
+            placed_at=data.get("placedAt"),
+            note=data.get("note"),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "status": self.status,
+            "customer": self.customer,
+            "lines": self.lines,
+            "placedAt": self.placed_at,
+            "note": self.note,
+        }

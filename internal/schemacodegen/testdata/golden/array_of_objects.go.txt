@@ -1,0 +1,15 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	Lines   []UserCreatedDataLinesItem `json:"lines"`
+	Matrix  [][]float64                `json:"matrix,omitempty"`
+	Untyped []any                      `json:"untyped,omitempty"`
+	Mixed   []any                      `json:"mixed,omitempty"`
+}
+
+type UserCreatedDataLinesItem struct {
+	Sku  string   `json:"sku"`
+	Qty  int64    `json:"qty"`
+	Tags []string `json:"tags,omitempty"`
+}

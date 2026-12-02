@@ -1,8 +1,8 @@
 {
-  "createdAt": "string",
-  "id": "string",
-  "email": "string",
-  "website": "string",
-  "birthday": "string",
+  "createdAt": "2026-03-14T09:30:00Z",
+  "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "email": "user@example.com",
+  "website": "https://example.com",
+  "birthday": "2026-03-14",
   "short": "string"
 }

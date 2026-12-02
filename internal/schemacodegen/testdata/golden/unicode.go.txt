@@ -1,0 +1,16 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	Café  string  `json:"café"`
+	日本語   *string `json:"日本語,omitempty"`
+	Emoji *int64  `json:"emoji😀,omitempty"`
+	Ctrl  *bool   `json:"ctrl\x01\x1f\b\f\n\r\t,omitempty"`
+	Sep   *string `json:"sep\u2028\u2029,omitempty"`
+	Slash *string `json:"slash//,omitempty"`
+	Nul   *string `json:"nul\x00,omitempty"`
+	Del   *string `json:"del\x7f,omitempty"`
+	Lone  *string `json:"lone\xed\xa0\x80,omitempty"`
+	Pair  *string `json:"pair😀,omitempty"`
+	Rev   *string `json:"rev\xed\xb0\x80\xed\xa0\x80,omitempty"`
+}

@@ -3,7 +3,7 @@ package schemacodegen
 // Syntax highlighting (port of frontend/src/utils/schema-highlight.ts).
 //
 // Lightweight single-pass regex highlighting for JSON, PHP, TypeScript,
-// Python and Java. Each language uses one combined regex so matched tokens
+// Python, Java and Go. Each language uses one combined regex so matched tokens
 // never interfere with each other.
 //
 // SAFETY: every Highlight* function returns HTML that is safe to insert as
@@ -279,6 +279,45 @@ func HighlightJava(code string) string {
 			return wrap("hl-num", text)
 		default:
 			return classify(text, javaKeywords, javaTypes)
+		}
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Go
+// ---------------------------------------------------------------------------
+
+var (
+	goKeywords = newSet("hl-kw", "package", "import", "type", "struct", "interface", "func", "return", "const",
+		"var", "map", "chan", "range", "for", "if", "else", "switch", "case", "default", "go", "defer",
+		"nil", "true", "false", "iota")
+	goTypes = newSet("hl-type", "string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8",
+		"uint16", "uint32", "uint64", "float32", "float64", "byte", "rune", "any", "error", "Time")
+
+	goRE = regexp.MustCompile(strings.Join([]string{
+		`(//` + reDot + `*)`,              // comment
+		"(`[^`]*`)",                       // raw string (struct tags)
+		`("(?:\\` + reDot + `|[^"\\])*")`, // string (pre-escape)
+		`(` + reEsc + `)`,                 // string (post-escape)
+		`(\b\d+(?:\.\d+)?\b)`,             // number
+		`(\b[A-Za-z_]\w*\b)`,              // identifier
+	}, "|"))
+)
+
+// HighlightGo highlights generated Go. The result is safe HTML (see the file
+// comment).
+func HighlightGo(code string) string {
+	return highlight(goRE, htmlEscaper.Replace(code), func(g int, m []int, s string) string {
+		text := group(s, m, g)
+		switch g {
+		case 1:
+			return wrap("hl-comment", text)
+		case 2, 3, 4:
+			return wrap("hl-str", text)
+		case 5:
+			return wrap("hl-num", text)
+		default:
+			return classify(text, goKeywords, goTypes)
 		}
 	})
 }

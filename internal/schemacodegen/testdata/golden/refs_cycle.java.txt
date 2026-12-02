@@ -1,0 +1,37 @@
+package com.platform.events.iam.user;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public record UserCreatedData(
+    Object home,
+    Object legacy,
+    Object head,
+    Object escaped,
+    Object dangling,
+    Object refExample
+) {
+
+    @SuppressWarnings("unchecked")
+    public static UserCreatedData fromMap(Map<String, Object> map) {
+        return new UserCreatedData(
+            (Object) map.get("home"),
+            (Object) map.get("legacy"),
+            (Object) map.get("head"),
+            (Object) map.get("escaped"),
+            (Object) map.get("dangling"),
+            (Object) map.get("refExample")
+        );
+    }
+
+    public Map<String, Object> toMap() {
+        var map = new LinkedHashMap<String, Object>();
+        map.put("home", home);
+        map.put("legacy", legacy);
+        map.put("head", head);
+        map.put("escaped", escaped);
+        map.put("dangling", dangling);
+        map.put("refExample", refExample);
+        return map;
+    }
+}

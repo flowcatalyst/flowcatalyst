@@ -62,6 +62,10 @@ func TestEventTypesPageAgainstPostgres(t *testing.T) {
 	assert.Equal(t, "application/zip", export.Header().Get("Content-Type"))
 	viewer := do(req{target: base + "/schemas/1.0", datastar: true})
 	assert.Contains(t, viewer, "OrderPlacedData", "generated types are named from the code")
+	drawer := do(req{target: base, datastar: true})
+	for _, want := range []string{"Samples (v1.0, CURRENT)", "Send this event", "Receive this event", "uipg:sales:order:placed", `id="et-send-go"`} {
+		assert.Contains(t, drawer, want, "the CURRENT version's samples are in the drawer")
+	}
 
 	do(req{method: http.MethodPost, target: base + "/schemas/1.0/deprecate", datastar: true, form: url.Values{}})
 	do(req{method: http.MethodPost, target: base + "/archive", datastar: true, form: url.Values{}})

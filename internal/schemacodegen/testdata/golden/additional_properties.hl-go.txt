@@ -1,0 +1,18 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	Labels    <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">string</span>          <span class="hl-str">`json:&quot;labels&quot;`</span>
+	Counters  <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">int64</span>           <span class="hl-str">`json:&quot;counters,omitempty&quot;`</span>
+	Free      <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">any</span>             <span class="hl-str">`json:&quot;free,omitempty&quot;`</span>
+	Closed    <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">any</span>             <span class="hl-str">`json:&quot;closed,omitempty&quot;`</span>
+	Patterned <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">float64</span>         <span class="hl-str">`json:&quot;patterned,omitempty&quot;`</span>
+	Bare      <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">any</span>             <span class="hl-str">`json:&quot;bare,omitempty&quot;`</span>
+	NestedMap <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">bool</span> <span class="hl-str">`json:&quot;nestedMap,omitempty&quot;`</span>
+	ListMap   <span class="hl-kw">map</span>[<span class="hl-type">string</span>][]<span class="hl-type">string</span>        <span class="hl-str">`json:&quot;listMap,omitempty&quot;`</span>
+	WithProps *UserCreatedDataWithProps  <span class="hl-str">`json:&quot;withProps,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataWithProps <span class="hl-kw">struct</span> {
+	K *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;k,omitempty&quot;`</span>
+}

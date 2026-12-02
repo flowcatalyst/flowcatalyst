@@ -1,0 +1,28 @@
+<span class="hl-kw">package</span> events
+
+<span class="hl-comment">// SoloData is the payload of the solo event.</span>
+<span class="hl-kw">type</span> SoloData <span class="hl-kw">struct</span> {
+	Status  SoloDataStatus <span class="hl-str">`json:&quot;status&quot;`</span>
+	Level   *<span class="hl-type">int64</span>         <span class="hl-str">`json:&quot;level,omitempty&quot;`</span>
+	Mode    *SoloDataMode  <span class="hl-str">`json:&quot;mode,omitempty&quot;`</span>
+	Kind    <span class="hl-type">string</span>         <span class="hl-str">`json:&quot;kind&quot;`</span>
+	Version *<span class="hl-type">int64</span>         <span class="hl-str">`json:&quot;version,omitempty&quot;`</span>
+	Flag    *<span class="hl-type">bool</span>          <span class="hl-str">`json:&quot;flag,omitempty&quot;`</span>
+}
+
+<span class="hl-comment">// SoloDataStatus enumerates the allowed values.</span>
+<span class="hl-kw">type</span> SoloDataStatus <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	SoloDataStatusActive   SoloDataStatus = <span class="hl-str">&quot;ACTIVE&quot;</span>
+	SoloDataStatusInactive SoloDataStatus = <span class="hl-str">&quot;INACTIVE&quot;</span>
+	SoloDataStatusPending  SoloDataStatus = <span class="hl-str">&quot;PENDING&quot;</span>
+)
+
+<span class="hl-comment">// SoloDataMode enumerates the allowed values.</span>
+<span class="hl-kw">type</span> SoloDataMode <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	SoloDataModeA SoloDataMode = <span class="hl-str">&quot;a&quot;</span>
+	SoloDataModeB SoloDataMode = <span class="hl-str">&quot;b&quot;</span>
+)

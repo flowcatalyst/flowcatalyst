@@ -1,0 +1,58 @@
+{
+  <span class="hl-key">"$defs"</span>: {
+    <span class="hl-key">"Base"</span>: {
+      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+      <span class="hl-key">"properties"</span>: {
+        <span class="hl-key">"id"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>
+        },
+        <span class="hl-key">"createdAt"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>,
+          <span class="hl-key">"format"</span>: <span class="hl-str">"date-time"</span>
+        }
+      },
+      <span class="hl-key">"required"</span>: [
+        <span class="hl-str">"id"</span>
+      ]
+    }
+  },
+  <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+  <span class="hl-key">"properties"</span>: {
+    <span class="hl-key">"entity"</span>: {
+      <span class="hl-key">"allOf"</span>: [
+        {
+          <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/Base"</span>
+        },
+        {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+          <span class="hl-key">"properties"</span>: {
+            <span class="hl-key">"name"</span>: {
+              <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>
+            },
+            <span class="hl-key">"id"</span>: {
+              <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>,
+              <span class="hl-key">"format"</span>: <span class="hl-str">"uuid"</span>
+            }
+          },
+          <span class="hl-key">"required"</span>: [
+            <span class="hl-str">"name"</span>
+          ]
+        }
+      ]
+    },
+    <span class="hl-key">"scalarMerge"</span>: {
+      <span class="hl-key">"allOf"</span>: [
+        {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"integer"</span>,
+          <span class="hl-key">"minimum"</span>: <span class="hl-num">7</span>
+        },
+        {
+          <span class="hl-key">"maximum"</span>: <span class="hl-num">100</span>
+        }
+      ]
+    }
+  },
+  <span class="hl-key">"required"</span>: [
+    <span class="hl-str">"entity"</span>
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  <span class="hl-key">"$defs"</span>: {
+    <span class="hl-key">"Address"</span>: {
+      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+      <span class="hl-key">"properties"</span>: {
+        <span class="hl-key">"street"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>
+        },
+        <span class="hl-key">"country"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>
+        }
+      }
+    },
+    <span class="hl-key">"Node"</span>: {
+      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+      <span class="hl-key">"properties"</span>: {
+        <span class="hl-key">"value"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"integer"</span>
+        },
+        <span class="hl-key">"next"</span>: {
+          <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/Node"</span>
+        },
+        <span class="hl-key">"children"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"array"</span>,
+          <span class="hl-key">"items"</span>: {
+            <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/Node"</span>
+          }
+        }
+      }
+    },
+    <span class="hl-key">"a~b/c"</span>: {
+      <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>,
+      <span class="hl-key">"format"</span>: <span class="hl-str">"uuid"</span>
+    }
+  },
+  <span class="hl-key">"definitions"</span>: {
+    <span class="hl-key">"Legacy"</span>: {
+      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+      <span class="hl-key">"properties"</span>: {
+        <span class="hl-key">"legacyId"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>
+        }
+      }
+    }
+  },
+  <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+  <span class="hl-key">"properties"</span>: {
+    <span class="hl-key">"home"</span>: {
+      <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/Address"</span>
+    },
+    <span class="hl-key">"legacy"</span>: {
+      <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/definitions/Legacy"</span>
+    },
+    <span class="hl-key">"head"</span>: {
+      <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/Node"</span>
+    },
+    <span class="hl-key">"escaped"</span>: {
+      <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/a~0b~1c"</span>
+    },
+    <span class="hl-key">"dangling"</span>: {
+      <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/Missing"</span>
+    },
+    <span class="hl-key">"refExample"</span>: {
+      <span class="hl-key">"$ref"</span>: <span class="hl-str">"#/$defs/Address"</span>,
+      <span class="hl-key">"example"</span>: {
+        <span class="hl-key">"street"</span>: <span class="hl-str">"1 Main St"</span>
+      }
+    }
+  },
+  <span class="hl-key">"required"</span>: [
+    <span class="hl-str">"home"</span>
+  ]
+}

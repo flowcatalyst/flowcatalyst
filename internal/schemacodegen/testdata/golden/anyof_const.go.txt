@@ -1,0 +1,37 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	Color      UserCreatedDataColor       `json:"color"`
+	MaybeColor *UserCreatedDataMaybeColor `json:"maybeColor,omitempty"`
+	Nested     *UserCreatedDataNested     `json:"nested,omitempty"`
+	OneOfConst any                        `json:"oneOfConst,omitempty"`
+	MixedConst any                        `json:"mixedConst"`
+	ObjConst   any                        `json:"objConst,omitempty"`
+}
+
+// UserCreatedDataColor enumerates the allowed values.
+type UserCreatedDataColor string
+
+const (
+	UserCreatedDataColorRed   UserCreatedDataColor = "red"
+	UserCreatedDataColorGreen UserCreatedDataColor = "green"
+	UserCreatedDataColorBlue  UserCreatedDataColor = "blue"
+)
+
+// UserCreatedDataMaybeColor enumerates the allowed values.
+type UserCreatedDataMaybeColor string
+
+const (
+	UserCreatedDataMaybeColorRed   UserCreatedDataMaybeColor = "red"
+	UserCreatedDataMaybeColorGreen UserCreatedDataMaybeColor = "green"
+)
+
+// UserCreatedDataNested enumerates the allowed values.
+type UserCreatedDataNested string
+
+const (
+	UserCreatedDataNestedValue UserCreatedDataNested = "x"
+	UserCreatedDataNestedY     UserCreatedDataNested = "y"
+	UserCreatedDataNestedZ     UserCreatedDataNested = "z"
+)

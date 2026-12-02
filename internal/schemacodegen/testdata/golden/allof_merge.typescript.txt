@@ -1,0 +1,4 @@
+export interface UserCreatedData {
+  entity: unknown;
+  scalarMerge?: unknown;
+}

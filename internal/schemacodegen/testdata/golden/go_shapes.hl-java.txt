@@ -1,0 +1,77 @@
+<span class="hl-kw">package</span> com.platform.events.iam.user;
+
+<span class="hl-kw">import</span> java.util.<span class="hl-type">LinkedHashMap</span>;
+<span class="hl-kw">import</span> java.util.<span class="hl-type">List</span>;
+<span class="hl-kw">import</span> java.util.<span class="hl-type">Map</span>;
+
+<span class="hl-kw">public</span> <span class="hl-kw">record</span> UserCreatedData(
+    <span class="hl-type">String</span> id,
+    <span class="hl-type">String</span> userId,
+    <span class="hl-type">String</span> status,
+    <span class="hl-type">String</span> kind,
+    <span class="hl-type">String</span> createdAt,
+    <span class="hl-type">String</span> birthday,
+    <span class="hl-type">Integer</span> age,
+    <span class="hl-type">Double</span> score,
+    <span class="hl-type">String</span> nickname,
+    <span class="hl-type">Boolean</span> active,
+    <span class="hl-type">List</span>&lt;<span class="hl-type">String</span>&gt; tags,
+    <span class="hl-type">List</span>&lt;<span class="hl-type">List</span>&lt;<span class="hl-type">Integer</span>&gt;&gt; matrix,
+    <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt; address,
+    <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">String</span>&gt; labels,
+    <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt; attributes,
+    <span class="hl-type">Object</span> payload,
+    <span class="hl-type">String</span> blob,
+    <span class="hl-type">String</span> 1st-place,
+    <span class="hl-type">String</span> http_url
+) {
+
+    <span class="hl-comment">@SuppressWarnings</span>(<span class="hl-str">&quot;unchecked&quot;</span>)
+    <span class="hl-kw">public</span> <span class="hl-kw">static</span> UserCreatedData fromMap(<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt; map) {
+        <span class="hl-kw">return</span> <span class="hl-kw">new</span> UserCreatedData(
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;id&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;userId&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;status&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;kind&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;createdAt&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;birthday&quot;</span>),
+            (<span class="hl-type">Integer</span>) map.get(<span class="hl-str">&quot;age&quot;</span>),
+            (<span class="hl-type">Double</span>) map.get(<span class="hl-str">&quot;score&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;nickname&quot;</span>),
+            (<span class="hl-type">Boolean</span>) map.get(<span class="hl-str">&quot;active&quot;</span>),
+            (<span class="hl-type">List</span>&lt;<span class="hl-type">String</span>&gt;) map.get(<span class="hl-str">&quot;tags&quot;</span>),
+            (<span class="hl-type">List</span>&lt;<span class="hl-type">List</span>&lt;<span class="hl-type">Integer</span>&gt;&gt;) map.get(<span class="hl-str">&quot;matrix&quot;</span>),
+            (<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt;) map.get(<span class="hl-str">&quot;address&quot;</span>),
+            (<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">String</span>&gt;) map.get(<span class="hl-str">&quot;labels&quot;</span>),
+            (<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt;) map.get(<span class="hl-str">&quot;attributes&quot;</span>),
+            (<span class="hl-type">Object</span>) map.get(<span class="hl-str">&quot;payload&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;blob&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;1st-place&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;http_url&quot;</span>)
+        );
+    }
+
+    <span class="hl-kw">public</span> <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt; toMap() {
+        <span class="hl-kw">var</span> map = <span class="hl-kw">new</span> <span class="hl-type">LinkedHashMap</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt;();
+        map.put(<span class="hl-str">&quot;id&quot;</span>, id);
+        map.put(<span class="hl-str">&quot;userId&quot;</span>, userId);
+        map.put(<span class="hl-str">&quot;status&quot;</span>, status);
+        map.put(<span class="hl-str">&quot;kind&quot;</span>, kind);
+        map.put(<span class="hl-str">&quot;createdAt&quot;</span>, createdAt);
+        map.put(<span class="hl-str">&quot;birthday&quot;</span>, birthday);
+        map.put(<span class="hl-str">&quot;age&quot;</span>, age);
+        map.put(<span class="hl-str">&quot;score&quot;</span>, score);
+        map.put(<span class="hl-str">&quot;nickname&quot;</span>, nickname);
+        map.put(<span class="hl-str">&quot;active&quot;</span>, active);
+        map.put(<span class="hl-str">&quot;tags&quot;</span>, tags);
+        map.put(<span class="hl-str">&quot;matrix&quot;</span>, matrix);
+        map.put(<span class="hl-str">&quot;address&quot;</span>, address);
+        map.put(<span class="hl-str">&quot;labels&quot;</span>, labels);
+        map.put(<span class="hl-str">&quot;attributes&quot;</span>, attributes);
+        map.put(<span class="hl-str">&quot;payload&quot;</span>, payload);
+        map.put(<span class="hl-str">&quot;blob&quot;</span>, blob);
+        map.put(<span class="hl-str">&quot;1st-place&quot;</span>, 1st-place);
+        map.put(<span class="hl-str">&quot;http_url&quot;</span>, http_url);
+        <span class="hl-kw">return</span> map;
+    }
+}

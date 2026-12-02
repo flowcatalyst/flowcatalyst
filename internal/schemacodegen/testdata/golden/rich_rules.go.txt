@@ -1,0 +1,84 @@
+package user
+
+import "time"
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	WithExample         string                              `json:"withExample"`
+	WithExamples        *int64                              `json:"withExamples,omitempty"`
+	WithDefault         *string                             `json:"withDefault,omitempty"`
+	WithConst           *string                             `json:"withConst,omitempty"`
+	WithEnum            *UserCreatedDataWithEnum            `json:"withEnum,omitempty"`
+	NullFirstEnum       *UserCreatedDataNullFirstEnum       `json:"nullFirstEnum,omitempty"`
+	ExampleBeatsDefault *UserCreatedDataExampleBeatsDefault `json:"exampleBeatsDefault,omitempty"`
+	NullableTypeArray   *string                             `json:"nullableTypeArray,omitempty"`
+	NullableObject      *UserCreatedDataNullableObject      `json:"nullableObject,omitempty"`
+	Nullable30          *string                             `json:"nullable30,omitempty"`
+	CreatedAt           *string                             `json:"createdAt,omitempty"`
+	DueDate             *string                             `json:"dueDate,omitempty"`
+	ID                  string                              `json:"id"`
+	CustomerID          *string                             `json:"customerId,omitempty"`
+	ContactEmail        *string                             `json:"contact_email,omitempty"`
+	HomepageURL         *string                             `json:"homepageUrl,omitempty"`
+	CustomerName        *string                             `json:"customerName,omitempty"`
+	Description         *string                             `json:"description,omitempty"`
+	Currency            *string                             `json:"currency,omitempty"`
+	Country             *string                             `json:"country,omitempty"`
+	Code                *string                             `json:"code,omitempty"`
+	Short               *string                             `json:"short,omitempty"`
+	DateTime            *time.Time                          `json:"dateTime,omitempty"`
+	Date                *string                             `json:"date,omitempty"`
+	Time                *string                             `json:"time,omitempty"`
+	Duration            *string                             `json:"duration,omitempty"`
+	UUID                *string                             `json:"uuid,omitempty"`
+	Mail                *string                             `json:"mail,omitempty"`
+	Link                *string                             `json:"link,omitempty"`
+	Host                *string                             `json:"host,omitempty"`
+	V4                  *string                             `json:"v4,omitempty"`
+	V6                  *string                             `json:"v6,omitempty"`
+	Blob                []byte                              `json:"blob,omitempty"`
+	Secret              *string                             `json:"secret,omitempty"`
+	MinInt              *int64                              `json:"minInt,omitempty"`
+	ExclusiveInt        *int64                              `json:"exclusiveInt,omitempty"`
+	PlainNumber         *float64                            `json:"plainNumber,omitempty"`
+	Flag                *bool                               `json:"flag,omitempty"`
+	Nothing             any                                 `json:"nothing,omitempty"`
+	Tuple               []any                               `json:"tuple,omitempty"`
+	Tags                []string                            `json:"tags,omitempty"`
+	Scores              map[string]int64                    `json:"scores,omitempty"`
+	ByPattern           map[string]bool                     `json:"byPattern,omitempty"`
+	ImplicitObject      *UserCreatedDataImplicitObject      `json:"implicitObject,omitempty"`
+	AnyOfNullFirst      *int64                              `json:"anyOfNullFirst,omitempty"`
+	OneOfPick           any                                 `json:"oneOfPick,omitempty"`
+}
+
+// UserCreatedDataWithEnum enumerates the allowed values.
+type UserCreatedDataWithEnum string
+
+const (
+	UserCreatedDataWithEnumActive   UserCreatedDataWithEnum = "ACTIVE"
+	UserCreatedDataWithEnumInactive UserCreatedDataWithEnum = "INACTIVE"
+)
+
+// UserCreatedDataNullFirstEnum enumerates the allowed values.
+type UserCreatedDataNullFirstEnum string
+
+const (
+	UserCreatedDataNullFirstEnumValue UserCreatedDataNullFirstEnum = "x"
+	UserCreatedDataNullFirstEnumY     UserCreatedDataNullFirstEnum = "y"
+)
+
+// UserCreatedDataExampleBeatsDefault enumerates the allowed values.
+type UserCreatedDataExampleBeatsDefault string
+
+const (
+	UserCreatedDataExampleBeatsDefaultE UserCreatedDataExampleBeatsDefault = "e"
+)
+
+type UserCreatedDataNullableObject struct {
+	X *int64 `json:"x,omitempty"`
+}
+
+type UserCreatedDataImplicitObject struct {
+	A *string `json:"a,omitempty"`
+}

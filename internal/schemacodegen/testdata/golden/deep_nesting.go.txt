@@ -1,0 +1,23 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	L1 []UserCreatedDataL1Item `json:"l1"`
+}
+
+type UserCreatedDataL1ItemL2L3 struct {
+	Deep *string `json:"deep,omitempty"`
+}
+
+type UserCreatedDataL1ItemL2MValue struct {
+	Q *int64 `json:"q,omitempty"`
+}
+
+type UserCreatedDataL1ItemL2 struct {
+	L3 *UserCreatedDataL1ItemL2L3               `json:"l3,omitempty"`
+	M  map[string]UserCreatedDataL1ItemL2MValue `json:"m,omitempty"`
+}
+
+type UserCreatedDataL1Item struct {
+	L2 UserCreatedDataL1ItemL2 `json:"l2"`
+}

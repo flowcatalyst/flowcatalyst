@@ -1,0 +1,9 @@
+package user
+
+// UserRolesAssignedData is the payload of the platform:iam:user:roles-assigned event.
+type UserRolesAssignedData struct {
+	Added       []string `json:"added"`
+	PrincipalID string   `json:"principalId"`
+	Removed     []string `json:"removed"`
+	Roles       []string `json:"roles"`
+}

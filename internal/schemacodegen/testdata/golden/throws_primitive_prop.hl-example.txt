@@ -1,1 +1,4 @@
-// Unable to generate example
+{
+  <span class="hl-key">"ok"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"bad"</span>: <span class="hl-kw">null</span>
+}

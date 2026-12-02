@@ -1,0 +1,43 @@
+<span class="hl-kw">&lt;?php</span>
+
+<span class="hl-kw">declare</span>(<span class="hl-kw">strict_types</span>=<span class="hl-num">1</span>);
+
+<span class="hl-kw">namespace</span> Flowcatalyst\Events\Platform\Iam\User;
+
+<span class="hl-kw">final</span> <span class="hl-kw">readonly</span> <span class="hl-kw">class</span> UserCreatedData
+{
+    <span class="hl-kw">public</span> <span class="hl-kw">function</span> __construct(
+        <span class="hl-kw">public</span> <span class="hl-kw">string</span> <span class="hl-var">$id</span>,
+        <span class="hl-kw">public</span> <span class="hl-kw">mixed</span> <span class="hl-var">$status</span>,
+        <span class="hl-kw">public</span> <span class="hl-kw">mixed</span> <span class="hl-var">$customer</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">array</span> <span class="hl-var">$lines</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$placedAt</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$note</span>,
+    ) {}
+
+    <span class="hl-comment">/** @param array&lt;string, mixed&gt; $data */</span>
+    <span class="hl-kw">public</span> <span class="hl-kw">static</span> <span class="hl-kw">function</span> fromArray(<span class="hl-kw">array</span> <span class="hl-var">$data</span>): <span class="hl-kw">self</span>
+    {
+        <span class="hl-kw">return</span> <span class="hl-kw">new</span> <span class="hl-kw">self</span>(
+            id: <span class="hl-var">$data</span>[<span class="hl-str">'id'</span>],
+            status: <span class="hl-var">$data</span>[<span class="hl-str">'status'</span>],
+            customer: <span class="hl-var">$data</span>[<span class="hl-str">'customer'</span>],
+            lines: <span class="hl-var">$data</span>[<span class="hl-str">'lines'</span>],
+            placedAt: <span class="hl-var">$data</span>[<span class="hl-str">'placedAt'</span>],
+            note: <span class="hl-var">$data</span>[<span class="hl-str">'note'</span>],
+        );
+    }
+
+    <span class="hl-comment">/** @return array&lt;string, mixed&gt; */</span>
+    <span class="hl-kw">public</span> <span class="hl-kw">function</span> toArray(): <span class="hl-kw">array</span>
+    {
+        <span class="hl-kw">return</span> [
+            <span class="hl-str">'id'</span> =&gt; <span class="hl-var">$this</span>-&gt;id,
+            <span class="hl-str">'status'</span> =&gt; <span class="hl-var">$this</span>-&gt;status,
+            <span class="hl-str">'customer'</span> =&gt; <span class="hl-var">$this</span>-&gt;customer,
+            <span class="hl-str">'lines'</span> =&gt; <span class="hl-var">$this</span>-&gt;lines,
+            <span class="hl-str">'placedAt'</span> =&gt; <span class="hl-var">$this</span>-&gt;placedAt,
+            <span class="hl-str">'note'</span> =&gt; <span class="hl-var">$this</span>-&gt;note,
+        ];
+    }
+}

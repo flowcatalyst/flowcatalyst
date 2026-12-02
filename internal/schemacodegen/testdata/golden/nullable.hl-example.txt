@@ -1,1 +1,20 @@
-// Unable to generate example
+{
+  <span class="hl-key">"a"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"b"</span>: <span class="hl-num">0</span>,
+  <span class="hl-key">"c"</span>: <span class="hl-num">0</span>,
+  <span class="hl-key">"d"</span>: <span class="hl-kw">true</span>,
+  <span class="hl-key">"e"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"f"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"g"</span>: [
+    <span class="hl-str">"string"</span>
+  ],
+  <span class="hl-key">"h"</span>: {
+    <span class="hl-key">"x"</span>: <span class="hl-str">"string"</span>
+  },
+  <span class="hl-key">"i"</span>: <span class="hl-kw">null</span>,
+  <span class="hl-key">"j"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"k"</span>: <span class="hl-num">0</span>,
+  <span class="hl-key">"l"</span>: <span class="hl-kw">null</span>,
+  <span class="hl-key">"m"</span>: {},
+  <span class="hl-key">"n"</span>: {}
+}

@@ -1,5 +1,5 @@
 {
-  "applicationCode": "string",
+  "applicationCode": "example-code",
   "created": 0,
   "deactivated": 0,
   "syncedEmails": [

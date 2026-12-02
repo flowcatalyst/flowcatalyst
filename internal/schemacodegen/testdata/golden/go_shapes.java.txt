@@ -1,0 +1,77 @@
+package com.platform.events.iam.user;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public record UserCreatedData(
+    String id,
+    String userId,
+    String status,
+    String kind,
+    String createdAt,
+    String birthday,
+    Integer age,
+    Double score,
+    String nickname,
+    Boolean active,
+    List<String> tags,
+    List<List<Integer>> matrix,
+    Map<String, Object> address,
+    Map<String, String> labels,
+    Map<String, Object> attributes,
+    Object payload,
+    String blob,
+    String 1st-place,
+    String http_url
+) {
+
+    @SuppressWarnings("unchecked")
+    public static UserCreatedData fromMap(Map<String, Object> map) {
+        return new UserCreatedData(
+            (String) map.get("id"),
+            (String) map.get("userId"),
+            (String) map.get("status"),
+            (String) map.get("kind"),
+            (String) map.get("createdAt"),
+            (String) map.get("birthday"),
+            (Integer) map.get("age"),
+            (Double) map.get("score"),
+            (String) map.get("nickname"),
+            (Boolean) map.get("active"),
+            (List<String>) map.get("tags"),
+            (List<List<Integer>>) map.get("matrix"),
+            (Map<String, Object>) map.get("address"),
+            (Map<String, String>) map.get("labels"),
+            (Map<String, Object>) map.get("attributes"),
+            (Object) map.get("payload"),
+            (String) map.get("blob"),
+            (String) map.get("1st-place"),
+            (String) map.get("http_url")
+        );
+    }
+
+    public Map<String, Object> toMap() {
+        var map = new LinkedHashMap<String, Object>();
+        map.put("id", id);
+        map.put("userId", userId);
+        map.put("status", status);
+        map.put("kind", kind);
+        map.put("createdAt", createdAt);
+        map.put("birthday", birthday);
+        map.put("age", age);
+        map.put("score", score);
+        map.put("nickname", nickname);
+        map.put("active", active);
+        map.put("tags", tags);
+        map.put("matrix", matrix);
+        map.put("address", address);
+        map.put("labels", labels);
+        map.put("attributes", attributes);
+        map.put("payload", payload);
+        map.put("blob", blob);
+        map.put("1st-place", 1st-place);
+        map.put("http_url", http_url);
+        return map;
+    }
+}

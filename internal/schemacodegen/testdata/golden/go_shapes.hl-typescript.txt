@@ -1,0 +1,27 @@
+<span class="hl-kw">export</span> <span class="hl-kw">interface</span> UserCreatedData {
+  id: <span class="hl-type">string</span>;
+  userId?: <span class="hl-type">string</span>;
+  status: <span class="hl-type">string</span>;
+  kind?: <span class="hl-str">&quot;a&quot;</span> | <span class="hl-str">&quot;b&quot;</span>;
+  createdAt?: <span class="hl-type">string</span>;
+  birthday?: <span class="hl-type">string</span>;
+  age?: <span class="hl-type">number</span>;
+  score?: <span class="hl-type">number</span> | <span class="hl-type">null</span>;
+  nickname?: <span class="hl-type">string</span> | <span class="hl-type">null</span>;
+  active?: <span class="hl-type">boolean</span>;
+  tags?: <span class="hl-type">string</span>[];
+  matrix?: <span class="hl-type">number</span>[][];
+  address: {
+    street: <span class="hl-type">string</span>;
+    geo?: {
+      lat: <span class="hl-type">number</span>;
+      lng: <span class="hl-type">number</span>;
+    };
+  };
+  labels?: <span class="hl-type">Record</span>&lt;<span class="hl-type">string</span>, <span class="hl-type">string</span>&gt;;
+  attributes?: <span class="hl-type">Record</span>&lt;<span class="hl-type">string</span>, <span class="hl-type">unknown</span>&gt;;
+  payload?: <span class="hl-type">string</span> | <span class="hl-type">number</span>;
+  blob?: <span class="hl-type">string</span>;
+  1st-place?: <span class="hl-type">string</span>;
+  http_url?: <span class="hl-type">string</span>;
+}

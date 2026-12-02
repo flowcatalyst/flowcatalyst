@@ -1,0 +1,12 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	ClientID     *string `json:"clientId,omitempty"`
+	Email        string  `json:"email"`
+	EmailDomain  string  `json:"emailDomain"`
+	IsAnchorUser bool    `json:"isAnchorUser"`
+	Name         string  `json:"name"`
+	PrincipalID  string  `json:"principalId"`
+	Scope        string  `json:"scope"`
+}

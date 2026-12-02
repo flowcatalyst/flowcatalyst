@@ -1,0 +1,15 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	Lines   []UserCreatedDataLinesItem <span class="hl-str">`json:&quot;lines&quot;`</span>
+	Matrix  [][]<span class="hl-type">float64</span>                <span class="hl-str">`json:&quot;matrix,omitempty&quot;`</span>
+	Untyped []<span class="hl-type">any</span>                      <span class="hl-str">`json:&quot;untyped,omitempty&quot;`</span>
+	Mixed   []<span class="hl-type">any</span>                      <span class="hl-str">`json:&quot;mixed,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataLinesItem <span class="hl-kw">struct</span> {
+	Sku  <span class="hl-type">string</span>   <span class="hl-str">`json:&quot;sku&quot;`</span>
+	Qty  <span class="hl-type">int64</span>    <span class="hl-str">`json:&quot;qty&quot;`</span>
+	Tags []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;tags,omitempty&quot;`</span>
+}

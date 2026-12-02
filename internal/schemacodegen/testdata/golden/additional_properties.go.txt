@@ -1,0 +1,18 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	Labels    map[string]string          `json:"labels"`
+	Counters  map[string]int64           `json:"counters,omitempty"`
+	Free      map[string]any             `json:"free,omitempty"`
+	Closed    map[string]any             `json:"closed,omitempty"`
+	Patterned map[string]float64         `json:"patterned,omitempty"`
+	Bare      map[string]any             `json:"bare,omitempty"`
+	NestedMap map[string]map[string]bool `json:"nestedMap,omitempty"`
+	ListMap   map[string][]string        `json:"listMap,omitempty"`
+	WithProps *UserCreatedDataWithProps  `json:"withProps,omitempty"`
+}
+
+type UserCreatedDataWithProps struct {
+	K *string `json:"k,omitempty"`
+}

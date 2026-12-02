@@ -1,0 +1,158 @@
+<span class="hl-kw">package</span> com.platform.events.iam.user;
+
+<span class="hl-kw">import</span> java.util.<span class="hl-type">LinkedHashMap</span>;
+<span class="hl-kw">import</span> java.util.<span class="hl-type">List</span>;
+<span class="hl-kw">import</span> java.util.<span class="hl-type">Map</span>;
+
+<span class="hl-kw">public</span> <span class="hl-kw">record</span> UserCreatedData(
+    <span class="hl-type">String</span> withExample,
+    <span class="hl-type">Integer</span> withExamples,
+    <span class="hl-type">String</span> withDefault,
+    <span class="hl-type">String</span> withConst,
+    <span class="hl-type">String</span> withEnum,
+    <span class="hl-type">Object</span> nullFirstEnum,
+    <span class="hl-type">String</span> exampleBeatsDefault,
+    <span class="hl-type">String</span> nullableTypeArray,
+    <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt; nullableObject,
+    <span class="hl-type">String</span> nullable30,
+    <span class="hl-type">String</span> createdAt,
+    <span class="hl-type">String</span> dueDate,
+    <span class="hl-type">String</span> id,
+    <span class="hl-type">String</span> customerId,
+    <span class="hl-type">String</span> contact_email,
+    <span class="hl-type">String</span> homepageUrl,
+    <span class="hl-type">String</span> customerName,
+    <span class="hl-type">String</span> description,
+    <span class="hl-type">String</span> currency,
+    <span class="hl-type">String</span> country,
+    <span class="hl-type">String</span> code,
+    <span class="hl-type">String</span> <span class="hl-type">short</span>,
+    <span class="hl-type">String</span> dateTime,
+    <span class="hl-type">String</span> date,
+    <span class="hl-type">String</span> time,
+    <span class="hl-type">String</span> duration,
+    <span class="hl-type">String</span> uuid,
+    <span class="hl-type">String</span> mail,
+    <span class="hl-type">String</span> link,
+    <span class="hl-type">String</span> host,
+    <span class="hl-type">String</span> v4,
+    <span class="hl-type">String</span> v6,
+    <span class="hl-type">String</span> blob,
+    <span class="hl-type">String</span> secret,
+    <span class="hl-type">Integer</span> minInt,
+    <span class="hl-type">Integer</span> exclusiveInt,
+    <span class="hl-type">Double</span> plainNumber,
+    <span class="hl-type">Boolean</span> flag,
+    Void nothing,
+    <span class="hl-type">List</span>&lt;<span class="hl-type">Object</span>&gt; tuple,
+    <span class="hl-type">List</span>&lt;<span class="hl-type">String</span>&gt; tags,
+    <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Integer</span>&gt; scores,
+    <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Boolean</span>&gt; byPattern,
+    <span class="hl-type">Object</span> implicitObject,
+    <span class="hl-type">Integer</span> anyOfNullFirst,
+    <span class="hl-type">Object</span> oneOfPick
+) {
+
+    <span class="hl-comment">@SuppressWarnings</span>(<span class="hl-str">&quot;unchecked&quot;</span>)
+    <span class="hl-kw">public</span> <span class="hl-kw">static</span> UserCreatedData fromMap(<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt; map) {
+        <span class="hl-kw">return</span> <span class="hl-kw">new</span> UserCreatedData(
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;withExample&quot;</span>),
+            (<span class="hl-type">Integer</span>) map.get(<span class="hl-str">&quot;withExamples&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;withDefault&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;withConst&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;withEnum&quot;</span>),
+            (<span class="hl-type">Object</span>) map.get(<span class="hl-str">&quot;nullFirstEnum&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;exampleBeatsDefault&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;nullableTypeArray&quot;</span>),
+            (<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt;) map.get(<span class="hl-str">&quot;nullableObject&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;nullable30&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;createdAt&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;dueDate&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;id&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;customerId&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;contact_email&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;homepageUrl&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;customerName&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;description&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;currency&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;country&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;code&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;short&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;dateTime&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;date&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;time&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;duration&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;uuid&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;mail&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;link&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;host&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;v4&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;v6&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;blob&quot;</span>),
+            (<span class="hl-type">String</span>) map.get(<span class="hl-str">&quot;secret&quot;</span>),
+            (<span class="hl-type">Integer</span>) map.get(<span class="hl-str">&quot;minInt&quot;</span>),
+            (<span class="hl-type">Integer</span>) map.get(<span class="hl-str">&quot;exclusiveInt&quot;</span>),
+            (<span class="hl-type">Double</span>) map.get(<span class="hl-str">&quot;plainNumber&quot;</span>),
+            (<span class="hl-type">Boolean</span>) map.get(<span class="hl-str">&quot;flag&quot;</span>),
+            (Void) map.get(<span class="hl-str">&quot;nothing&quot;</span>),
+            (<span class="hl-type">List</span>&lt;<span class="hl-type">Object</span>&gt;) map.get(<span class="hl-str">&quot;tuple&quot;</span>),
+            (<span class="hl-type">List</span>&lt;<span class="hl-type">String</span>&gt;) map.get(<span class="hl-str">&quot;tags&quot;</span>),
+            (<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Integer</span>&gt;) map.get(<span class="hl-str">&quot;scores&quot;</span>),
+            (<span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Boolean</span>&gt;) map.get(<span class="hl-str">&quot;byPattern&quot;</span>),
+            (<span class="hl-type">Object</span>) map.get(<span class="hl-str">&quot;implicitObject&quot;</span>),
+            (<span class="hl-type">Integer</span>) map.get(<span class="hl-str">&quot;anyOfNullFirst&quot;</span>),
+            (<span class="hl-type">Object</span>) map.get(<span class="hl-str">&quot;oneOfPick&quot;</span>)
+        );
+    }
+
+    <span class="hl-kw">public</span> <span class="hl-type">Map</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt; toMap() {
+        <span class="hl-kw">var</span> map = <span class="hl-kw">new</span> <span class="hl-type">LinkedHashMap</span>&lt;<span class="hl-type">String</span>, <span class="hl-type">Object</span>&gt;();
+        map.put(<span class="hl-str">&quot;withExample&quot;</span>, withExample);
+        map.put(<span class="hl-str">&quot;withExamples&quot;</span>, withExamples);
+        map.put(<span class="hl-str">&quot;withDefault&quot;</span>, withDefault);
+        map.put(<span class="hl-str">&quot;withConst&quot;</span>, withConst);
+        map.put(<span class="hl-str">&quot;withEnum&quot;</span>, withEnum);
+        map.put(<span class="hl-str">&quot;nullFirstEnum&quot;</span>, nullFirstEnum);
+        map.put(<span class="hl-str">&quot;exampleBeatsDefault&quot;</span>, exampleBeatsDefault);
+        map.put(<span class="hl-str">&quot;nullableTypeArray&quot;</span>, nullableTypeArray);
+        map.put(<span class="hl-str">&quot;nullableObject&quot;</span>, nullableObject);
+        map.put(<span class="hl-str">&quot;nullable30&quot;</span>, nullable30);
+        map.put(<span class="hl-str">&quot;createdAt&quot;</span>, createdAt);
+        map.put(<span class="hl-str">&quot;dueDate&quot;</span>, dueDate);
+        map.put(<span class="hl-str">&quot;id&quot;</span>, id);
+        map.put(<span class="hl-str">&quot;customerId&quot;</span>, customerId);
+        map.put(<span class="hl-str">&quot;contact_email&quot;</span>, contact_email);
+        map.put(<span class="hl-str">&quot;homepageUrl&quot;</span>, homepageUrl);
+        map.put(<span class="hl-str">&quot;customerName&quot;</span>, customerName);
+        map.put(<span class="hl-str">&quot;description&quot;</span>, description);
+        map.put(<span class="hl-str">&quot;currency&quot;</span>, currency);
+        map.put(<span class="hl-str">&quot;country&quot;</span>, country);
+        map.put(<span class="hl-str">&quot;code&quot;</span>, code);
+        map.put(<span class="hl-str">&quot;short&quot;</span>, <span class="hl-type">short</span>);
+        map.put(<span class="hl-str">&quot;dateTime&quot;</span>, dateTime);
+        map.put(<span class="hl-str">&quot;date&quot;</span>, date);
+        map.put(<span class="hl-str">&quot;time&quot;</span>, time);
+        map.put(<span class="hl-str">&quot;duration&quot;</span>, duration);
+        map.put(<span class="hl-str">&quot;uuid&quot;</span>, uuid);
+        map.put(<span class="hl-str">&quot;mail&quot;</span>, mail);
+        map.put(<span class="hl-str">&quot;link&quot;</span>, link);
+        map.put(<span class="hl-str">&quot;host&quot;</span>, host);
+        map.put(<span class="hl-str">&quot;v4&quot;</span>, v4);
+        map.put(<span class="hl-str">&quot;v6&quot;</span>, v6);
+        map.put(<span class="hl-str">&quot;blob&quot;</span>, blob);
+        map.put(<span class="hl-str">&quot;secret&quot;</span>, secret);
+        map.put(<span class="hl-str">&quot;minInt&quot;</span>, minInt);
+        map.put(<span class="hl-str">&quot;exclusiveInt&quot;</span>, exclusiveInt);
+        map.put(<span class="hl-str">&quot;plainNumber&quot;</span>, plainNumber);
+        map.put(<span class="hl-str">&quot;flag&quot;</span>, flag);
+        map.put(<span class="hl-str">&quot;nothing&quot;</span>, nothing);
+        map.put(<span class="hl-str">&quot;tuple&quot;</span>, tuple);
+        map.put(<span class="hl-str">&quot;tags&quot;</span>, tags);
+        map.put(<span class="hl-str">&quot;scores&quot;</span>, scores);
+        map.put(<span class="hl-str">&quot;byPattern&quot;</span>, byPattern);
+        map.put(<span class="hl-str">&quot;implicitObject&quot;</span>, implicitObject);
+        map.put(<span class="hl-str">&quot;anyOfNullFirst&quot;</span>, anyOfNullFirst);
+        map.put(<span class="hl-str">&quot;oneOfPick&quot;</span>, oneOfPick);
+        <span class="hl-kw">return</span> map;
+    }
+}

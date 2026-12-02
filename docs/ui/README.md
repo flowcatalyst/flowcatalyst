@@ -325,9 +325,18 @@ and `EventTypeAddSchemaPage`.
   CURRENT with every version finalising) are kept as disabled buttons with the reason written under
   them; the use cases enforce the same rules (`EventType.CanArchive`/`CanDelete`, bug 5). Edit and Add
   Schema are hidden for an archived event type, as in the SPA.
-- **Schema viewer**: `schemacodegen` renders the six tabs (schema, example, TypeScript, PHP, Python,
-  Java) on the server, highlighted with escaped text; copy uses the clipboard (`Copied` beside the
-  button for 2s instead of a toast).
+- **Schema viewer**: `schemacodegen` renders seven tabs (example, schema, TypeScript, PHP, Python,
+  Java, Go) on the server, highlighted with escaped text; copy uses the clipboard (`Copied` beside
+  the button for 2s instead of a toast). The example comes from `ExampleRich` (the schema's own
+  `example`/`examples`, `default`, `const`, `enum`, then format- and name-aware placeholders, `$ref`,
+  `allOf` and nullable types handled), better than the SPA's naive walk (owner, 2026-12-02).
+- **Samples, send and receive** (beyond the SPA, owner 2026-12-02; `event_snippets*.go`,
+  `event_snippets.templ`): the drawer shows the CURRENT JSON Schema version's samples inline, a
+  "Send this event" section (TypeScript, Laravel, Java and Go through each SDK's transactional
+  outbox, plus `POST /api/events`) and a "Receive this event" section (the delivery request the
+  platform sends, a webhook handler per SDK that verifies the signature and decodes into the
+  generated type, and what each answer does). The developer portal's event-types tab mounts the
+  same send and receive sections. The older versions keep the viewer dialog.
 - **Export Schemas** downloads the zip the SPA builds in the browser, for the view the user is on
   (filters **and** search, all pages); with nothing to export it redirects with the warn flash.
 - **Add schema**: the SPA's fields: version (suggested as the SPA does), MIME type, schema type and the
@@ -1643,8 +1652,9 @@ slug on blur, the picker patch) are covered by the rendered markup only.
 ## Developer portal and Developer Users (wave 4)
 
 Pages: `developer.go|templ` (applications list, application page with its three tabs, API versions, the OpenAPI download),
-`developer_docs.go` (the OpenAPI reader behind the API docs tab: operations grouped by tag, `$ref` resolution, one operation's parameters,
-body and responses), `developer_users.go|templ` (`DeveloperUsers`, `DeveloperUserOps`: the use cases). Spec: the SPA's
+the API docs tab in `developer_docs.go` (the document model: tags, operations, models, servers, security schemes, one operation's and one model's
+detail), `developer_schema.go` (schema trees and examples), `developer_samples.go` (request samples), `developer_docs_page.go` (handlers, deep
+links, search) and `developer_docs.templ`; `developer_users.go|templ` (`DeveloperUsers`, `DeveloperUserOps`: the use cases). Spec: the SPA's
 `frontend/src/pages/developer/*` and the BFF handlers `internal/platform/shared/bff/developer.go`; the Developer Users page's endpoints are
 `internal/platform/principal/api` (`/api/principals/developer-users`, `.../{id}/developer-credential`, `.../{id}/roles`).
 
@@ -1653,7 +1663,10 @@ body and responses), `developer_users.go|templ` (`DeveloperUsers`, `DeveloperUse
 | `/ui/developer` | the applications | - |
 | `/ui/developer/applications/{id}?tab=api-docs\|event-types\|processes` | the application, the chosen tab rendered in place, the others as placeholders | - |
 | `/ui/developer/applications/{id}/tabs/{tab}` | a tab's content: the lazy load and every filter or selection change (Datastar patches the panel and the address; without script it redirects to the page) | - |
-| `/ui/developer/applications/{id}/operation?m&p&n` | one operation's detail (Datastar patches its row; without script a page of its own) | - |
+| `/ui/developer/applications/{id}?tab=api-docs&q&op&model` | the API docs: `q` filters, `op` (an operation's anchor) and `model` open that operation or model with its detail | - |
+| `/ui/developer/applications/{id}/operations?q` | the search's live answer (Datastar patches the list and the address; without script a redirect to the page) | - |
+| `/ui/developer/applications/{id}/operation?op&n` | one operation's detail (Datastar patches row `n`; without script a page of its own; `m&p`, method and path, still accepted) | - |
+| `/ui/developer/applications/{id}/model?name` | one model's detail (Datastar patches its row; without script a page of its own) | - |
 | `/ui/developer/applications/{id}/openapi.json` | the current document as a download | - |
 | `/ui/developer/applications/{id}/versions` | the API versions | - |
 | `/ui/developer-users?q&sort&dir&page&rows` | the developer users | - |
@@ -1668,14 +1681,46 @@ body and responses), `developer_users.go|templ` (`DeveloperUsers`, `DeveloperUse
   credential is `requireDeveloperCredentialAccess` (the caller's own record needs `api-credential:manage`, anyone else's `user:update`, then the use case checks the
   target is a developer in scope); granting and removing the role need `user:assign-roles` **and anchor scope** (see the differences). The SPA shows every control;
   here a control the caller cannot use is left out, and the handler refuses its post and its confirmation dialog anyway.
-- **API docs without Swagger UI.** Swagger UI is not vendored. The tab lists the current document's operations grouped by tag (the document's tag order, then the
-  rest; method, path, summary, deprecated), each row a closed `<details>` that loads its detail the first time it is opened (a path from the document is a plain
-  attribute, never in an expression): parameters (path-level and operation-level merged), request body, responses, and each media type's schema as JSON in the
-  event type viewer's code block, local `$ref`s inlined (a recursive reference is left as `{"$ref": ...}` where it recurses, depth and expansions are capped). Descriptions
-  are rendered Markdown (sanitised). Download OpenAPI is a link to the formatted document under the SPA's file name. What this loses against Swagger UI: the models
-  section and the schema tree (collapsible types with required marks and constraints; the JSON is the resolved schema, in key order of the encoder, not the document's),
-  generated example values, the servers and security-scheme display, anchor links per operation, and in-page search of operations (the SPA's Swagger UI had its filter off too).
-  "Try it out" is off in the SPA and absent here.
+- **API docs without Swagger UI** (owner ruling: rendered in Go, no JS renderer, no CSP change; request samples included). The document is parsed
+  with `schemacodegen.Parse` (order-preserving) once per content hash and kept in a small cache (`parseOpenAPICached`, eight documents); an operation or
+  a model is laid out only when it is opened. Measured on the platform's own document (`api/openapi.lock.json`, 1.1 MB, 444 operations, 515 models):
+  parse 8 ms, the tab's index 2 ms (660 KB of HTML), the slowest operation 1.5 ms (largest 103 KB), every model 58 ms in all
+  (`TestDeveloperDocsPlatformSpec` renders all of them).
+  - **Info strip:** title and version, the description (Markdown), the base URL the samples use (the first `servers` entry with its variables at their
+    defaults, a relative one against the address in use, else that address), further servers, the security schemes (kind, header or query name, bearer
+    format, OAuth flows) and the default requirement, contact and license. A document with no scheme (the platform's) says the API takes a bearer token.
+  - **Search:** a GET form over method, path, summary, operationId and tag (every word must match, any case) and model names; live with the debounced
+    Datastar pattern of the documentation page, patching only the list (`#dev-docs-ops`) and the address, never the box; without script the form lands on
+    the page with `?q=`. A search opens the matching groups.
+  - **Operations:** grouped by tag (the document's tags list, then the rest by name), by path then method within a group. Each operation has a stable
+    anchor (`op-` + operationId, else method and path, made unique) that is the first row's element id; `?op=<anchor>` renders that row open with its
+    detail inline (no script needed, the CSP allows none inline) and "Link to this operation" is that address with `#<anchor>`. Every other row is a
+    closed `<details>` that fetches its detail the first time it is opened.
+  - **An operation's detail:** operationId, its authentication (its own `security`, `none` for an empty list, else the document's), summary, deprecation,
+    description (Markdown), external docs; parameters (path-level and operation-level merged, `$ref`s followed) with location, type, required mark,
+    description, constraints, allowed values, the document's example and, for an object, its members; the request body and each response (one block per
+    status with its description and response headers) with, per media type, tabs **Example** (selected: the media type's `example`, the first of its
+    `examples`, else `schemacodegen.ExampleRich` with references resolved against the document and read-only properties left out of a request,
+    write-only out of a response), **Schema** (the tree) and **Raw** (the schema as the document has it, a top-level `$ref` followed); each code block
+    has a copy button.
+  - **Schema tree:** nested native `<details>` (no script): property name, type (format, `nullable` from a type list, `nullable: true` or an
+    anyOf/oneOf with null), required mark, read-only, write-only, deprecated, description (Markdown only when it looks like Markdown), allowed values,
+    default, const, example, length/value/item/property bounds, pattern, unique items, discriminator; arrays as `array<item>` with the item's members;
+    maps as `map<string, value>`; `allOf` merged (the parts named), `oneOf`/`anyOf` as numbered options; a `#/components/schemas/X` reference shows the
+    model's name as a link to `?model=X` (with the operation kept open). Recursion is cut where a model refers back to itself; depth (10) and rows (1500)
+    are capped, past them a reference is shown as its link.
+  - **Request samples:** cURL, TypeScript (`fetch`), PHP (Laravel `Http`), Go (`net/http`), Java (`java.net.http`), built in Go
+    (`developer_samples.go`): method, base URL and path with example path parameters, required query parameters, the credential the operation asks for
+    (bearer, basic, API key in header, query or cookie; a bearer placeholder with a comment when the document declares no scheme), required header
+    parameters, `Accept` from the first 2xx response, `Content-Type` and the example body (JSON; form fields; multipart parts; text; a file for binary
+    media types). Quoting per language: shell single quotes, JSON string literals (TypeScript, Go, Java), PHP single-quoted strings and arrays
+    (`(object) []` for `{}` and integer-like keys), a Go raw string (quoted when the body has a backtick), a Java text block (backslashes doubled, `"""`
+    broken up). Highlighted with schemacodegen's highlighters (a small shell highlighter for cURL).
+  - **Models:** `components.schemas` by name, each a lazy row (tabs Schema, Example, Raw); `?model=X` opens one.
+  - **Order:** the stored document is the `spec` JSONB column, which returns object keys sorted by length then bytes, so the document's own order is
+    lost before the page reads it. Paths and models are therefore sorted by name (the same as the order huma writes the platform's document in);
+    properties and keywords are shown in the stored order. Keeping the author's order needs the column to be `JSON` or `TEXT` (not done here).
+  - Not built: "Try it out" (off in the SPA too), `callbacks` and `links` (named only), XML specifics.
 - **Tabs load when shown.** The tab bar is `kit.TabList` (`?tab=` keeps the tab in the address). The chosen tab is rendered with the page; the others are placeholders with
   `data-on-intersect__once` that fetch `.../tabs/{tab}` the first time the tab becomes visible, so a large OpenAPI document is not read for someone who looks at event types.
   Event types and processes keep their filters and selection in the query (`etsub`, `etagg`, `etstatus`, `et`; `psub`, `pstatus`, `proc`); status defaults to CURRENT and
@@ -1705,14 +1750,18 @@ which runs the use case, requires anchor scope instead of repeating the bound: i
 filter either, whatever its comment says. Sync Platform OpenAPI (`POST /bff/developer/sync-platform-openapi`) is not on these SPA pages (the SPA's dashboard calls it); it is on the /ui dashboard (see "Dashboard").
 
 Tests: `developer_test.go` (permission matrix over every route for a caller without the permission and a non-anchor, the tabs and their state in the URL, the processes tab without `process:view`, the
-docs rendering, `$ref` handling and the recursion cut, the download name, versions), `developer_users_test.go` (list, search, sort and scope; the controls per caller; forged posts for all four actions
+docs rendering, the recursion cut, the download name, versions), `developer_docs_test.go` (the info strip, the tree's keywords on an OpenAPI 3.1 document,
+the depth cap, search, deep links, the model route, the platform document's index, every operation and every model with timings),
+`developer_samples_test.go` (the Go samples parse, are gofmt-clean and pass `go vet`; the cURL command read back by `sh` into the same arguments and body;
+PHP's `json_encode` of the literal, `php -l`; `node --check` and the evaluated body; `javac` and the text blocks printed by `java`; the samples per
+operation and credential; the tools are skipped when absent or with `-short`), `developer_users_test.go` (list, search, sort and scope; the controls per caller; forged posts for all four actions
 by callers without the permission, including `user:update` for a role change and a client administrator holding `user:assign-roles`; the confirmations; the secret shown once, `no-store`, in no other
 response) and `developer_pg_test.go` (`-tags=integration`: the portal over a synced and re-synced document, an event type and a process; the users flow through the real use cases with the secret
 returned once and only its keyed hash stored, the role removal taking the credential, audit rows). Mutation checks: removing the anchor requirement from the role-change gate fails
 `TestDeveloperUsersControls`, `TestDeveloperUsersForgedPosts` and `TestDeveloperUsersGrantDialog`; removing the `no-store` wrapper from the credential action fails
 `TestDeveloperUsersSecretShownOnce`; removing the process list's permission check from the processes tab fails `TestDeveloperProcessesTab`.
 Not verified in a browser: the area has not been opened in light, dark and narrow widths, and the Datastar expressions (`data-on-intersect__once` on the placeholders, `data-on:toggle__once` on the
-operation rows, the dialogs' `data-on:close`) are covered by the rendered markup only.
+operation and model rows, the search's debounced `@get`, the body and sample tabs, the copy buttons, the dialogs' `data-on:close`) are covered by the rendered markup only.
 
 ## Ingestions: list, form and drawer (wave 3, part 1)
 

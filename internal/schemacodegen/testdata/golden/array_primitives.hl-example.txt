@@ -12,6 +12,6 @@
     <span class="hl-kw">true</span>
   ],
   <span class="hl-key">"maybe"</span>: [
-    {}
+    <span class="hl-str">"string"</span>
   ]
 }

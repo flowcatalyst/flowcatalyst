@@ -1,0 +1,10 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	Names  []string  `json:"names"`
+	Scores []float64 `json:"scores"`
+	Counts []int64   `json:"counts,omitempty"`
+	Flags  []bool    `json:"flags,omitempty"`
+	Maybe  []*string `json:"maybe,omitempty"`
+}

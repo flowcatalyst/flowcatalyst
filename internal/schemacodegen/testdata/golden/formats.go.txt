@@ -1,0 +1,13 @@
+package user
+
+import "time"
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	CreatedAt time.Time `json:"createdAt"`
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Website   *string   `json:"website,omitempty"`
+	Birthday  *string   `json:"birthday,omitempty"`
+	Short     *string   `json:"short,omitempty"`
+}

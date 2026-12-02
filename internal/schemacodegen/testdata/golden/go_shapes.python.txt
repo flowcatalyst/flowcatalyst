@@ -1,0 +1,73 @@
+from __future__ import annotations
+from typing import Any, Literal
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class UserCreatedData:
+    id: str
+    status: str
+    address: dict[str, Any]
+    user_id: str | None = None
+    kind: Literal["a", "b"] | None = None
+    created_at: str | None = None
+    birthday: str | None = None
+    age: int | None = None
+    score: float | None = None
+    nickname: str | None = None
+    active: bool | None = None
+    tags: list[str] | None = None
+    matrix: list[list[int]] | None = None
+    labels: dict[str, str] | None = None
+    attributes: dict[str, Any] | None = None
+    payload: str | int | None = None
+    blob: str | None = None
+    1st-place: str | None = None
+    http_url: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> UserCreatedData:
+        return cls(
+            id=data.get("id"),
+            status=data.get("status"),
+            address=data.get("address"),
+            user_id=data.get("userId"),
+            kind=data.get("kind"),
+            created_at=data.get("createdAt"),
+            birthday=data.get("birthday"),
+            age=data.get("age"),
+            score=data.get("score"),
+            nickname=data.get("nickname"),
+            active=data.get("active"),
+            tags=data.get("tags"),
+            matrix=data.get("matrix"),
+            labels=data.get("labels"),
+            attributes=data.get("attributes"),
+            payload=data.get("payload"),
+            blob=data.get("blob"),
+            1st-place=data.get("1st-place"),
+            http_url=data.get("http_url"),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "status": self.status,
+            "address": self.address,
+            "userId": self.user_id,
+            "kind": self.kind,
+            "createdAt": self.created_at,
+            "birthday": self.birthday,
+            "age": self.age,
+            "score": self.score,
+            "nickname": self.nickname,
+            "active": self.active,
+            "tags": self.tags,
+            "matrix": self.matrix,
+            "labels": self.labels,
+            "attributes": self.attributes,
+            "payload": self.payload,
+            "blob": self.blob,
+            "1st-place": self.1st-place,
+            "http_url": self.http_url,
+        }

@@ -1,0 +1,66 @@
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.orders.events.sales.order.OrderPlacedData; // the Java tab
+import io.flowcatalyst.sdk.http.Json;
+import io.flowcatalyst.sdk.webhook.WebhookSignature;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import tools.jackson.databind.ObjectMapper;
+
+/** POST /webhooks/order-placed: a subscription's delivery of orders:sales:order:placed. */
+public final class OrderPlacedWebhook implements HttpHandler {
+
+    /** The body the platform POSTs (optional members are absent when empty). */
+    record Delivery(
+            String id, // the dispatch job id: the same on every retry, so handle the delivery idempotently on it
+            String type,
+            int attemptNumber,
+            String time,
+            String source,
+            String subject,
+            String correlationId,
+            String messageGroup,
+            String clientId,
+            String clientCode,
+            String dataContentType,
+            OrderPlacedData data) {}
+
+    // The SDK's Jackson 3 mapper: unknown members are ignored.
+    private static final ObjectMapper JSON = Json.newMapper();
+
+    private final String signingSecret = System.getenv("FLOWCATALYST_SIGNING_SECRET");
+
+    @Override
+    public void handle(HttpExchange exchange) throws IOException {
+        // The signature covers the raw body: read the bytes, verify, then parse.
+        byte[] rawBody = exchange.getRequestBody().readAllBytes();
+        var headers = exchange.getRequestHeaders();
+        if (WebhookSignature.check(rawBody,
+                headers.getFirst("X-FlowCatalyst-Signature"),
+                headers.getFirst("X-FlowCatalyst-Timestamp"),
+                signingSecret) instanceof WebhookSignature.Invalid invalid) {
+            // A bad signature answers 401, which fails the job at once (no retries):
+            // fix the signing secret, then requeue the job.
+            respond(exchange, 401, "{\"error\":\"" + invalid.code() + "\"}");
+            return;
+        }
+        Delivery delivery = JSON.readValue(rawBody, Delivery.class);
+        // ... handle delivery.data(), idempotently on delivery.id() ...
+
+        // Answer 2xx when done (an empty body or {"ack": true}).
+        // Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with
+        // Retry-After: the platform delivers again then, without spending a retry.
+        // Never: 422 with "FlowCatalyst-Outcome: reject" fails the job without retrying.
+        // Anything else (5xx, other 4xx, a timeout) is retried with backoff.
+        respond(exchange, 200, "{\"ack\":true}");
+    }
+
+    private static void respond(HttpExchange exchange, int status, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, body.length);
+        try (var out = exchange.getResponseBody()) {
+            out.write(body);
+        }
+    }
+}

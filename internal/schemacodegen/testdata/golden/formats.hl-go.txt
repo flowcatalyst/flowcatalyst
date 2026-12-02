@@ -1,0 +1,13 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-kw">import</span> <span class="hl-str">&quot;time&quot;</span>
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	CreatedAt time.<span class="hl-type">Time</span> <span class="hl-str">`json:&quot;createdAt&quot;`</span>
+	ID        <span class="hl-type">string</span>    <span class="hl-str">`json:&quot;id&quot;`</span>
+	Email     <span class="hl-type">string</span>    <span class="hl-str">`json:&quot;email&quot;`</span>
+	Website   *<span class="hl-type">string</span>   <span class="hl-str">`json:&quot;website,omitempty&quot;`</span>
+	Birthday  *<span class="hl-type">string</span>   <span class="hl-str">`json:&quot;birthday,omitempty&quot;`</span>
+	Short     *<span class="hl-type">string</span>   <span class="hl-str">`json:&quot;short,omitempty&quot;`</span>
+}

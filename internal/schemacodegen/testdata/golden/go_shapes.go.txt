@@ -1,0 +1,57 @@
+package user
+
+import "time"
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	// Primary key.
+	// Second line.
+	ID        string                `json:"id"`
+	UserID    *string               `json:"userId,omitempty"`
+	Status    UserCreatedDataStatus `json:"status"`
+	Kind      *UserCreatedDataKind  `json:"kind,omitempty"`
+	CreatedAt *time.Time            `json:"createdAt,omitempty"`
+	Birthday  *string               `json:"birthday,omitempty"`
+	Age       *int64                `json:"age,omitempty"`
+	Score     *float64              `json:"score,omitempty"`
+	Nickname  *string               `json:"nickname,omitempty"`
+	Active    *bool                 `json:"active,omitempty"`
+	Tags      []string              `json:"tags,omitempty"`
+	Matrix    [][]int64             `json:"matrix,omitempty"`
+	// Where they live.
+	Address    UserCreatedDataAddress `json:"address"`
+	Labels     map[string]string      `json:"labels,omitempty"`
+	Attributes map[string]any         `json:"attributes,omitempty"`
+	Payload    any                    `json:"payload,omitempty"`
+	Blob       []byte                 `json:"blob,omitempty"`
+	N1stPlace  *string                `json:"1st-place,omitempty"`
+	HTTPURL    *string                `json:"http_url,omitempty"`
+}
+
+// UserCreatedDataStatus enumerates the allowed values.
+type UserCreatedDataStatus string
+
+const (
+	UserCreatedDataStatusActive        UserCreatedDataStatus = "ACTIVE"
+	UserCreatedDataStatusInActive      UserCreatedDataStatus = "in-active"
+	UserCreatedDataStatusPendingReview UserCreatedDataStatus = "PENDING_REVIEW"
+)
+
+// UserCreatedDataKind enumerates the allowed values.
+type UserCreatedDataKind string
+
+const (
+	UserCreatedDataKindA UserCreatedDataKind = "a"
+	UserCreatedDataKindB UserCreatedDataKind = "b"
+)
+
+type UserCreatedDataAddressGeo struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+}
+
+// Where they live.
+type UserCreatedDataAddress struct {
+	Street string                     `json:"street"`
+	Geo    *UserCreatedDataAddressGeo `json:"geo,omitempty"`
+}

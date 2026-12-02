@@ -1,0 +1,47 @@
+import com.orders.events.sales.order.OrderPlacedData; // the Java tab
+import io.flowcatalyst.sdk.outbox.CreateEventDto;
+import io.flowcatalyst.sdk.outbox.JdbcOutboxDriver;
+import io.flowcatalyst.sdk.outbox.OutboxManager;
+import java.util.List;
+import java.util.Map;
+
+var driver = new JdbcOutboxDriver(dataSource);
+// The outbox rows' client_id: your platform client id.
+var outbox = new OutboxManager(driver, "clt_0HZXEQ5Y8JY5Z");
+
+var data = new OrderPlacedData(
+        "ord_0HZXEQ5Y8JY5Z", // orderId
+        "0HZXEQ5Y8JY5Z", // customerId
+        "PLACED", // status
+        129.95, // total
+        "EUR", // currency
+        "2026-03-14T09:30:00Z", // placedAt
+        List.of(
+                Map.of(
+                        "sku", "SKU-42",
+                        "quantity", 2,
+                        "unitPrice", 0)
+        ), // lines
+        Map.of(
+                "street", "string",
+                "city", "string",
+                "postcode", "string"), // shippingAddress
+        "string", // giftNote
+        Map.of(
+                "key", "string"), // attributes
+        true // express
+);
+
+// The row commits (or rolls back) with your own writes on tx; the outbox
+// poller (fcdev outbox locally) forwards it to FlowCatalyst.
+driver.withTransaction(tx -> {
+    // your own writes on (java.sql.Connection) tx ...
+    outbox.createEvent(CreateEventDto
+            .create("orders:sales:order:placed", data.toMap())
+            .withSource("orders:sales")
+            .withSubject("sales.order.ord_0HZXEQ5Y8JY5Z")
+            .withMessageGroup("sales:order:ord_0HZXEQ5Y8JY5Z")
+            // the client the event belongs to
+            .withClientCode("acme"), tx);
+    return null;
+});

@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Flowcatalyst\Events\Platform\Iam\User;
+
+final readonly class UserCreatedData
+{
+    public function __construct(
+        public mixed $home,
+        public mixed $legacy,
+        public mixed $head,
+        public mixed $escaped,
+        public mixed $dangling,
+        public mixed $refExample,
+    ) {}
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            home: $data['home'],
+            legacy: $data['legacy'],
+            head: $data['head'],
+            escaped: $data['escaped'],
+            dangling: $data['dangling'],
+            refExample: $data['refExample'],
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return [
+            'home' => $this->home,
+            'legacy' => $this->legacy,
+            'head' => $this->head,
+            'escaped' => $this->escaped,
+            'dangling' => $this->dangling,
+            'refExample' => $this->refExample,
+        ];
+    }
+}

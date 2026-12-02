@@ -1,0 +1,103 @@
+{
+  <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+  <span class="hl-key">"properties"</span>: {
+    <span class="hl-key">"l1"</span>: {
+      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+      <span class="hl-key">"properties"</span>: {
+        <span class="hl-key">"l2"</span>: {
+          <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+          <span class="hl-key">"properties"</span>: {
+            <span class="hl-key">"l3"</span>: {
+              <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+              <span class="hl-key">"properties"</span>: {
+                <span class="hl-key">"l4"</span>: {
+                  <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                  <span class="hl-key">"properties"</span>: {
+                    <span class="hl-key">"l5"</span>: {
+                      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                      <span class="hl-key">"properties"</span>: {
+                        <span class="hl-key">"l6"</span>: {
+                          <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                          <span class="hl-key">"properties"</span>: {
+                            <span class="hl-key">"l7"</span>: {
+                              <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                              <span class="hl-key">"properties"</span>: {
+                                <span class="hl-key">"l8"</span>: {
+                                  <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                  <span class="hl-key">"properties"</span>: {
+                                    <span class="hl-key">"l9"</span>: {
+                                      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                      <span class="hl-key">"properties"</span>: {
+                                        <span class="hl-key">"l10"</span>: {
+                                          <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                          <span class="hl-key">"properties"</span>: {
+                                            <span class="hl-key">"l11"</span>: {
+                                              <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                              <span class="hl-key">"properties"</span>: {
+                                                <span class="hl-key">"l12"</span>: {
+                                                  <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                  <span class="hl-key">"properties"</span>: {
+                                                    <span class="hl-key">"l13"</span>: {
+                                                      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                      <span class="hl-key">"properties"</span>: {
+                                                        <span class="hl-key">"l14"</span>: {
+                                                          <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                          <span class="hl-key">"properties"</span>: {
+                                                            <span class="hl-key">"l15"</span>: {
+                                                              <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                              <span class="hl-key">"properties"</span>: {
+                                                                <span class="hl-key">"l16"</span>: {
+                                                                  <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                                  <span class="hl-key">"properties"</span>: {
+                                                                    <span class="hl-key">"l17"</span>: {
+                                                                      <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                                      <span class="hl-key">"properties"</span>: {
+                                                                        <span class="hl-key">"l18"</span>: {
+                                                                          <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                                          <span class="hl-key">"properties"</span>: {
+                                                                            <span class="hl-key">"l19"</span>: {
+                                                                              <span class="hl-key">"type"</span>: <span class="hl-str">"object"</span>,
+                                                                              <span class="hl-key">"properties"</span>: {
+                                                                                <span class="hl-key">"l20"</span>: {
+                                                                                  <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>
+                                                                                }
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

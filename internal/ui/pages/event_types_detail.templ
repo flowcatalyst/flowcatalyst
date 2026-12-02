@@ -109,6 +109,9 @@ templ etDrawerBody(d etDetail) {
 			}
 		}
 	}
+	if d.Snippets != nil {
+		@EventSnippetSections(*d.Snippets)
+	}
 	if (d.Perms.Update && d.IsCurrent) || d.Perms.Delete {
 		@kit.FormSection(kit.FormSectionProps{Title: "Danger Zone", Danger: true}) {
 			<div class="flex flex-col gap-4">

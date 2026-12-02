@@ -1,0 +1,21 @@
+{
+  <span class="hl-key">"home"</span>: {
+    <span class="hl-key">"street"</span>: <span class="hl-str">"string"</span>,
+    <span class="hl-key">"country"</span>: <span class="hl-str">"US"</span>
+  },
+  <span class="hl-key">"legacy"</span>: {
+    <span class="hl-key">"legacyId"</span>: <span class="hl-str">"0HZXEQ5Y8JY5Z"</span>
+  },
+  <span class="hl-key">"head"</span>: {
+    <span class="hl-key">"value"</span>: <span class="hl-num">0</span>,
+    <span class="hl-key">"next"</span>: {},
+    <span class="hl-key">"children"</span>: [
+      {}
+    ]
+  },
+  <span class="hl-key">"escaped"</span>: <span class="hl-str">"3fa85f64-5717-4562-b3fc-2c963f66afa6"</span>,
+  <span class="hl-key">"dangling"</span>: <span class="hl-kw">null</span>,
+  <span class="hl-key">"refExample"</span>: {
+    <span class="hl-key">"street"</span>: <span class="hl-str">"1 Main St"</span>
+  }
+}

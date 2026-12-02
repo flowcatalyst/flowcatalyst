@@ -14,10 +14,11 @@ const (
 	LangPHP        SupportedLanguage = "php"
 	LangPython     SupportedLanguage = "python"
 	LangJava       SupportedLanguage = "java"
+	LangGo         SupportedLanguage = "go"
 )
 
 // SupportedLanguages lists every target in the order types.ts declares them.
-var SupportedLanguages = []SupportedLanguage{LangTypeScript, LangPHP, LangPython, LangJava}
+var SupportedLanguages = []SupportedLanguage{LangTypeScript, LangPHP, LangPython, LangJava, LangGo}
 
 // GenerateCode generates code for a language from a schema (port of
 // index.ts generateCode). An unknown language yields an error.
@@ -31,6 +32,8 @@ func GenerateCode(schema Schema, eventCode string, lang SupportedLanguage) (stri
 		return Python(schema, eventCode)
 	case LangJava:
 		return Java(schema, eventCode)
+	case LangGo:
+		return Go(schema, eventCode)
 	}
 	return "", jsError{"unsupported language " + string(lang)}
 }

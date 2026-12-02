@@ -1,0 +1,154 @@
+from __future__ import annotations
+from typing import Any
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class UserCreatedData:
+    with_example: str
+    id: str
+    with_examples: int | None = None
+    with_default: str | None = None
+    with_const: str = None
+    with_enum: str | None = None
+    null_first_enum: Any = None
+    example_beats_default: str | None = None
+    nullable_type_array: str | None = None
+    nullable_object: dict[str, Any] | None = None
+    nullable30: str | None = None
+    created_at: str | None = None
+    due_date: str | None = None
+    customer_id: str | None = None
+    contact_email: str | None = None
+    homepage_url: str | None = None
+    customer_name: str | None = None
+    description: str | None = None
+    currency: str | None = None
+    country: str | None = None
+    code: str | None = None
+    short: str | None = None
+    date_time: str | None = None
+    date: str | None = None
+    time: str | None = None
+    duration: str | None = None
+    uuid: str | None = None
+    mail: str | None = None
+    link: str | None = None
+    host: str | None = None
+    v4: str | None = None
+    v6: str | None = None
+    blob: str | None = None
+    secret: str | None = None
+    min_int: int | None = None
+    exclusive_int: int | None = None
+    plain_number: float | None = None
+    flag: bool | None = None
+    nothing: None = None
+    tuple: list | None = None
+    tags: list[str] | None = None
+    scores: dict[str, int] | None = None
+    by_pattern: dict[str, bool] | None = None
+    implicit_object: Any = None
+    any_of_null_first: int | None = None
+    one_of_pick: bool | str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> UserCreatedData:
+        return cls(
+            with_example=data.get("withExample"),
+            id=data.get("id"),
+            with_examples=data.get("withExamples"),
+            with_default=data.get("withDefault"),
+            with_const=data.get("withConst"),
+            with_enum=data.get("withEnum"),
+            null_first_enum=data.get("nullFirstEnum"),
+            example_beats_default=data.get("exampleBeatsDefault"),
+            nullable_type_array=data.get("nullableTypeArray"),
+            nullable_object=data.get("nullableObject"),
+            nullable30=data.get("nullable30"),
+            created_at=data.get("createdAt"),
+            due_date=data.get("dueDate"),
+            customer_id=data.get("customerId"),
+            contact_email=data.get("contact_email"),
+            homepage_url=data.get("homepageUrl"),
+            customer_name=data.get("customerName"),
+            description=data.get("description"),
+            currency=data.get("currency"),
+            country=data.get("country"),
+            code=data.get("code"),
+            short=data.get("short"),
+            date_time=data.get("dateTime"),
+            date=data.get("date"),
+            time=data.get("time"),
+            duration=data.get("duration"),
+            uuid=data.get("uuid"),
+            mail=data.get("mail"),
+            link=data.get("link"),
+            host=data.get("host"),
+            v4=data.get("v4"),
+            v6=data.get("v6"),
+            blob=data.get("blob"),
+            secret=data.get("secret"),
+            min_int=data.get("minInt"),
+            exclusive_int=data.get("exclusiveInt"),
+            plain_number=data.get("plainNumber"),
+            flag=data.get("flag"),
+            nothing=data.get("nothing"),
+            tuple=data.get("tuple"),
+            tags=data.get("tags"),
+            scores=data.get("scores"),
+            by_pattern=data.get("byPattern"),
+            implicit_object=data.get("implicitObject"),
+            any_of_null_first=data.get("anyOfNullFirst"),
+            one_of_pick=data.get("oneOfPick"),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "withExample": self.with_example,
+            "id": self.id,
+            "withExamples": self.with_examples,
+            "withDefault": self.with_default,
+            "withConst": self.with_const,
+            "withEnum": self.with_enum,
+            "nullFirstEnum": self.null_first_enum,
+            "exampleBeatsDefault": self.example_beats_default,
+            "nullableTypeArray": self.nullable_type_array,
+            "nullableObject": self.nullable_object,
+            "nullable30": self.nullable30,
+            "createdAt": self.created_at,
+            "dueDate": self.due_date,
+            "customerId": self.customer_id,
+            "contact_email": self.contact_email,
+            "homepageUrl": self.homepage_url,
+            "customerName": self.customer_name,
+            "description": self.description,
+            "currency": self.currency,
+            "country": self.country,
+            "code": self.code,
+            "short": self.short,
+            "dateTime": self.date_time,
+            "date": self.date,
+            "time": self.time,
+            "duration": self.duration,
+            "uuid": self.uuid,
+            "mail": self.mail,
+            "link": self.link,
+            "host": self.host,
+            "v4": self.v4,
+            "v6": self.v6,
+            "blob": self.blob,
+            "secret": self.secret,
+            "minInt": self.min_int,
+            "exclusiveInt": self.exclusive_int,
+            "plainNumber": self.plain_number,
+            "flag": self.flag,
+            "nothing": self.nothing,
+            "tuple": self.tuple,
+            "tags": self.tags,
+            "scores": self.scores,
+            "byPattern": self.by_pattern,
+            "implicitObject": self.implicit_object,
+            "anyOfNullFirst": self.any_of_null_first,
+            "oneOfPick": self.one_of_pick,
+        }

@@ -1,0 +1,574 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/flowcatalyst/framework/go/ui/kit"
+)
+
+// The API docs tab (developer_docs*.go). Operations and models are closed
+// <details> rows that load their detail the first time they are opened (the
+// address is a plain attribute, never part of an expression); the
+// deep-linked ones (?op=, ?model=) are rendered open with their detail.
+// Every part works without scripts: the schema trees are nested <details>,
+// the search is a GET form, the rows link to pages of their own.
+
+// devDocsSearch filters the operations as the user types (on the input);
+// devDocsSubmit is the same on the form's submit (Enter).
+const (
+	devDocsSearch = "@get(el.form.action, {contentType: 'form'})"
+	devDocsSubmit = "@get(el.action, {contentType: 'form'})"
+)
+
+// devToggleLoad fetches a row's detail the first time it is opened.
+const devToggleLoad = "@get(el.dataset.detailUrl)"
+
+templ devDocsMissing() {
+	<div id={ devDocsID }>
+		<div class="fc-empty">
+			@kit.Icon(kit.IconProps{Name: "info", Class: "size-8"})
+			<h3 class="m-0 text-base font-semibold">API documentation not available</h3>
+			<p>This application has not yet published an OpenAPI document. Use the SDK's sync flow to upload one, or click <strong>Sync All</strong> on the dashboard to publish the platform's own spec.</p>
+		</div>
+	</div>
+}
+
+templ devDocsUnreadable() {
+	<div id={ devDocsID }>
+		@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Title: "The OpenAPI document could not be read", Description: "It is stored, but it is not valid JSON of an OpenAPI document. Download it from the versions page or publish it again."})
+	</div>
+}
+
+templ devDocsPanel(v devDocsView) {
+	<div id={ devDocsID } class="flex flex-col gap-4">
+		@devDocsInfo(v)
+		if v.Doc.Total > 0 || len(v.Doc.Models) > 0 {
+			<form id={ devDocsFilterID } method="get" action={ templ.SafeURL(v.searchURL()) } role="search" data-on:submit__prevent={ devDocsSubmit }>
+				@kit.Input(kit.InputProps{
+					ID: devDocsFilterID + "-q", Name: devDocsQ, Value: v.Q, Type: "search",
+					Placeholder: "Filter by path, summary, operation id, tag or model…",
+					Attrs:       templ.Attributes{"aria-label": "Filter operations and models", "autocomplete": "off", "data-on:input__debounce.300ms": devDocsSearch},
+				})
+			</form>
+		}
+		@devDocsOps(v)
+	</div>
+}
+
+// devDocsInfo is the document's title, version, description, servers and
+// security schemes.
+templ devDocsInfo(v devDocsView) {
+	<div class="fc-card flex flex-col gap-3 p-4">
+		<div class="flex flex-wrap items-center gap-2">
+			<div class="flex min-w-0 flex-col">
+				<span class="font-semibold">
+					if v.Doc.Title != "" {
+						{ v.Doc.Title }
+					} else {
+						{ v.App.Name }
+					}
+					if v.Doc.Version != "" {
+						<span class="ml-1 text-xs font-normal text-muted-foreground">{ v.Doc.Version }</span>
+					}
+				</span>
+				<span class="text-xs text-muted-foreground">
+					Version { v.Version }, synced
+					@kit.LocalTime(kit.LocalTimeProps{At: v.Synced, Empty: "—"})
+					· { strconv.Itoa(v.Doc.Total) } operations · { strconv.Itoa(len(v.Doc.Models)) } models
+				</span>
+			</div>
+			<span class="ml-auto">
+				@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyOutline, Small: true, Href: v.DownloadHref, Icon: "download", Attrs: templ.Attributes{"download": ""}}) {
+					Download OpenAPI
+				}
+			</span>
+		</div>
+		if v.Doc.Description != "" {
+			@kit.Markdown(kit.MarkdownProps{Source: v.Doc.Description})
+		}
+		<dl class="m-0 grid gap-x-4 gap-y-1 text-sm" style="grid-template-columns: max-content 1fr;">
+			<dt class="text-muted-foreground">Base URL</dt>
+			<dd class="m-0">
+				<code class="fc-mono-chip break-all">{ v.Base }</code>
+				if len(v.Doc.Servers) == 0 {
+					<span class="text-xs text-muted-foreground">(the document lists no servers; this is the address you are using)</span>
+				}
+			</dd>
+			if len(v.Doc.Servers) > 1 {
+				<dt class="text-muted-foreground">Servers</dt>
+				<dd class="m-0 flex flex-col gap-1">
+					for _, s := range v.Doc.Servers {
+						<span><code class="fc-mono-chip break-all">{ s.URL }</code> <span class="text-muted-foreground">{ s.Description }</span></span>
+					}
+				</dd>
+			}
+			<dt class="text-muted-foreground">Authentication</dt>
+			<dd class="m-0 flex flex-col gap-1">
+				if len(v.Doc.Schemes) == 0 {
+					<span>Bearer token in the <code class="fc-mono-chip">Authorization</code> header. <span class="text-muted-foreground">The document declares no security scheme; the platform's API takes an OAuth access token.</span></span>
+				}
+				for _, s := range v.Doc.Schemes {
+					<span>
+						<code class="fc-mono-chip">{ s.Name }</code> { s.Kind }
+						if s.Description != "" {
+							<span class="text-muted-foreground">· { s.Description }</span>
+						}
+					</span>
+				}
+				if len(v.Doc.Security) > 0 {
+					<span class="text-xs text-muted-foreground">Required by default: { devJoin(v.Doc.Security, " or ") }</span>
+				}
+			</dd>
+			if v.Doc.Contact != "" {
+				<dt class="text-muted-foreground">Contact</dt>
+				<dd class="m-0">{ v.Doc.Contact }</dd>
+			}
+			if v.Doc.License != "" {
+				<dt class="text-muted-foreground">License</dt>
+				<dd class="m-0">{ v.Doc.License }</dd>
+			}
+		</dl>
+	</div>
+}
+
+// devDocsOps is the operation list and the models: what the search patches.
+templ devDocsOps(v devDocsView) {
+	<div id={ devDocsOpsID } class="flex flex-col gap-4">
+		if v.Doc.Total == 0 {
+			<div class="fc-empty">
+				@kit.Icon(kit.IconProps{Name: "inbox", Class: "size-8"})
+				<p>This document describes no operations.</p>
+			</div>
+		} else if v.Q != "" {
+			<p class="m-0 text-sm text-muted-foreground" role="status">
+				{ strconv.Itoa(v.Matched) } of { strconv.Itoa(v.Doc.Total) } operations and { strconv.Itoa(len(v.Models)) } models match “{ v.Q }”.
+			</p>
+		}
+		for _, g := range v.Groups {
+			<details class="fc-card-flush" open?={ v.groupOpen(g) }>
+				<summary class="flex cursor-pointer items-center gap-2 p-3 font-semibold">
+					{ g.Name }
+					<span class="text-xs font-normal text-muted-foreground">{ strconv.Itoa(len(g.Ops)) }</span>
+				</summary>
+				if g.Description != "" {
+					<div class="px-3 text-muted-foreground">
+						@kit.Markdown(kit.MarkdownProps{Source: g.Description})
+					</div>
+				}
+				<div class="flex flex-col">
+					for _, op := range g.Ops {
+						@devOpRow(v, op)
+					}
+				</div>
+			</details>
+		}
+		if len(v.Models) > 0 {
+			<details id={ devDocsModelsID } class="fc-card-flush" open?={ v.modelsOpen() }>
+				<summary class="flex cursor-pointer items-center gap-2 p-3 font-semibold">
+					Models
+					<span class="text-xs font-normal text-muted-foreground">{ strconv.Itoa(len(v.Models)) }</span>
+				</summary>
+				<div class="flex flex-col">
+					for _, m := range v.Models {
+						@devModelRow(v, m)
+					}
+				</div>
+			</details>
+		}
+	</div>
+}
+
+func devMethodSeverity(m string) kit.TagSeverity {
+	switch m {
+	case "get":
+		return kit.TagInfo
+	case "post":
+		return kit.TagSuccess
+	case "put", "patch":
+		return kit.TagWarn
+	case "delete":
+		return kit.TagDanger
+	}
+	return kit.TagSecondary
+}
+
+// devOpRow is one operation: a closed row that loads its detail the first
+// time it is opened (the deep-linked one is open, its detail rendered).
+// Without scripts the link in the row opens the detail as a page.
+templ devOpRow(v devDocsView, op oaOp) {
+	if v.OpenOp != nil && v.OpenOp.Op.N == op.N {
+		<details id={ kit.ID(op.RowID()) } class="border-t border-border" open>
+			@devOpSummary(op)
+			@devOpBody(op, v.OpenOp)
+		</details>
+	} else {
+		<details id={ kit.ID(op.RowID()) } class="border-t border-border" data-detail-url={ v.opHref(op) } data-on:toggle__once={ devToggleLoad }>
+			@devOpSummary(op)
+			<div id={ op.bodyID() } class="px-3 pb-3">
+				<a href={ templ.SafeURL(v.opHref(op)) } class="text-sm text-primary">Open this operation on its own page</a>
+			</div>
+		</details>
+	}
+}
+
+templ devOpSummary(op oaOp) {
+	<summary class="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2">
+		@kit.Tag(kit.TagProps{Severity: devMethodSeverity(op.Method), Label: devUpper(op.Method)})
+		<span class="font-mono text-[13px] break-all">{ op.Path }</span>
+		if op.Deprecated {
+			@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "deprecated"})
+		}
+		<span class="text-muted-foreground">{ op.Summary }</span>
+	</summary>
+}
+
+// devOpBody is an operation's detail, patched into its row.
+templ devOpBody(op oaOp, view *oaOpView) {
+	<div id={ op.bodyID() } class="flex flex-col gap-4 px-3 pb-3">
+		@devOpContent(*view)
+	</div>
+}
+
+templ devOpPage(app devApp, op oaOpView) {
+	@kit.PageHeader(kit.PageHeaderProps{Title: devUpper(op.Op.Method) + " " + op.Op.Path, Subtitle: app.Name + " · " + app.Code, Actions: devOpBack(app)})
+	<div class="flex flex-col gap-4">
+		@devOpContent(op)
+	</div>
+}
+
+templ devOpBack(app devApp) {
+	@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyOutline, Href: devDetailURL(app.ID, devTabDocs, nil), Icon: "arrow-left"}) {
+		API docs
+	}
+}
+
+templ devOpContent(op oaOpView) {
+	<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+		if op.OperationID != "" {
+			<span>Operation id <code class="fc-mono-chip">{ op.OperationID }</code></span>
+		}
+		if len(op.Security) > 0 {
+			<span>Authentication { devJoin(op.Security, " or ") }</span>
+		}
+		if op.Permalink != "" {
+			<a href={ templ.SafeURL(op.Permalink) } class="inline-flex items-center gap-1 text-primary">
+				@kit.Icon(kit.IconProps{Name: "link", Class: "size-3.5"})
+				Link to this operation
+			</a>
+		}
+	</div>
+	if op.Summary != "" {
+		<p class="m-0 font-medium">{ op.Summary }</p>
+	}
+	if op.Deprecated {
+		@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Title: "Deprecated", Description: "This operation is deprecated and may be removed."})
+	}
+	if op.Description != "" {
+		@kit.Markdown(kit.MarkdownProps{Source: op.Description})
+	}
+	if op.ExternalDocs != "" {
+		<p class="m-0 text-sm">
+			<a href={ templ.SafeURL(op.ExternalDocs) } class="text-primary" rel="noopener noreferrer" target="_blank">{ cmpOrString(op.ExternalDocsDesc, "External documentation") }</a>
+		</p>
+	}
+	if len(op.Params) > 0 {
+		<h3 class="m-0 text-sm font-semibold">Parameters</h3>
+		@devParams(op.Params, true)
+	}
+	if op.Body != nil {
+		<h3 class="m-0 flex items-center gap-1 text-sm font-semibold">
+			Request body
+			if op.Body.Required {
+				<span class="text-red-600" title="required">*</span>
+			}
+		</h3>
+		if op.Body.Description != "" {
+			@devDesc(op.Body.Description)
+		}
+		for _, m := range op.Body.Media {
+			@devMedia(m)
+		}
+	}
+	if len(op.Responses) > 0 {
+		<h3 class="m-0 text-sm font-semibold">Responses</h3>
+		for _, r := range op.Responses {
+			<div class="flex flex-col gap-2 rounded-md border border-border p-3">
+				<div class="flex flex-wrap items-center gap-2">
+					@kit.Tag(kit.TagProps{Severity: devStatusSeverity(r.Status), Label: r.Status})
+					<span class="text-muted-foreground">{ r.Description }</span>
+				</div>
+				if len(r.Headers) > 0 {
+					<span class="text-xs font-semibold">Headers</span>
+					@devParams(r.Headers, false)
+				}
+				for _, m := range r.Media {
+					@devMedia(m)
+				}
+				if len(r.Media) == 0 {
+					<span class="text-xs text-muted-foreground">No body.</span>
+				}
+			</div>
+		}
+	}
+	if op.CallbacksNote != "" {
+		<p class="m-0 text-xs text-muted-foreground">{ op.CallbacksNote }</p>
+	}
+	if len(op.Samples) > 0 {
+		<h3 class="m-0 text-sm font-semibold">Request samples</h3>
+		@kit.Tabs(devSampleTabs(op))
+	}
+}
+
+func devStatusSeverity(status string) kit.TagSeverity {
+	switch {
+	case len(status) > 0 && status[0] == '2':
+		return kit.TagSuccess
+	case len(status) > 0 && status[0] == '3':
+		return kit.TagInfo
+	case len(status) > 0 && status[0] == '4':
+		return kit.TagWarn
+	case len(status) > 0 && status[0] == '5':
+		return kit.TagDanger
+	}
+	return kit.TagSecondary
+}
+
+// devParams lists parameters (or response headers): each a tree row with
+// its location, example and, for an object, its members.
+templ devParams(params []oaParam, showIn bool) {
+	<div class="flex flex-col rounded-md border border-border text-sm">
+		for i, p := range params {
+			<div class={ "flex flex-col gap-1 px-3 py-2", templ.KV("border-t border-border", i > 0) }>
+				<span class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+					<code class="font-mono text-[13px] font-semibold">{ p.Name }</code>
+					if p.Required {
+						<span class="text-red-600" title="required">*</span>
+					}
+					if showIn {
+						@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: p.In})
+					}
+					<span class="font-mono text-xs text-muted-foreground">
+						@devType(p.Node.Type)
+					</span>
+					@devFlags(p.Node)
+					if p.Deprecated {
+						@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "deprecated"})
+					}
+				</span>
+				if p.Description != "" {
+					@devDesc(p.Description)
+				}
+				@devNodeDetails(p.Node)
+				if p.Example != "" {
+					<span class="text-xs text-muted-foreground">Example <code class="fc-mono-chip break-all">{ p.Example }</code></span>
+				}
+				if !p.Node.leaf() {
+					<details>
+						<summary class="cursor-pointer text-xs text-primary">Members</summary>
+						@devTreeChildren(p.Node)
+					</details>
+				}
+			</div>
+		}
+	</div>
+}
+
+// devDesc is a description: Markdown when it looks like Markdown, else
+// text.
+templ devDesc(s string) {
+	if devLooksMarkdown(s) {
+		<div class="text-[13px] text-muted-foreground">
+			@kit.Markdown(kit.MarkdownProps{Source: s})
+		</div>
+	} else {
+		<span class="block text-[13px] text-muted-foreground">{ s }</span>
+	}
+}
+
+// devMedia is one media type of a body: Example (selected), Schema, Raw.
+templ devMedia(m oaMedia) {
+	<div class="flex flex-col gap-2">
+		<span class="font-mono text-xs text-muted-foreground">{ m.MediaType }</span>
+		if m.ExampleHTML != "" || m.Tree != nil {
+			@kit.Tabs(devMediaTabs(m))
+		}
+	</div>
+}
+
+templ devCode(id, label, html, note string) {
+	<div class="flex flex-col gap-1">
+		<div class="flex items-center gap-2">
+			if note != "" {
+				<span class="text-xs text-muted-foreground">{ note }</span>
+			}
+			@kit.IconButton(kit.IconButtonProps{Icon: "copy", Label: "Copy " + label, Class: "ml-auto", Attrs: templ.Attributes{"title": "Copy " + label, "data-on:click": kit.CopyText(id)}})
+		</div>
+		@kit.CodeBlock(kit.CodeBlockProps{ID: id, Label: label, Class: "max-h-80"}) {
+			@templ.Raw(html)
+		}
+	</div>
+}
+
+// devSchemaTree is a schema as a tree of nested <details>: the root's type
+// and details, then its members.
+templ devSchemaTree(n oaNode) {
+	<div class="flex flex-col gap-1 text-sm">
+		<span class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+			<span class="font-mono text-xs text-muted-foreground">
+				@devType(n.Type)
+			</span>
+			@devFlags(n)
+		</span>
+		if n.Description != "" {
+			@devDesc(n.Description)
+		}
+		@devNodeDetails(n)
+		@devTreeChildren(n)
+	</div>
+}
+
+templ devTreeChildren(n oaNode) {
+	if len(n.Children) > 0 {
+		<div class="flex flex-col border-l border-border pl-3" style="margin-left: 0.25rem;">
+			if n.Combinator != "" {
+				<span class="text-xs font-semibold text-muted-foreground">{ n.Combinator }</span>
+			}
+			for _, c := range n.Children {
+				@devTreeNode(c)
+			}
+		</div>
+	}
+}
+
+templ devTreeNode(n oaNode) {
+	if n.leaf() {
+		<div class="flex flex-col gap-0.5 py-1">
+			@devNodeLine(n)
+			@devNodeText(n)
+		</div>
+	} else {
+		<details class="py-1">
+			<summary class="cursor-pointer">
+				@devNodeLine(n)
+			</summary>
+			@devNodeText(n)
+			@devTreeChildren(n)
+		</details>
+	}
+}
+
+templ devNodeLine(n oaNode) {
+	<span class="inline-flex flex-wrap items-baseline gap-x-2 gap-y-1">
+		if n.Name != "" {
+			<code class="font-mono text-[13px] font-semibold">{ n.Name }</code>
+		} else if n.Label != "" {
+			<span class="text-[13px] italic text-muted-foreground">{ n.Label }</span>
+		}
+		if n.Required {
+			<span class="text-red-600" title="required">*</span>
+		}
+		<span class="font-mono text-xs text-muted-foreground">
+			@devType(n.Type)
+		</span>
+		@devFlags(n)
+	</span>
+}
+
+templ devNodeText(n oaNode) {
+	if n.Description != "" {
+		@devDesc(n.Description)
+	}
+	@devNodeDetails(n)
+}
+
+// devNodeDetails is a row's allowed values, facts and note.
+templ devNodeDetails(n oaNode) {
+	if len(n.Enum) > 0 {
+		<span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+			Allowed values
+			for _, e := range n.Enum {
+				<code class="fc-mono-chip">{ e }</code>
+			}
+		</span>
+	}
+	if len(n.Facts) > 0 {
+		<span class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+			for _, f := range n.Facts {
+				<span>{ f.Label } <code class="fc-mono-chip break-all">{ f.Value }</code></span>
+			}
+		</span>
+	}
+	if n.Note != "" {
+		<span class="block text-xs italic text-muted-foreground">{ n.Note }</span>
+	}
+}
+
+templ devFlags(n oaNode) {
+	if n.Nullable {
+		<span class="text-xs text-muted-foreground">nullable</span>
+	}
+	if n.ReadOnly {
+		<span class="text-xs text-muted-foreground">read-only</span>
+	}
+	if n.WriteOnly {
+		<span class="text-xs text-muted-foreground">write-only</span>
+	}
+	if n.Deprecated {
+		<span class="text-xs text-amber-600">deprecated</span>
+	}
+}
+
+// devType is a type label; a model's name links to the model.
+templ devType(parts []oaTypePart) {
+	for _, p := range parts {
+		if p.Href != "" {
+			<a href={ templ.SafeURL(p.Href) } class="text-primary hover:underline">{ p.Text }</a>
+		} else {
+			{ p.Text }
+		}
+	}
+}
+
+// ── models ─────────────────────────────────────────────────────────────
+templ devModelRow(v devDocsView, m oaModel) {
+	if v.OpenModel != nil && v.OpenModel.Model.N == m.N {
+		<details id={ kit.ID(m.Anchor) } class="border-t border-border" open>
+			@devModelSummary(m)
+			@devModelBody(*v.OpenModel)
+		</details>
+	} else {
+		<details id={ kit.ID(m.Anchor) } class="border-t border-border" data-detail-url={ v.modelHref(m) } data-on:toggle__once={ devToggleLoad }>
+			@devModelSummary(m)
+			<div id={ m.bodyID() } class="px-3 pb-3">
+				<a href={ templ.SafeURL(v.modelHref(m)) } class="text-sm text-primary">Open this model on its own page</a>
+			</div>
+		</details>
+	}
+}
+
+templ devModelSummary(m oaModel) {
+	<summary class="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2">
+		<span class="font-mono text-[13px] font-semibold">{ m.Name }</span>
+		<span class="text-sm text-muted-foreground">{ m.Brief }</span>
+	</summary>
+}
+
+templ devModelBody(m oaModelView) {
+	<div id={ m.ID } class="flex flex-col gap-3 px-3 pb-3">
+		@devModelContent(m)
+	</div>
+}
+
+templ devModelContent(m oaModelView) {
+	if m.Description != "" {
+		@devDesc(m.Description)
+	}
+	@kit.Tabs(devModelTabs(m))
+}
+
+templ devModelPage(app devApp, m oaModelView) {
+	@kit.PageHeader(kit.PageHeaderProps{Title: m.Model.Name, Subtitle: app.Name + " · model", Actions: devOpBack(app)})
+	<div class="flex flex-col gap-4">
+		@devModelContent(m)
+	</div>
+}

@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Flowcatalyst\Events\Platform\Iam\User;
+
+final readonly class UserCreatedData
+{
+    public function __construct(
+        public mixed $entity,
+        public mixed $scalarMerge,
+    ) {}
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            entity: $data['entity'],
+            scalarMerge: $data['scalarMerge'],
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return [
+            'entity' => $this->entity,
+            'scalarMerge' => $this->scalarMerge,
+        ];
+    }
+}

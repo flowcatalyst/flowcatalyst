@@ -1,0 +1,57 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-kw">import</span> <span class="hl-str">&quot;time&quot;</span>
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	<span class="hl-comment">// Primary key.</span>
+	<span class="hl-comment">// Second line.</span>
+	ID        <span class="hl-type">string</span>                <span class="hl-str">`json:&quot;id&quot;`</span>
+	UserID    *<span class="hl-type">string</span>               <span class="hl-str">`json:&quot;userId,omitempty&quot;`</span>
+	Status    UserCreatedDataStatus <span class="hl-str">`json:&quot;status&quot;`</span>
+	Kind      *UserCreatedDataKind  <span class="hl-str">`json:&quot;kind,omitempty&quot;`</span>
+	CreatedAt *time.<span class="hl-type">Time</span>            <span class="hl-str">`json:&quot;createdAt,omitempty&quot;`</span>
+	Birthday  *<span class="hl-type">string</span>               <span class="hl-str">`json:&quot;birthday,omitempty&quot;`</span>
+	Age       *<span class="hl-type">int64</span>                <span class="hl-str">`json:&quot;age,omitempty&quot;`</span>
+	Score     *<span class="hl-type">float64</span>              <span class="hl-str">`json:&quot;score,omitempty&quot;`</span>
+	Nickname  *<span class="hl-type">string</span>               <span class="hl-str">`json:&quot;nickname,omitempty&quot;`</span>
+	Active    *<span class="hl-type">bool</span>                 <span class="hl-str">`json:&quot;active,omitempty&quot;`</span>
+	Tags      []<span class="hl-type">string</span>              <span class="hl-str">`json:&quot;tags,omitempty&quot;`</span>
+	Matrix    [][]<span class="hl-type">int64</span>             <span class="hl-str">`json:&quot;matrix,omitempty&quot;`</span>
+	<span class="hl-comment">// Where they live.</span>
+	Address    UserCreatedDataAddress <span class="hl-str">`json:&quot;address&quot;`</span>
+	Labels     <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">string</span>      <span class="hl-str">`json:&quot;labels,omitempty&quot;`</span>
+	Attributes <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">any</span>         <span class="hl-str">`json:&quot;attributes,omitempty&quot;`</span>
+	Payload    <span class="hl-type">any</span>                    <span class="hl-str">`json:&quot;payload,omitempty&quot;`</span>
+	Blob       []<span class="hl-type">byte</span>                 <span class="hl-str">`json:&quot;blob,omitempty&quot;`</span>
+	N1stPlace  *<span class="hl-type">string</span>                <span class="hl-str">`json:&quot;1st-place,omitempty&quot;`</span>
+	HTTPURL    *<span class="hl-type">string</span>                <span class="hl-str">`json:&quot;http_url,omitempty&quot;`</span>
+}
+
+<span class="hl-comment">// UserCreatedDataStatus enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataStatus <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataStatusActive        UserCreatedDataStatus = <span class="hl-str">&quot;ACTIVE&quot;</span>
+	UserCreatedDataStatusInActive      UserCreatedDataStatus = <span class="hl-str">&quot;in-active&quot;</span>
+	UserCreatedDataStatusPendingReview UserCreatedDataStatus = <span class="hl-str">&quot;PENDING_REVIEW&quot;</span>
+)
+
+<span class="hl-comment">// UserCreatedDataKind enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataKind <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataKindA UserCreatedDataKind = <span class="hl-str">&quot;a&quot;</span>
+	UserCreatedDataKindB UserCreatedDataKind = <span class="hl-str">&quot;b&quot;</span>
+)
+
+<span class="hl-kw">type</span> UserCreatedDataAddressGeo <span class="hl-kw">struct</span> {
+	Lat <span class="hl-type">float64</span> <span class="hl-str">`json:&quot;lat&quot;`</span>
+	Lng <span class="hl-type">float64</span> <span class="hl-str">`json:&quot;lng&quot;`</span>
+}
+
+<span class="hl-comment">// Where they live.</span>
+<span class="hl-kw">type</span> UserCreatedDataAddress <span class="hl-kw">struct</span> {
+	Street <span class="hl-type">string</span>                     <span class="hl-str">`json:&quot;street&quot;`</span>
+	Geo    *UserCreatedDataAddressGeo <span class="hl-str">`json:&quot;geo,omitempty&quot;`</span>
+}

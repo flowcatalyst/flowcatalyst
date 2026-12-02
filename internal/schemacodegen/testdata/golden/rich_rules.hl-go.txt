@@ -1,0 +1,84 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-kw">import</span> <span class="hl-str">&quot;time&quot;</span>
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	WithExample         <span class="hl-type">string</span>                              <span class="hl-str">`json:&quot;withExample&quot;`</span>
+	WithExamples        *<span class="hl-type">int64</span>                              <span class="hl-str">`json:&quot;withExamples,omitempty&quot;`</span>
+	WithDefault         *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;withDefault,omitempty&quot;`</span>
+	WithConst           *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;withConst,omitempty&quot;`</span>
+	WithEnum            *UserCreatedDataWithEnum            <span class="hl-str">`json:&quot;withEnum,omitempty&quot;`</span>
+	NullFirstEnum       *UserCreatedDataNullFirstEnum       <span class="hl-str">`json:&quot;nullFirstEnum,omitempty&quot;`</span>
+	ExampleBeatsDefault *UserCreatedDataExampleBeatsDefault <span class="hl-str">`json:&quot;exampleBeatsDefault,omitempty&quot;`</span>
+	NullableTypeArray   *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;nullableTypeArray,omitempty&quot;`</span>
+	NullableObject      *UserCreatedDataNullableObject      <span class="hl-str">`json:&quot;nullableObject,omitempty&quot;`</span>
+	Nullable30          *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;nullable30,omitempty&quot;`</span>
+	CreatedAt           *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;createdAt,omitempty&quot;`</span>
+	DueDate             *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;dueDate,omitempty&quot;`</span>
+	ID                  <span class="hl-type">string</span>                              <span class="hl-str">`json:&quot;id&quot;`</span>
+	CustomerID          *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;customerId,omitempty&quot;`</span>
+	ContactEmail        *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;contact_email,omitempty&quot;`</span>
+	HomepageURL         *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;homepageUrl,omitempty&quot;`</span>
+	CustomerName        *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;customerName,omitempty&quot;`</span>
+	Description         *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;description,omitempty&quot;`</span>
+	Currency            *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;currency,omitempty&quot;`</span>
+	Country             *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;country,omitempty&quot;`</span>
+	Code                *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;code,omitempty&quot;`</span>
+	Short               *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;short,omitempty&quot;`</span>
+	DateTime            *time.<span class="hl-type">Time</span>                          <span class="hl-str">`json:&quot;dateTime,omitempty&quot;`</span>
+	Date                *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;date,omitempty&quot;`</span>
+	<span class="hl-type">Time</span>                *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;time,omitempty&quot;`</span>
+	Duration            *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;duration,omitempty&quot;`</span>
+	UUID                *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;uuid,omitempty&quot;`</span>
+	Mail                *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;mail,omitempty&quot;`</span>
+	Link                *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;link,omitempty&quot;`</span>
+	Host                *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;host,omitempty&quot;`</span>
+	V4                  *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;v4,omitempty&quot;`</span>
+	V6                  *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;v6,omitempty&quot;`</span>
+	Blob                []<span class="hl-type">byte</span>                              <span class="hl-str">`json:&quot;blob,omitempty&quot;`</span>
+	Secret              *<span class="hl-type">string</span>                             <span class="hl-str">`json:&quot;secret,omitempty&quot;`</span>
+	MinInt              *<span class="hl-type">int64</span>                              <span class="hl-str">`json:&quot;minInt,omitempty&quot;`</span>
+	ExclusiveInt        *<span class="hl-type">int64</span>                              <span class="hl-str">`json:&quot;exclusiveInt,omitempty&quot;`</span>
+	PlainNumber         *<span class="hl-type">float64</span>                            <span class="hl-str">`json:&quot;plainNumber,omitempty&quot;`</span>
+	Flag                *<span class="hl-type">bool</span>                               <span class="hl-str">`json:&quot;flag,omitempty&quot;`</span>
+	Nothing             <span class="hl-type">any</span>                                 <span class="hl-str">`json:&quot;nothing,omitempty&quot;`</span>
+	Tuple               []<span class="hl-type">any</span>                               <span class="hl-str">`json:&quot;tuple,omitempty&quot;`</span>
+	Tags                []<span class="hl-type">string</span>                            <span class="hl-str">`json:&quot;tags,omitempty&quot;`</span>
+	Scores              <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">int64</span>                    <span class="hl-str">`json:&quot;scores,omitempty&quot;`</span>
+	ByPattern           <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">bool</span>                     <span class="hl-str">`json:&quot;byPattern,omitempty&quot;`</span>
+	ImplicitObject      *UserCreatedDataImplicitObject      <span class="hl-str">`json:&quot;implicitObject,omitempty&quot;`</span>
+	AnyOfNullFirst      *<span class="hl-type">int64</span>                              <span class="hl-str">`json:&quot;anyOfNullFirst,omitempty&quot;`</span>
+	OneOfPick           <span class="hl-type">any</span>                                 <span class="hl-str">`json:&quot;oneOfPick,omitempty&quot;`</span>
+}
+
+<span class="hl-comment">// UserCreatedDataWithEnum enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataWithEnum <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataWithEnumActive   UserCreatedDataWithEnum = <span class="hl-str">&quot;ACTIVE&quot;</span>
+	UserCreatedDataWithEnumInactive UserCreatedDataWithEnum = <span class="hl-str">&quot;INACTIVE&quot;</span>
+)
+
+<span class="hl-comment">// UserCreatedDataNullFirstEnum enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataNullFirstEnum <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataNullFirstEnumValue UserCreatedDataNullFirstEnum = <span class="hl-str">&quot;x&quot;</span>
+	UserCreatedDataNullFirstEnumY     UserCreatedDataNullFirstEnum = <span class="hl-str">&quot;y&quot;</span>
+)
+
+<span class="hl-comment">// UserCreatedDataExampleBeatsDefault enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataExampleBeatsDefault <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataExampleBeatsDefaultE UserCreatedDataExampleBeatsDefault = <span class="hl-str">&quot;e&quot;</span>
+)
+
+<span class="hl-kw">type</span> UserCreatedDataNullableObject <span class="hl-kw">struct</span> {
+	X *<span class="hl-type">int64</span> <span class="hl-str">`json:&quot;x,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataImplicitObject <span class="hl-kw">struct</span> {
+	A *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;a,omitempty&quot;`</span>
+}

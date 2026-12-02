@@ -1,0 +1,23 @@
+package c
+
+// EFData is the payload of the a:b:c:d:e:f event.
+type EFData struct {
+	A *string  `json:"a"`
+	B *int64   `json:"b"`
+	C *float64 `json:"c,omitempty"`
+	D *bool    `json:"d,omitempty"`
+	E any      `json:"e,omitempty"`
+	F any      `json:"f,omitempty"`
+	G []string `json:"g,omitempty"`
+	H *EFDataH `json:"h,omitempty"`
+	I any      `json:"i,omitempty"`
+	J *string  `json:"j"`
+	K *int64   `json:"k"`
+	L any      `json:"l,omitempty"`
+	M any      `json:"m,omitempty"`
+	N any      `json:"n,omitempty"`
+}
+
+type EFDataH struct {
+	X *string `json:"x,omitempty"`
+}

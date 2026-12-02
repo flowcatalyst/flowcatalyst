@@ -1,0 +1,35 @@
+{
+  "id": "string",
+  "userId": "string",
+  "status": "string",
+  "kind": "a",
+  "createdAt": "string",
+  "birthday": "string",
+  "age": 0,
+  "score": {},
+  "nickname": {},
+  "active": true,
+  "tags": [
+    "string"
+  ],
+  "matrix": [
+    [
+      0
+    ]
+  ],
+  "address": {
+    "street": "string",
+    "geo": {
+      "lat": 0,
+      "lng": 0
+    }
+  },
+  "labels": {
+    "key": "string"
+  },
+  "attributes": {},
+  "payload": {},
+  "blob": "string",
+  "1st-place": "string",
+  "http_url": "string"
+}

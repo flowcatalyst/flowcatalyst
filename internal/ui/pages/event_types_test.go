@@ -280,7 +280,7 @@ func TestEventTypeSchemaViewer(t *testing.T) {
 	h := newETHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/event-types/evt_1/schemas/1.0", datastar: true})
 	mustContain(t, body, "data: mode replace\n", `data: elements <div id="et-dialog-slot">`, "orders:sales:order:placed — v1.0",
-		`id="et-code-schema"`, `<span class="hl-key">`, `id="et-code-typescript"`, "interface", `id="et-code-java"`,
+		`id="et-code-schema"`, `<span class="hl-key">`, `id="et-code-typescript"`, "interface", `id="et-code-java"`, `id="et-code-go"`, "OrderPlacedData",
 		`data-signals:et-schema-tab="&#39;schema&#39;"`, `aria-label="Copy"`)
 	if rec := h.rec(t, anchorAdmin(), req{target: "/ui/event-types/evt_2/schemas/1.0", datastar: true}); !strings.Contains(rec.Body.String(), "fc-flash-error") {
 		t.Errorf("missing version: %s", rec.Body.String())

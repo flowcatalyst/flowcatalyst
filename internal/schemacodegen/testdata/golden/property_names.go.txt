@@ -1,0 +1,32 @@
+package orderline
+
+// OrderLineItemAddedData is the payload of the my_app:Sub-Domain:order_line:item-added event.
+type OrderLineItemAddedData struct {
+	N1             *string `json:"1,omitempty"`
+	N2             *string `json:"2,omitempty"`
+	N10            string  `json:"10"`
+	N4294967294    *string `json:"4294967294,omitempty"`
+	SnakeCaseName  *string `json:"snake_case_name,omitempty"`
+	KebabCaseName  string  `json:"kebab-case-name"`
+	CamelCaseName  string  `json:"camelCaseName"`
+	PascalCaseName *string `json:"PascalCaseName,omitempty"`
+	HTTPStatusCode *int64  `json:"HTTPStatusCode,omitempty"`
+	N9lives        *string `json:"9lives,omitempty"`
+	Class          string  `json:"class"`
+	Int            *int64  `json:"int,omitempty"`
+	Public         *bool   `json:"public,omitempty"`
+	Def            *string `json:"def,omitempty"`
+	Import         *string `json:"import,omitempty"`
+	New            *string `json:"new,omitempty"`
+	Return         *string `json:"return,omitempty"`
+	Function       *string `json:"function,omitempty"`
+	None           *string `json:"None,omitempty"`
+	WithSpace      *string `json:"with space,omitempty"`
+	DottedName     *string `json:"dotted.name,omitempty"`
+	Anything       *string `json:"Anything,omitempty"`
+	X              *string `json:",omitempty"`
+	B              *string `json:"b,omitempty"`
+	N01            *string `json:"01,omitempty"`
+	A              *string `json:"a,omitempty"`
+	N4294967295    *string `json:"4294967295,omitempty"`
+}

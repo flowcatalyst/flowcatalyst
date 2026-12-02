@@ -1,8 +1,8 @@
 {
   "count": 0,
   "ratio": 0,
-  "optCount": {},
-  "optRatio": {},
+  "optCount": 0,
+  "optRatio": 0,
   "ints": [
     0
   ],

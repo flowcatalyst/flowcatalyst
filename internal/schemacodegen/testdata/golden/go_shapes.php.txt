@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Flowcatalyst\Events\Platform\Iam\User;
+
+final readonly class UserCreatedData
+{
+    public function __construct(
+        public string $id,
+        public ?string $userId,
+        public string $status,
+        public ?string $kind,
+        public ?string $createdAt,
+        public ?string $birthday,
+        public ?int $age,
+        public ?float $score,
+        public ?string $nickname,
+        public ?bool $active,
+        public ?array $tags,
+        public ?array $matrix,
+        public array $address,
+        public ?array $labels,
+        public ?array $attributes,
+        public mixed $payload,
+        public ?string $blob,
+        public ?string $1st-place,
+        public ?string $http_url,
+    ) {}
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            id: $data['id'],
+            userId: $data['userId'],
+            status: $data['status'],
+            kind: $data['kind'],
+            createdAt: $data['createdAt'],
+            birthday: $data['birthday'],
+            age: $data['age'],
+            score: $data['score'],
+            nickname: $data['nickname'],
+            active: $data['active'],
+            tags: $data['tags'],
+            matrix: $data['matrix'],
+            address: $data['address'],
+            labels: $data['labels'],
+            attributes: $data['attributes'],
+            payload: $data['payload'],
+            blob: $data['blob'],
+            1st-place: $data['1st-place'],
+            http_url: $data['http_url'],
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'userId' => $this->userId,
+            'status' => $this->status,
+            'kind' => $this->kind,
+            'createdAt' => $this->createdAt,
+            'birthday' => $this->birthday,
+            'age' => $this->age,
+            'score' => $this->score,
+            'nickname' => $this->nickname,
+            'active' => $this->active,
+            'tags' => $this->tags,
+            'matrix' => $this->matrix,
+            'address' => $this->address,
+            'labels' => $this->labels,
+            'attributes' => $this->attributes,
+            'payload' => $this->payload,
+            'blob' => $this->blob,
+            '1st-place' => $this->1st-place,
+            'http_url' => $this->http_url,
+        ];
+    }
+}

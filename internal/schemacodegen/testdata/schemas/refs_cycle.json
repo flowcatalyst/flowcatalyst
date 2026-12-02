@@ -1,0 +1,33 @@
+{
+  "$defs": {
+    "Address": {
+      "type": "object",
+      "properties": {
+        "street": { "type": "string" },
+        "country": { "type": "string" }
+      }
+    },
+    "Node": {
+      "type": "object",
+      "properties": {
+        "value": { "type": "integer" },
+        "next": { "$ref": "#/$defs/Node" },
+        "children": { "type": "array", "items": { "$ref": "#/$defs/Node" } }
+      }
+    },
+    "a~b/c": { "type": "string", "format": "uuid" }
+  },
+  "definitions": {
+    "Legacy": { "type": "object", "properties": { "legacyId": { "type": "string" } } }
+  },
+  "type": "object",
+  "properties": {
+    "home": { "$ref": "#/$defs/Address" },
+    "legacy": { "$ref": "#/definitions/Legacy" },
+    "head": { "$ref": "#/$defs/Node" },
+    "escaped": { "$ref": "#/$defs/a~0b~1c" },
+    "dangling": { "$ref": "#/$defs/Missing" },
+    "refExample": { "$ref": "#/$defs/Address", "example": { "street": "1 Main St" } }
+  },
+  "required": ["home"]
+}

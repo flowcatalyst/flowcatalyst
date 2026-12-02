@@ -1,0 +1,26 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	Home       Address  `json:"home"`
+	Legacy     *Legacy  `json:"legacy,omitempty"`
+	Head       *Node    `json:"head,omitempty"`
+	Escaped    *string  `json:"escaped,omitempty"`
+	Dangling   any      `json:"dangling,omitempty"`
+	RefExample *Address `json:"refExample,omitempty"`
+}
+
+type Address struct {
+	Street  *string `json:"street,omitempty"`
+	Country *string `json:"country,omitempty"`
+}
+
+type Legacy struct {
+	LegacyID *string `json:"legacyId,omitempty"`
+}
+
+type Node struct {
+	Value    *int64 `json:"value,omitempty"`
+	Next     *Node  `json:"next,omitempty"`
+	Children []Node `json:"children,omitempty"`
+}

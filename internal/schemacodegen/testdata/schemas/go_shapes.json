@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "description": "Primary key.\nSecond line." },
+    "userId": { "type": "string" },
+    "status": { "type": "string", "enum": ["ACTIVE", "in-active", "PENDING_REVIEW"] },
+    "kind": { "anyOf": [{ "const": "a" }, { "const": "b" }] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "birthday": { "type": "string", "format": "date" },
+    "age": { "type": "integer" },
+    "score": { "type": ["number", "null"] },
+    "nickname": { "type": ["string", "null"] },
+    "active": { "type": "boolean" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "matrix": { "type": "array", "items": { "type": "array", "items": { "type": "integer" } } },
+    "address": {
+      "type": "object",
+      "description": "Where they live.",
+      "properties": {
+        "street": { "type": "string" },
+        "geo": { "type": "object", "properties": { "lat": { "type": "number" }, "lng": { "type": "number" } }, "required": ["lat", "lng"] }
+      },
+      "required": ["street"]
+    },
+    "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+    "attributes": { "type": "object" },
+    "payload": { "type": ["string", "integer"] },
+    "blob": { "type": "string", "format": "byte" },
+    "1st-place": { "type": "string" },
+    "http_url": { "type": "string" }
+  },
+  "required": ["id", "status", "address"]
+}

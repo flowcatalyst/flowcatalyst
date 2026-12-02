@@ -1,0 +1,82 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	L1 *UserCreatedDataL1 <span class="hl-str">`json:&quot;l1,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18L19 <span class="hl-kw">struct</span> {
+	L20 *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;l20,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18 <span class="hl-kw">struct</span> {
+	L19 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18L19 <span class="hl-str">`json:&quot;l19,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17 <span class="hl-kw">struct</span> {
+	L18 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18 <span class="hl-str">`json:&quot;l18,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16 <span class="hl-kw">struct</span> {
+	L17 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17 <span class="hl-str">`json:&quot;l17,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15 <span class="hl-kw">struct</span> {
+	L16 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16 <span class="hl-str">`json:&quot;l16,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14 <span class="hl-kw">struct</span> {
+	L15 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15 <span class="hl-str">`json:&quot;l15,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13 <span class="hl-kw">struct</span> {
+	L14 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14 <span class="hl-str">`json:&quot;l14,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12 <span class="hl-kw">struct</span> {
+	L13 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13 <span class="hl-str">`json:&quot;l13,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11 <span class="hl-kw">struct</span> {
+	L12 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12 <span class="hl-str">`json:&quot;l12,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9L10 <span class="hl-kw">struct</span> {
+	L11 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11 <span class="hl-str">`json:&quot;l11,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8L9 <span class="hl-kw">struct</span> {
+	L10 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10 <span class="hl-str">`json:&quot;l10,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7L8 <span class="hl-kw">struct</span> {
+	L9 *UserCreatedDataL1L2L3L4L5L6L7L8L9 <span class="hl-str">`json:&quot;l9,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6L7 <span class="hl-kw">struct</span> {
+	L8 *UserCreatedDataL1L2L3L4L5L6L7L8 <span class="hl-str">`json:&quot;l8,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5L6 <span class="hl-kw">struct</span> {
+	L7 *UserCreatedDataL1L2L3L4L5L6L7 <span class="hl-str">`json:&quot;l7,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4L5 <span class="hl-kw">struct</span> {
+	L6 *UserCreatedDataL1L2L3L4L5L6 <span class="hl-str">`json:&quot;l6,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3L4 <span class="hl-kw">struct</span> {
+	L5 *UserCreatedDataL1L2L3L4L5 <span class="hl-str">`json:&quot;l5,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2L3 <span class="hl-kw">struct</span> {
+	L4 *UserCreatedDataL1L2L3L4 <span class="hl-str">`json:&quot;l4,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1L2 <span class="hl-kw">struct</span> {
+	L3 *UserCreatedDataL1L2L3 <span class="hl-str">`json:&quot;l3,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1 <span class="hl-kw">struct</span> {
+	L2 *UserCreatedDataL1L2 <span class="hl-str">`json:&quot;l2,omitempty&quot;`</span>
+}

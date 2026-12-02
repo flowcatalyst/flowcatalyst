@@ -1,0 +1,82 @@
+<span class="hl-kw">&lt;?php</span>
+
+<span class="hl-kw">declare</span>(<span class="hl-kw">strict_types</span>=<span class="hl-num">1</span>);
+
+<span class="hl-kw">namespace</span> Flowcatalyst\Events\Platform\Iam\User;
+
+<span class="hl-kw">final</span> <span class="hl-kw">readonly</span> <span class="hl-kw">class</span> UserCreatedData
+{
+    <span class="hl-kw">public</span> <span class="hl-kw">function</span> __construct(
+        <span class="hl-kw">public</span> <span class="hl-kw">string</span> <span class="hl-var">$id</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$userId</span>,
+        <span class="hl-kw">public</span> <span class="hl-kw">string</span> <span class="hl-var">$status</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$kind</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$createdAt</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$birthday</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">int</span> <span class="hl-var">$age</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">float</span> <span class="hl-var">$score</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$nickname</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">bool</span> <span class="hl-var">$active</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">array</span> <span class="hl-var">$tags</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">array</span> <span class="hl-var">$matrix</span>,
+        <span class="hl-kw">public</span> <span class="hl-kw">array</span> <span class="hl-var">$address</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">array</span> <span class="hl-var">$labels</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">array</span> <span class="hl-var">$attributes</span>,
+        <span class="hl-kw">public</span> <span class="hl-kw">mixed</span> <span class="hl-var">$payload</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$blob</span>,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$1st</span>-place,
+        <span class="hl-kw">public</span> ?<span class="hl-kw">string</span> <span class="hl-var">$http_url</span>,
+    ) {}
+
+    <span class="hl-comment">/** @param array&lt;string, mixed&gt; $data */</span>
+    <span class="hl-kw">public</span> <span class="hl-kw">static</span> <span class="hl-kw">function</span> fromArray(<span class="hl-kw">array</span> <span class="hl-var">$data</span>): <span class="hl-kw">self</span>
+    {
+        <span class="hl-kw">return</span> <span class="hl-kw">new</span> <span class="hl-kw">self</span>(
+            id: <span class="hl-var">$data</span>[<span class="hl-str">'id'</span>],
+            userId: <span class="hl-var">$data</span>[<span class="hl-str">'userId'</span>],
+            status: <span class="hl-var">$data</span>[<span class="hl-str">'status'</span>],
+            kind: <span class="hl-var">$data</span>[<span class="hl-str">'kind'</span>],
+            createdAt: <span class="hl-var">$data</span>[<span class="hl-str">'createdAt'</span>],
+            birthday: <span class="hl-var">$data</span>[<span class="hl-str">'birthday'</span>],
+            age: <span class="hl-var">$data</span>[<span class="hl-str">'age'</span>],
+            score: <span class="hl-var">$data</span>[<span class="hl-str">'score'</span>],
+            nickname: <span class="hl-var">$data</span>[<span class="hl-str">'nickname'</span>],
+            active: <span class="hl-var">$data</span>[<span class="hl-str">'active'</span>],
+            tags: <span class="hl-var">$data</span>[<span class="hl-str">'tags'</span>],
+            matrix: <span class="hl-var">$data</span>[<span class="hl-str">'matrix'</span>],
+            address: <span class="hl-var">$data</span>[<span class="hl-str">'address'</span>],
+            labels: <span class="hl-var">$data</span>[<span class="hl-str">'labels'</span>],
+            attributes: <span class="hl-var">$data</span>[<span class="hl-str">'attributes'</span>],
+            payload: <span class="hl-var">$data</span>[<span class="hl-str">'payload'</span>],
+            blob: <span class="hl-var">$data</span>[<span class="hl-str">'blob'</span>],
+            1st-place: <span class="hl-var">$data</span>[<span class="hl-str">'1st-place'</span>],
+            http_url: <span class="hl-var">$data</span>[<span class="hl-str">'http_url'</span>],
+        );
+    }
+
+    <span class="hl-comment">/** @return array&lt;string, mixed&gt; */</span>
+    <span class="hl-kw">public</span> <span class="hl-kw">function</span> toArray(): <span class="hl-kw">array</span>
+    {
+        <span class="hl-kw">return</span> [
+            <span class="hl-str">'id'</span> =&gt; <span class="hl-var">$this</span>-&gt;id,
+            <span class="hl-str">'userId'</span> =&gt; <span class="hl-var">$this</span>-&gt;userId,
+            <span class="hl-str">'status'</span> =&gt; <span class="hl-var">$this</span>-&gt;status,
+            <span class="hl-str">'kind'</span> =&gt; <span class="hl-var">$this</span>-&gt;kind,
+            <span class="hl-str">'createdAt'</span> =&gt; <span class="hl-var">$this</span>-&gt;createdAt,
+            <span class="hl-str">'birthday'</span> =&gt; <span class="hl-var">$this</span>-&gt;birthday,
+            <span class="hl-str">'age'</span> =&gt; <span class="hl-var">$this</span>-&gt;age,
+            <span class="hl-str">'score'</span> =&gt; <span class="hl-var">$this</span>-&gt;score,
+            <span class="hl-str">'nickname'</span> =&gt; <span class="hl-var">$this</span>-&gt;nickname,
+            <span class="hl-str">'active'</span> =&gt; <span class="hl-var">$this</span>-&gt;active,
+            <span class="hl-str">'tags'</span> =&gt; <span class="hl-var">$this</span>-&gt;tags,
+            <span class="hl-str">'matrix'</span> =&gt; <span class="hl-var">$this</span>-&gt;matrix,
+            <span class="hl-str">'address'</span> =&gt; <span class="hl-var">$this</span>-&gt;address,
+            <span class="hl-str">'labels'</span> =&gt; <span class="hl-var">$this</span>-&gt;labels,
+            <span class="hl-str">'attributes'</span> =&gt; <span class="hl-var">$this</span>-&gt;attributes,
+            <span class="hl-str">'payload'</span> =&gt; <span class="hl-var">$this</span>-&gt;payload,
+            <span class="hl-str">'blob'</span> =&gt; <span class="hl-var">$this</span>-&gt;blob,
+            <span class="hl-str">'1st-place'</span> =&gt; <span class="hl-var">$this</span>-&gt;1st-place,
+            <span class="hl-str">'http_url'</span> =&gt; <span class="hl-var">$this</span>-&gt;http_url,
+        ];
+    }
+}

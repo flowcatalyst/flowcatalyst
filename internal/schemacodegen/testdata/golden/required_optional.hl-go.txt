@@ -1,0 +1,10 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	Zeta  *<span class="hl-type">string</span>  <span class="hl-str">`json:&quot;zeta,omitempty&quot;`</span>
+	Alpha <span class="hl-type">int64</span>    <span class="hl-str">`json:&quot;alpha&quot;`</span>
+	Mid   <span class="hl-type">bool</span>     <span class="hl-str">`json:&quot;mid&quot;`</span>
+	Beta  *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;beta,omitempty&quot;`</span>
+	Omega []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;omega,omitempty&quot;`</span>
+}

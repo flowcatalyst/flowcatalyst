@@ -1,0 +1,21 @@
+{
+  "id": "0HZXEQ5Y8JY5Z",
+  "status": "PENDING",
+  "customer": {
+    "customerId": "0HZXEQ5Y8JY5Z",
+    "email": "user@example.com",
+    "address": {
+      "street": "string",
+      "country": "US"
+    }
+  },
+  "lines": [
+    {
+      "sku": "string",
+      "quantity": 1,
+      "price": 0
+    }
+  ],
+  "placedAt": "2026-03-14T09:30:00Z",
+  "note": "string"
+}

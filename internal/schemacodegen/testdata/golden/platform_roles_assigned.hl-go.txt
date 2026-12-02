@@ -1,0 +1,9 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserRolesAssignedData is the payload of the platform:iam:user:roles-assigned event.</span>
+<span class="hl-kw">type</span> UserRolesAssignedData <span class="hl-kw">struct</span> {
+	Added       []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;added&quot;`</span>
+	PrincipalID <span class="hl-type">string</span>   <span class="hl-str">`json:&quot;principalId&quot;`</span>
+	Removed     []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;removed&quot;`</span>
+	Roles       []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;roles&quot;`</span>
+}

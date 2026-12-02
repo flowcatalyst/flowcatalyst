@@ -1,0 +1,35 @@
+{
+  "id": "0HZXEQ5Y8JY5Z",
+  "userId": "0HZXEQ5Y8JY5Z",
+  "status": "ACTIVE",
+  "kind": "a",
+  "createdAt": "2026-03-14T09:30:00Z",
+  "birthday": "2026-03-14",
+  "age": 0,
+  "score": 0,
+  "nickname": "string",
+  "active": true,
+  "tags": [
+    "string"
+  ],
+  "matrix": [
+    [
+      0
+    ]
+  ],
+  "address": {
+    "street": "string",
+    "geo": {
+      "lat": 0,
+      "lng": 0
+    }
+  },
+  "labels": {
+    "key": "string"
+  },
+  "attributes": {},
+  "payload": "string",
+  "blob": "U3dhZ2dlciByb2Nrcw==",
+  "1st-place": "string",
+  "http_url": "https://example.com"
+}

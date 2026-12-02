@@ -1,0 +1,8 @@
+export interface UserCreatedData {
+  home: unknown;
+  legacy?: unknown;
+  head?: unknown;
+  escaped?: unknown;
+  dangling?: unknown;
+  refExample?: unknown;
+}

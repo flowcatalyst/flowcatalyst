@@ -1,0 +1,28 @@
+package events
+
+// SoloData is the payload of the solo event.
+type SoloData struct {
+	Status  SoloDataStatus `json:"status"`
+	Level   *int64         `json:"level,omitempty"`
+	Mode    *SoloDataMode  `json:"mode,omitempty"`
+	Kind    string         `json:"kind"`
+	Version *int64         `json:"version,omitempty"`
+	Flag    *bool          `json:"flag,omitempty"`
+}
+
+// SoloDataStatus enumerates the allowed values.
+type SoloDataStatus string
+
+const (
+	SoloDataStatusActive   SoloDataStatus = "ACTIVE"
+	SoloDataStatusInactive SoloDataStatus = "INACTIVE"
+	SoloDataStatusPending  SoloDataStatus = "PENDING"
+)
+
+// SoloDataMode enumerates the allowed values.
+type SoloDataMode string
+
+const (
+	SoloDataModeA SoloDataMode = "a"
+	SoloDataModeB SoloDataMode = "b"
+)

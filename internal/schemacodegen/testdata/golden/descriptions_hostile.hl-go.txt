@@ -1,0 +1,23 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	<span class="hl-comment">// has &lt; &gt; &amp; &quot; ' and \ and unicode é ☃ 😀</span>
+	ABC    <span class="hl-type">string</span> <span class="hl-str">`json:&quot;a&lt;b&gt;&amp;c&quot;`</span>
+	QUote  <span class="hl-type">string</span> <span class="hl-str">`json:&quot;q\&quot;uote&quot;`</span>
+	SIngle *<span class="hl-type">int64</span> <span class="hl-str">`json:&quot;s'ingle,omitempty&quot;`</span>
+	<span class="hl-comment">// &amp;lt;script&amp;gt;</span>
+	AmpLt                  *<span class="hl-type">bool</span>                     <span class="hl-str">`json:&quot;amp&amp;lt;,omitempty&quot;`</span>
+	SpanScriptAlert1Script *<span class="hl-type">string</span>                   <span class="hl-str">`json:&quot;&lt;/span&gt;&lt;script&gt;alert(1)&lt;/script&gt;,omitempty&quot;`</span>
+	TickS                  *<span class="hl-type">string</span>                   <span class="hl-str">&quot;json:\&quot;</span>tick<span class="hl-str">`s,omitempty\&quot;&quot;
+	BackSlash              *string                   `</span>json:<span class="hl-str">&quot;back\\slash,omitempty&quot;</span><span class="hl-str">`
+	AposConst              *UserCreatedDataAposConst `</span>json:<span class="hl-str">&quot;apos'const,omitempty&quot;</span>`
+}
+
+<span class="hl-comment">// UserCreatedDataAposConst enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataAposConst <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataAposConstAB UserCreatedDataAposConst = <span class="hl-str">&quot;a'b&quot;</span>
+	UserCreatedDataAposConstCD UserCreatedDataAposConst = <span class="hl-str">&quot;c\&quot;</span>d&quot;
+)

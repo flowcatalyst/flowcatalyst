@@ -1,5 +1,5 @@
 {
-  "email": "string",
+  "email": "user@example.com",
   "federatedClaims": {
     "accessToken": {},
     "idToken": {}
@@ -11,13 +11,13 @@
     "clients": [
       "string"
     ],
-    "email": "string",
+    "email": "user@example.com",
     "roles": [
       "string"
     ],
     "type": "string"
   },
-  "identityProviderCode": {},
-  "loginMethod": "string",
-  "userId": "string"
+  "identityProviderCode": "example-code",
+  "loginMethod": "INTERNAL",
+  "userId": "0HZXEQ5Y8JY5Z"
 }

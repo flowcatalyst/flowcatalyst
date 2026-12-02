@@ -1,0 +1,25 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	OnePointZero <span class="hl-type">int64</span>    <span class="hl-str">`json:&quot;onePointZero&quot;`</span>
+	SciHundred   *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;sciHundred,omitempty&quot;`</span>
+	Tenth        *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;tenth,omitempty&quot;`</span>
+	Tiny         *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;tiny,omitempty&quot;`</span>
+	Small        *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;small,omitempty&quot;`</span>
+	EdgeLow      *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;edgeLow,omitempty&quot;`</span>
+	Big          *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;big,omitempty&quot;`</span>
+	Huge         *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;huge,omitempty&quot;`</span>
+	E21          *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;e21,omitempty&quot;`</span>
+	E20          *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;e20,omitempty&quot;`</span>
+	NegZero      *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;negZero,omitempty&quot;`</span>
+	NegZeroF     *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;negZeroF,omitempty&quot;`</span>
+	Neg          *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;neg,omitempty&quot;`</span>
+	MinDouble    *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;minDouble,omitempty&quot;`</span>
+	MaxDouble    *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;maxDouble,omitempty&quot;`</span>
+	Overflow     *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;overflow,omitempty&quot;`</span>
+	CapE         *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;capE,omitempty&quot;`</span>
+	Third        *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;third,omitempty&quot;`</span>
+	List         <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;list,omitempty&quot;`</span>
+	Plain        *<span class="hl-type">int64</span>   <span class="hl-str">`json:&quot;plain,omitempty&quot;`</span>
+}

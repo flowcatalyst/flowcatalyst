@@ -1,0 +1,23 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	// has < > & " ' and \ and unicode é ☃ 😀
+	ABC    string `json:"a<b>&c"`
+	QUote  string `json:"q\"uote"`
+	SIngle *int64 `json:"s'ingle,omitempty"`
+	// &lt;script&gt;
+	AmpLt                  *bool                     `json:"amp&lt;,omitempty"`
+	SpanScriptAlert1Script *string                   `json:"</span><script>alert(1)</script>,omitempty"`
+	TickS                  *string                   "json:\"tick`s,omitempty\""
+	BackSlash              *string                   `json:"back\\slash,omitempty"`
+	AposConst              *UserCreatedDataAposConst `json:"apos'const,omitempty"`
+}
+
+// UserCreatedDataAposConst enumerates the allowed values.
+type UserCreatedDataAposConst string
+
+const (
+	UserCreatedDataAposConstAB UserCreatedDataAposConst = "a'b"
+	UserCreatedDataAposConstCD UserCreatedDataAposConst = "c\"d"
+)

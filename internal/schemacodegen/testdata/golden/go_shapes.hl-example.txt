@@ -1,0 +1,35 @@
+{
+  <span class="hl-key">"id"</span>: <span class="hl-str">"0HZXEQ5Y8JY5Z"</span>,
+  <span class="hl-key">"userId"</span>: <span class="hl-str">"0HZXEQ5Y8JY5Z"</span>,
+  <span class="hl-key">"status"</span>: <span class="hl-str">"ACTIVE"</span>,
+  <span class="hl-key">"kind"</span>: <span class="hl-str">"a"</span>,
+  <span class="hl-key">"createdAt"</span>: <span class="hl-str">"2026-03-14T09:30:00Z"</span>,
+  <span class="hl-key">"birthday"</span>: <span class="hl-str">"2026-03-14"</span>,
+  <span class="hl-key">"age"</span>: <span class="hl-num">0</span>,
+  <span class="hl-key">"score"</span>: <span class="hl-num">0</span>,
+  <span class="hl-key">"nickname"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"active"</span>: <span class="hl-kw">true</span>,
+  <span class="hl-key">"tags"</span>: [
+    <span class="hl-str">"string"</span>
+  ],
+  <span class="hl-key">"matrix"</span>: [
+    [
+      <span class="hl-num">0</span>
+    ]
+  ],
+  <span class="hl-key">"address"</span>: {
+    <span class="hl-key">"street"</span>: <span class="hl-str">"string"</span>,
+    <span class="hl-key">"geo"</span>: {
+      <span class="hl-key">"lat"</span>: <span class="hl-num">0</span>,
+      <span class="hl-key">"lng"</span>: <span class="hl-num">0</span>
+    }
+  },
+  <span class="hl-key">"labels"</span>: {
+    <span class="hl-key">"key"</span>: <span class="hl-str">"string"</span>
+  },
+  <span class="hl-key">"attributes"</span>: {},
+  <span class="hl-key">"payload"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"blob"</span>: <span class="hl-str">"U3dhZ2dlciByb2Nrcw=="</span>,
+  <span class="hl-key">"1st-place"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"http_url"</span>: <span class="hl-str">"https://example.com"</span>
+}

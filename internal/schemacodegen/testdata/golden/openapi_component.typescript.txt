@@ -1,0 +1,8 @@
+export interface UserCreatedData {
+  id: string;
+  status: unknown;
+  customer: unknown;
+  lines?: unknown[];
+  placedAt?: string;
+  note?: string;
+}

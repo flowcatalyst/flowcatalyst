@@ -1,0 +1,25 @@
+package com.platform.events.iam.user;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public record UserCreatedData(
+    Object entity,
+    Object scalarMerge
+) {
+
+    @SuppressWarnings("unchecked")
+    public static UserCreatedData fromMap(Map<String, Object> map) {
+        return new UserCreatedData(
+            (Object) map.get("entity"),
+            (Object) map.get("scalarMerge")
+        );
+    }
+
+    public Map<String, Object> toMap() {
+        var map = new LinkedHashMap<String, Object>();
+        map.put("entity", entity);
+        map.put("scalarMerge", scalarMerge);
+        return map;
+    }
+}

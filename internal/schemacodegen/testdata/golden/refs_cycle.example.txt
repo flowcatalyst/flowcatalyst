@@ -1,0 +1,21 @@
+{
+  "home": {
+    "street": "string",
+    "country": "US"
+  },
+  "legacy": {
+    "legacyId": "0HZXEQ5Y8JY5Z"
+  },
+  "head": {
+    "value": 0,
+    "next": {},
+    "children": [
+      {}
+    ]
+  },
+  "escaped": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "dangling": null,
+  "refExample": {
+    "street": "1 Main St"
+  }
+}

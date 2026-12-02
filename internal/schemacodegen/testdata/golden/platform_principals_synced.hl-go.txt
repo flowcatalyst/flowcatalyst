@@ -1,0 +1,10 @@
+<span class="hl-kw">package</span> principals
+
+<span class="hl-comment">// PrincipalsSyncedData is the payload of the platform:iam:principals:synced event.</span>
+<span class="hl-kw">type</span> PrincipalsSyncedData <span class="hl-kw">struct</span> {
+	ApplicationCode <span class="hl-type">string</span>   <span class="hl-str">`json:&quot;applicationCode&quot;`</span>
+	Created         <span class="hl-type">int64</span>    <span class="hl-str">`json:&quot;created&quot;`</span>
+	Deactivated     <span class="hl-type">int64</span>    <span class="hl-str">`json:&quot;deactivated&quot;`</span>
+	SyncedEmails    []<span class="hl-type">string</span> <span class="hl-str">`json:&quot;syncedEmails&quot;`</span>
+	Updated         <span class="hl-type">int64</span>    <span class="hl-str">`json:&quot;updated&quot;`</span>
+}

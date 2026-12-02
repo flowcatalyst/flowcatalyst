@@ -1,0 +1,82 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	L1 *UserCreatedDataL1 `json:"l1,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18L19 struct {
+	L20 *string `json:"l20,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18 struct {
+	L19 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18L19 `json:"l19,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17 struct {
+	L18 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17L18 `json:"l18,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16 struct {
+	L17 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16L17 `json:"l17,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15 struct {
+	L16 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15L16 `json:"l16,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14 struct {
+	L15 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14L15 `json:"l15,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13 struct {
+	L14 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13L14 `json:"l14,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12 struct {
+	L13 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12L13 `json:"l13,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11 struct {
+	L12 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11L12 `json:"l12,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9L10 struct {
+	L11 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10L11 `json:"l11,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8L9 struct {
+	L10 *UserCreatedDataL1L2L3L4L5L6L7L8L9L10 `json:"l10,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7L8 struct {
+	L9 *UserCreatedDataL1L2L3L4L5L6L7L8L9 `json:"l9,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6L7 struct {
+	L8 *UserCreatedDataL1L2L3L4L5L6L7L8 `json:"l8,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5L6 struct {
+	L7 *UserCreatedDataL1L2L3L4L5L6L7 `json:"l7,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4L5 struct {
+	L6 *UserCreatedDataL1L2L3L4L5L6 `json:"l6,omitempty"`
+}
+
+type UserCreatedDataL1L2L3L4 struct {
+	L5 *UserCreatedDataL1L2L3L4L5 `json:"l5,omitempty"`
+}
+
+type UserCreatedDataL1L2L3 struct {
+	L4 *UserCreatedDataL1L2L3L4 `json:"l4,omitempty"`
+}
+
+type UserCreatedDataL1L2 struct {
+	L3 *UserCreatedDataL1L2L3 `json:"l3,omitempty"`
+}
+
+type UserCreatedDataL1 struct {
+	L2 *UserCreatedDataL1L2 `json:"l2,omitempty"`
+}

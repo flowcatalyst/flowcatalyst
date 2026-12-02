@@ -1,8 +1,8 @@
 {
-  <span class="hl-key">"createdAt"</span>: <span class="hl-str">"string"</span>,
-  <span class="hl-key">"id"</span>: <span class="hl-str">"string"</span>,
-  <span class="hl-key">"email"</span>: <span class="hl-str">"string"</span>,
-  <span class="hl-key">"website"</span>: <span class="hl-str">"string"</span>,
-  <span class="hl-key">"birthday"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"createdAt"</span>: <span class="hl-str">"2026-03-14T09:30:00Z"</span>,
+  <span class="hl-key">"id"</span>: <span class="hl-str">"3fa85f64-5717-4562-b3fc-2c963f66afa6"</span>,
+  <span class="hl-key">"email"</span>: <span class="hl-str">"user@example.com"</span>,
+  <span class="hl-key">"website"</span>: <span class="hl-str">"https://example.com"</span>,
+  <span class="hl-key">"birthday"</span>: <span class="hl-str">"2026-03-14"</span>,
   <span class="hl-key">"short"</span>: <span class="hl-str">"string"</span>
 }

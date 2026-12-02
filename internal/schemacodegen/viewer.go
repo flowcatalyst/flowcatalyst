@@ -45,15 +45,15 @@ func PrettyJSON(src string) (string, bool) {
 	return scrub(Stringify(v, "  ")), true
 }
 
-// ExampleJSON is the Example tab: a generated sample payload as indented
-// JSON, or "// Unable to generate example".
+// ExampleJSON is the Example tab: a generated sample payload (ExampleRich:
+// examples, defaults, enums, formats, $ref and allOf aware) as indented JSON, or "// Unable to generate example".
 func ExampleJSON(src string) string {
 	const fallback = "// Unable to generate example"
 	v, ok := parsedViewerSchema(src)
 	if !ok {
 		return fallback
 	}
-	ex, err := Example(v)
+	ex, err := ExampleRich(v)
 	if err != nil {
 		return fallback
 	}
@@ -90,4 +90,9 @@ func PythonText(src, eventCode string) string {
 // JavaText is the Java tab.
 func JavaText(src, eventCode string) string {
 	return viewerCode(src, eventCode, "// No schema available", "// Unable to generate Java record", Java)
+}
+
+// GoText is the Go tab.
+func GoText(src, eventCode string) string {
+	return viewerCode(src, eventCode, "// No schema available", "// Unable to generate Go struct", Go)
 }

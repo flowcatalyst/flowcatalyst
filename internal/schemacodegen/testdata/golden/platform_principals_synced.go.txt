@@ -1,0 +1,10 @@
+package principals
+
+// PrincipalsSyncedData is the payload of the platform:iam:principals:synced event.
+type PrincipalsSyncedData struct {
+	ApplicationCode string   `json:"applicationCode"`
+	Created         int64    `json:"created"`
+	Deactivated     int64    `json:"deactivated"`
+	SyncedEmails    []string `json:"syncedEmails"`
+	Updated         int64    `json:"updated"`
+}

@@ -1,0 +1,50 @@
+# The Python SDK has no webhook verifier yet: this checks the platform's
+# signature by hand (HMAC-SHA256 over the timestamp header + the raw body,
+# 5-minute replay window), as the other SDKs' verifiers do.
+import hashlib
+import hmac
+import json
+import os
+from datetime import datetime, timezone
+
+from flask import Flask, jsonify, request
+
+from events import OrderPlacedData  # the Python tab
+
+app = Flask(__name__)
+SIGNING_SECRET = os.environ["FLOWCATALYST_SIGNING_SECRET"]
+
+
+def verify_delivery(raw_body: bytes, signature: str | None, timestamp: str | None) -> bool:
+    if not signature or not timestamp:
+        return False
+    try:
+        sent = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    age = (datetime.now(timezone.utc) - sent).total_seconds()
+    if age > 300 or age < -60:
+        return False
+    expected = hmac.new(SIGNING_SECRET.encode(), timestamp.encode() + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature.lower())
+
+
+@app.post("/webhooks/order-placed")
+def receive():
+    raw_body = request.get_data()  # the raw bytes: the signature covers them exactly
+    if not verify_delivery(raw_body, request.headers.get("X-FlowCatalyst-Signature"),
+                           request.headers.get("X-FlowCatalyst-Timestamp")):
+        # A bad signature answers 401, which fails the job at once (no retries):
+        # fix the signing secret, then requeue the job.
+        return jsonify(error="invalid signature"), 401
+    delivery = json.loads(raw_body)
+    job_id = delivery["id"]  # the dispatch job id: the same on every retry, so handle the delivery idempotently on it
+    data = OrderPlacedData.from_dict(delivery["data"])
+    # ... handle data, idempotently on job_id ...
+
+    # Answer 2xx when done (an empty body or {"ack": true}).
+    # Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with
+    # Retry-After: the platform delivers again then, without spending a retry.
+    # Never: 422 with "FlowCatalyst-Outcome: reject" fails the job without retrying.
+    # Anything else (5xx, other 4xx, a timeout) is retried with backoff.
+    return jsonify(ack=True)

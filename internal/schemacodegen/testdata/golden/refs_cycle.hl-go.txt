@@ -1,0 +1,26 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	Home       Address  <span class="hl-str">`json:&quot;home&quot;`</span>
+	Legacy     *Legacy  <span class="hl-str">`json:&quot;legacy,omitempty&quot;`</span>
+	Head       *Node    <span class="hl-str">`json:&quot;head,omitempty&quot;`</span>
+	Escaped    *<span class="hl-type">string</span>  <span class="hl-str">`json:&quot;escaped,omitempty&quot;`</span>
+	Dangling   <span class="hl-type">any</span>      <span class="hl-str">`json:&quot;dangling,omitempty&quot;`</span>
+	RefExample *Address <span class="hl-str">`json:&quot;refExample,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> Address <span class="hl-kw">struct</span> {
+	Street  *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;street,omitempty&quot;`</span>
+	Country *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;country,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> Legacy <span class="hl-kw">struct</span> {
+	LegacyID *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;legacyId,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> Node <span class="hl-kw">struct</span> {
+	Value    *<span class="hl-type">int64</span> <span class="hl-str">`json:&quot;value,omitempty&quot;`</span>
+	Next     *Node  <span class="hl-str">`json:&quot;next,omitempty&quot;`</span>
+	Children []Node <span class="hl-str">`json:&quot;children,omitempty&quot;`</span>
+}

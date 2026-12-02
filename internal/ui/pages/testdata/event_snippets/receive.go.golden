@@ -1,0 +1,68 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+
+	"github.com/flowcatalyst/go-sdk/webhook"
+
+	"example.com/yourapp/events/order" // the Go tab
+)
+
+// delivery is the body the platform POSTs (optional members are absent when
+// empty).
+type delivery struct {
+	ID              string                `json:"id"` // the dispatch job id: the same on every retry, so handle the delivery idempotently on it
+	Type            string                `json:"type"`
+	AttemptNumber   int                   `json:"attemptNumber"`
+	Time            string                `json:"time"`
+	Source          string                `json:"source"`
+	Subject         string                `json:"subject"`
+	CorrelationID   string                `json:"correlationId"`
+	MessageGroup    string                `json:"messageGroup"`
+	ClientID        string                `json:"clientId"`
+	ClientCode      string                `json:"clientCode"`
+	DataContentType string                `json:"dataContentType"`
+	Data            order.OrderPlacedData `json:"data"`
+}
+
+func main() {
+	v, err := webhook.ValidatorFromEnv() // FLOWCATALYST_SIGNING_SECRET
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /webhooks/order-placed", func(w http.ResponseWriter, r *http.Request) {
+		// The signature covers the raw body: read the bytes, verify, then parse.
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 10<<20))
+		if err != nil {
+			http.Error(w, "read body", http.StatusBadRequest)
+			return
+		}
+		if err := v.Validate(r.Header.Get(webhook.ValidatorSignatureHeader), r.Header.Get(webhook.ValidatorTimestampHeader), body); err != nil {
+			// A bad signature answers 401, which fails the job at once (no retries):
+			// fix the signing secret, then requeue the job.
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+		var d delivery
+		if err := json.Unmarshal(body, &d); err != nil {
+			// The payload does not fit the type: retrying cannot help.
+			w.Header().Set("FlowCatalyst-Outcome", "reject")
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		// ... handle d.Data, idempotently on d.ID ...
+
+		// Answer 2xx when done (an empty body or {"ack": true}).
+		// Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with
+		// Retry-After: the platform delivers again then, without spending a retry.
+		// Never: 422 with "FlowCatalyst-Outcome: reject" fails the job without retrying.
+		// Anything else (5xx, other 4xx, a timeout) is retried with backoff.
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ack":true}`))
+	})
+	log.Fatal(http.ListenAndServe(":8080", mux))
+}

@@ -1,0 +1,16 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	Café  <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;café&quot;`</span>
+	日本語   *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;日本語,omitempty&quot;`</span>
+	Emoji *<span class="hl-type">int64</span>  <span class="hl-str">`json:&quot;emoji😀,omitempty&quot;`</span>
+	Ctrl  *<span class="hl-type">bool</span>   <span class="hl-str">`json:&quot;ctrl\x01\x1f\b\f\n\r\t,omitempty&quot;`</span>
+	Sep   *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;sep\u2028\u2029,omitempty&quot;`</span>
+	Slash *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;slash//,omitempty&quot;`</span>
+	Nul   *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;nul\x00,omitempty&quot;`</span>
+	Del   *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;del\x7f,omitempty&quot;`</span>
+	Lone  *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;lone\xed\xa0\x80,omitempty&quot;`</span>
+	Pair  *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;pair😀,omitempty&quot;`</span>
+	Rev   *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;rev\xed\xb0\x80\xed\xa0\x80,omitempty&quot;`</span>
+}

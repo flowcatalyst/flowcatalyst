@@ -1,0 +1,10 @@
+{
+  "id": "string",
+  "status": {},
+  "customer": {},
+  "lines": [
+    {}
+  ],
+  "placedAt": "string",
+  "note": "string"
+}

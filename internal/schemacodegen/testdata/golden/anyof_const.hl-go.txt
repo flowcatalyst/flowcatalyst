@@ -1,0 +1,37 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	Color      UserCreatedDataColor       <span class="hl-str">`json:&quot;color&quot;`</span>
+	MaybeColor *UserCreatedDataMaybeColor <span class="hl-str">`json:&quot;maybeColor,omitempty&quot;`</span>
+	Nested     *UserCreatedDataNested     <span class="hl-str">`json:&quot;nested,omitempty&quot;`</span>
+	OneOfConst <span class="hl-type">any</span>                        <span class="hl-str">`json:&quot;oneOfConst,omitempty&quot;`</span>
+	MixedConst <span class="hl-type">any</span>                        <span class="hl-str">`json:&quot;mixedConst&quot;`</span>
+	ObjConst   <span class="hl-type">any</span>                        <span class="hl-str">`json:&quot;objConst,omitempty&quot;`</span>
+}
+
+<span class="hl-comment">// UserCreatedDataColor enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataColor <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataColorRed   UserCreatedDataColor = <span class="hl-str">&quot;red&quot;</span>
+	UserCreatedDataColorGreen UserCreatedDataColor = <span class="hl-str">&quot;green&quot;</span>
+	UserCreatedDataColorBlue  UserCreatedDataColor = <span class="hl-str">&quot;blue&quot;</span>
+)
+
+<span class="hl-comment">// UserCreatedDataMaybeColor enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataMaybeColor <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataMaybeColorRed   UserCreatedDataMaybeColor = <span class="hl-str">&quot;red&quot;</span>
+	UserCreatedDataMaybeColorGreen UserCreatedDataMaybeColor = <span class="hl-str">&quot;green&quot;</span>
+)
+
+<span class="hl-comment">// UserCreatedDataNested enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataNested <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataNestedValue UserCreatedDataNested = <span class="hl-str">&quot;x&quot;</span>
+	UserCreatedDataNestedY     UserCreatedDataNested = <span class="hl-str">&quot;y&quot;</span>
+	UserCreatedDataNestedZ     UserCreatedDataNested = <span class="hl-str">&quot;z&quot;</span>
+)

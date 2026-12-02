@@ -1,0 +1,25 @@
+package user
+
+// UserCreatedData is the payload of the platform:iam:user:created event.
+type UserCreatedData struct {
+	OnePointZero int64    `json:"onePointZero"`
+	SciHundred   *int64   `json:"sciHundred,omitempty"`
+	Tenth        *float64 `json:"tenth,omitempty"`
+	Tiny         *float64 `json:"tiny,omitempty"`
+	Small        *float64 `json:"small,omitempty"`
+	EdgeLow      *float64 `json:"edgeLow,omitempty"`
+	Big          *int64   `json:"big,omitempty"`
+	Huge         *float64 `json:"huge,omitempty"`
+	E21          *float64 `json:"e21,omitempty"`
+	E20          *float64 `json:"e20,omitempty"`
+	NegZero      *int64   `json:"negZero,omitempty"`
+	NegZeroF     *int64   `json:"negZeroF,omitempty"`
+	Neg          *float64 `json:"neg,omitempty"`
+	MinDouble    *float64 `json:"minDouble,omitempty"`
+	MaxDouble    *float64 `json:"maxDouble,omitempty"`
+	Overflow     *float64 `json:"overflow,omitempty"`
+	CapE         *int64   `json:"capE,omitempty"`
+	Third        *float64 `json:"third,omitempty"`
+	List         any      `json:"list,omitempty"`
+	Plain        *int64   `json:"plain,omitempty"`
+}

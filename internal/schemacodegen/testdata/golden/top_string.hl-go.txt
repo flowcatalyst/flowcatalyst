@@ -1,0 +1,4 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">map</span>[<span class="hl-type">string</span>]<span class="hl-type">any</span>

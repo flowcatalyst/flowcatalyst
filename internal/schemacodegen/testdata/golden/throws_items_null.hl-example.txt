@@ -1,1 +1,4 @@
-// Unable to generate example
+{
+  <span class="hl-key">"a"</span>: [],
+  <span class="hl-key">"b"</span>: []
+}

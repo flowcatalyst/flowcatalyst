@@ -1,5 +1,5 @@
 {
-  <span class="hl-key">"email"</span>: <span class="hl-str">"string"</span>,
+  <span class="hl-key">"email"</span>: <span class="hl-str">"user@example.com"</span>,
   <span class="hl-key">"federatedClaims"</span>: {
     <span class="hl-key">"accessToken"</span>: {},
     <span class="hl-key">"idToken"</span>: {}
@@ -11,13 +11,13 @@
     <span class="hl-key">"clients"</span>: [
       <span class="hl-str">"string"</span>
     ],
-    <span class="hl-key">"email"</span>: <span class="hl-str">"string"</span>,
+    <span class="hl-key">"email"</span>: <span class="hl-str">"user@example.com"</span>,
     <span class="hl-key">"roles"</span>: [
       <span class="hl-str">"string"</span>
     ],
     <span class="hl-key">"type"</span>: <span class="hl-str">"string"</span>
   },
-  <span class="hl-key">"identityProviderCode"</span>: {},
-  <span class="hl-key">"loginMethod"</span>: <span class="hl-str">"string"</span>,
-  <span class="hl-key">"userId"</span>: <span class="hl-str">"string"</span>
+  <span class="hl-key">"identityProviderCode"</span>: <span class="hl-str">"example-code"</span>,
+  <span class="hl-key">"loginMethod"</span>: <span class="hl-str">"INTERNAL"</span>,
+  <span class="hl-key">"userId"</span>: <span class="hl-str">"0HZXEQ5Y8JY5Z"</span>
 }

@@ -1,0 +1,8 @@
+<span class="hl-kw">export</span> <span class="hl-kw">interface</span> UserCreatedData {
+  home: <span class="hl-type">unknown</span>;
+  legacy?: <span class="hl-type">unknown</span>;
+  head?: <span class="hl-type">unknown</span>;
+  escaped?: <span class="hl-type">unknown</span>;
+  dangling?: <span class="hl-type">unknown</span>;
+  refExample?: <span class="hl-type">unknown</span>;
+}

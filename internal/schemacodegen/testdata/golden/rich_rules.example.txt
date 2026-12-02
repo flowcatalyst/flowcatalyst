@@ -1,0 +1,61 @@
+{
+  "withExample": "from-example",
+  "withExamples": 42,
+  "withDefault": "dflt",
+  "withConst": "fixed",
+  "withEnum": "ACTIVE",
+  "nullFirstEnum": "x",
+  "exampleBeatsDefault": "ex",
+  "nullableTypeArray": "string",
+  "nullableObject": {
+    "x": 5
+  },
+  "nullable30": "user@example.com",
+  "createdAt": "2026-03-14T09:30:00Z",
+  "dueDate": "2026-03-14",
+  "id": "0HZXEQ5Y8JY5Z",
+  "customerId": "0HZXEQ5Y8JY5Z",
+  "contact_email": "user@example.com",
+  "homepageUrl": "https://example.com",
+  "customerName": "Example name",
+  "description": "Example description",
+  "currency": "USD",
+  "country": "US",
+  "code": "example-code",
+  "short": "stri",
+  "dateTime": "2026-03-14T09:30:00Z",
+  "date": "2026-03-14",
+  "time": "09:30:00Z",
+  "duration": "PT15M",
+  "uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "mail": "user@example.com",
+  "link": "https://example.com",
+  "host": "example.com",
+  "v4": "192.0.2.10",
+  "v6": "2001:db8::10",
+  "blob": "U3dhZ2dlciByb2Nrcw==",
+  "secret": "********",
+  "minInt": 3,
+  "exclusiveInt": 10,
+  "plainNumber": 0,
+  "flag": true,
+  "nothing": null,
+  "tuple": [
+    "string",
+    0
+  ],
+  "tags": [
+    "string"
+  ],
+  "scores": {
+    "key": 0
+  },
+  "byPattern": {
+    "key": true
+  },
+  "implicitObject": {
+    "a": "string"
+  },
+  "anyOfNullFirst": 0,
+  "oneOfPick": true
+}

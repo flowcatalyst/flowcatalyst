@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"flag"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,10 @@ import (
 	"strings"
 	"testing"
 )
+
+// update rewrites the goldens from the current output: go test -run
+// 'TestGoldens|TestExportZip' -update. Review the diff before committing.
+var update = flag.Bool("update", false, "rewrite golden files")
 
 const defaultEventCode = "platform:iam:user:created"
 
@@ -21,6 +26,20 @@ func readFile(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(b)
+}
+
+// checkGolden compares got with the golden file, or rewrites it under -update.
+func checkGolden(t *testing.T, path, got string) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if want := readFile(t, path); got != want {
+		t.Errorf("mismatch\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
 }
 
 func schemaNames(t *testing.T) []string {
@@ -49,7 +68,7 @@ func TestGoldens(t *testing.T) {
 
 		schema, example := FormatSchema(src), ExampleJSON(src)
 		ts, php := TypeScriptText(src, code), PHPText(src, code)
-		py, java := PythonText(src, code), JavaText(src, code)
+		py, java, goSrc := PythonText(src, code), JavaText(src, code), GoText(src, code)
 
 		cases := []struct{ tab, got string }{
 			{"schema", schema},
@@ -58,22 +77,44 @@ func TestGoldens(t *testing.T) {
 			{"php", php},
 			{"python", py},
 			{"java", java},
+			{"go", goSrc},
 			{"hl-schema", HighlightJSON(schema)},
 			{"hl-example", HighlightJSON(example)},
 			{"hl-typescript", HighlightTypeScript(ts)},
 			{"hl-php", HighlightPHP(php)},
 			{"hl-python", HighlightPython(py)},
 			{"hl-java", HighlightJava(java)},
+			{"hl-go", HighlightGo(goSrc)},
+			{"naive-example", naiveExampleText(src)},
 		}
 		for _, c := range cases {
 			t.Run(name+"/"+c.tab, func(t *testing.T) {
-				want := readFile(t, "testdata/golden/"+name+"."+c.tab+".txt")
-				if c.got != want {
-					t.Errorf("mismatch\n--- got ---\n%s\n--- want ---\n%s", c.got, want)
+				path := "testdata/golden/" + name + "." + c.tab + ".txt"
+				if c.tab == "naive-example" && *update {
+					// The old generator is frozen: never rewrite its goldens.
+					if _, err := os.Stat(path); err == nil {
+						return
+					}
 				}
+				checkGolden(t, path, c.got)
 			})
 		}
 	}
+}
+
+// naiveExampleText is the pre-rich Example tab (kept to prove Example is
+// unchanged).
+func naiveExampleText(src string) string {
+	const fallback = "// Unable to generate example"
+	v, ok := parsedViewerSchema(src)
+	if !ok {
+		return fallback
+	}
+	ex, err := Example(v)
+	if err != nil {
+		return fallback
+	}
+	return scrub(Stringify(ex, "  "))
 }
 
 type exportGolden struct {
@@ -137,6 +178,26 @@ func TestExportZip(t *testing.T) {
 			} else if want.Exported != 0 {
 				t.Fatal("no zip produced")
 			}
+			if *update {
+				out := exportGolden{Exported: exported, Errors: errs, Order: order, Files: got}
+				if out.Errors == nil {
+					out.Errors = []string{}
+				}
+				if out.Order == nil {
+					out.Order = []string{}
+				}
+				var buf bytes.Buffer
+				enc := json.NewEncoder(&buf)
+				enc.SetEscapeHTML(false)
+				enc.SetIndent("", "  ")
+				if err := enc.Encode(out); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile("testdata/golden/export/"+name, bytes.TrimRight(buf.Bytes(), "\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
 			if strings.Join(order, "\n") != strings.Join(want.Order, "\n") {
 				t.Errorf("entry order\n got %q\nwant %q", order, want.Order)
 			}
@@ -177,7 +238,7 @@ func TestHighlightHostile(t *testing.T) {
 	}
 	funcs := map[string]func(string) string{
 		"json": HighlightJSON, "ts": HighlightTypeScript, "php": HighlightPHP,
-		"python": HighlightPython, "java": HighlightJava,
+		"python": HighlightPython, "java": HighlightJava, "go": HighlightGo,
 	}
 	for fname, f := range funcs {
 		for _, in := range hostile {

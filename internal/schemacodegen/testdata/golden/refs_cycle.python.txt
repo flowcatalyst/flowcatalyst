@@ -1,0 +1,34 @@
+from __future__ import annotations
+from typing import Any
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class UserCreatedData:
+    home: Any
+    legacy: Any = None
+    head: Any = None
+    escaped: Any = None
+    dangling: Any = None
+    ref_example: Any = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> UserCreatedData:
+        return cls(
+            home=data.get("home"),
+            legacy=data.get("legacy"),
+            head=data.get("head"),
+            escaped=data.get("escaped"),
+            dangling=data.get("dangling"),
+            ref_example=data.get("refExample"),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "home": self.home,
+            "legacy": self.legacy,
+            "head": self.head,
+            "escaped": self.escaped,
+            "dangling": self.dangling,
+            "refExample": self.ref_example,
+        }

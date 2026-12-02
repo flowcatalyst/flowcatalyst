@@ -1,0 +1,158 @@
+package com.platform.events.iam.user;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public record UserCreatedData(
+    String withExample,
+    Integer withExamples,
+    String withDefault,
+    String withConst,
+    String withEnum,
+    Object nullFirstEnum,
+    String exampleBeatsDefault,
+    String nullableTypeArray,
+    Map<String, Object> nullableObject,
+    String nullable30,
+    String createdAt,
+    String dueDate,
+    String id,
+    String customerId,
+    String contact_email,
+    String homepageUrl,
+    String customerName,
+    String description,
+    String currency,
+    String country,
+    String code,
+    String short,
+    String dateTime,
+    String date,
+    String time,
+    String duration,
+    String uuid,
+    String mail,
+    String link,
+    String host,
+    String v4,
+    String v6,
+    String blob,
+    String secret,
+    Integer minInt,
+    Integer exclusiveInt,
+    Double plainNumber,
+    Boolean flag,
+    Void nothing,
+    List<Object> tuple,
+    List<String> tags,
+    Map<String, Integer> scores,
+    Map<String, Boolean> byPattern,
+    Object implicitObject,
+    Integer anyOfNullFirst,
+    Object oneOfPick
+) {
+
+    @SuppressWarnings("unchecked")
+    public static UserCreatedData fromMap(Map<String, Object> map) {
+        return new UserCreatedData(
+            (String) map.get("withExample"),
+            (Integer) map.get("withExamples"),
+            (String) map.get("withDefault"),
+            (String) map.get("withConst"),
+            (String) map.get("withEnum"),
+            (Object) map.get("nullFirstEnum"),
+            (String) map.get("exampleBeatsDefault"),
+            (String) map.get("nullableTypeArray"),
+            (Map<String, Object>) map.get("nullableObject"),
+            (String) map.get("nullable30"),
+            (String) map.get("createdAt"),
+            (String) map.get("dueDate"),
+            (String) map.get("id"),
+            (String) map.get("customerId"),
+            (String) map.get("contact_email"),
+            (String) map.get("homepageUrl"),
+            (String) map.get("customerName"),
+            (String) map.get("description"),
+            (String) map.get("currency"),
+            (String) map.get("country"),
+            (String) map.get("code"),
+            (String) map.get("short"),
+            (String) map.get("dateTime"),
+            (String) map.get("date"),
+            (String) map.get("time"),
+            (String) map.get("duration"),
+            (String) map.get("uuid"),
+            (String) map.get("mail"),
+            (String) map.get("link"),
+            (String) map.get("host"),
+            (String) map.get("v4"),
+            (String) map.get("v6"),
+            (String) map.get("blob"),
+            (String) map.get("secret"),
+            (Integer) map.get("minInt"),
+            (Integer) map.get("exclusiveInt"),
+            (Double) map.get("plainNumber"),
+            (Boolean) map.get("flag"),
+            (Void) map.get("nothing"),
+            (List<Object>) map.get("tuple"),
+            (List<String>) map.get("tags"),
+            (Map<String, Integer>) map.get("scores"),
+            (Map<String, Boolean>) map.get("byPattern"),
+            (Object) map.get("implicitObject"),
+            (Integer) map.get("anyOfNullFirst"),
+            (Object) map.get("oneOfPick")
+        );
+    }
+
+    public Map<String, Object> toMap() {
+        var map = new LinkedHashMap<String, Object>();
+        map.put("withExample", withExample);
+        map.put("withExamples", withExamples);
+        map.put("withDefault", withDefault);
+        map.put("withConst", withConst);
+        map.put("withEnum", withEnum);
+        map.put("nullFirstEnum", nullFirstEnum);
+        map.put("exampleBeatsDefault", exampleBeatsDefault);
+        map.put("nullableTypeArray", nullableTypeArray);
+        map.put("nullableObject", nullableObject);
+        map.put("nullable30", nullable30);
+        map.put("createdAt", createdAt);
+        map.put("dueDate", dueDate);
+        map.put("id", id);
+        map.put("customerId", customerId);
+        map.put("contact_email", contact_email);
+        map.put("homepageUrl", homepageUrl);
+        map.put("customerName", customerName);
+        map.put("description", description);
+        map.put("currency", currency);
+        map.put("country", country);
+        map.put("code", code);
+        map.put("short", short);
+        map.put("dateTime", dateTime);
+        map.put("date", date);
+        map.put("time", time);
+        map.put("duration", duration);
+        map.put("uuid", uuid);
+        map.put("mail", mail);
+        map.put("link", link);
+        map.put("host", host);
+        map.put("v4", v4);
+        map.put("v6", v6);
+        map.put("blob", blob);
+        map.put("secret", secret);
+        map.put("minInt", minInt);
+        map.put("exclusiveInt", exclusiveInt);
+        map.put("plainNumber", plainNumber);
+        map.put("flag", flag);
+        map.put("nothing", nothing);
+        map.put("tuple", tuple);
+        map.put("tags", tags);
+        map.put("scores", scores);
+        map.put("byPattern", byPattern);
+        map.put("implicitObject", implicitObject);
+        map.put("anyOfNullFirst", anyOfNullFirst);
+        map.put("oneOfPick", oneOfPick);
+        return map;
+    }
+}

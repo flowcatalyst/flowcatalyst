@@ -1,0 +1,32 @@
+package user
+
+// UserLoggedInData is the payload of the platform:iam:user:logged-in event.
+type UserLoggedInData struct {
+	Email                string                             `json:"email"`
+	FederatedClaims      *UserLoggedInDataFederatedClaims   `json:"federatedClaims,omitempty"`
+	FlowcatalystClaims   UserLoggedInDataFlowcatalystClaims `json:"flowcatalystClaims"`
+	IdentityProviderCode *string                            `json:"identityProviderCode,omitempty"`
+	LoginMethod          UserLoggedInDataLoginMethod        `json:"loginMethod"`
+	UserID               string                             `json:"userId"`
+}
+
+type UserLoggedInDataFederatedClaims struct {
+	AccessToken map[string]any `json:"accessToken"`
+	IDToken     map[string]any `json:"idToken"`
+}
+
+type UserLoggedInDataFlowcatalystClaims struct {
+	Applications []string `json:"applications"`
+	Clients      []string `json:"clients"`
+	Email        string   `json:"email"`
+	Roles        []string `json:"roles"`
+	Type         string   `json:"type"`
+}
+
+// UserLoggedInDataLoginMethod enumerates the allowed values.
+type UserLoggedInDataLoginMethod string
+
+const (
+	UserLoggedInDataLoginMethodInternal UserLoggedInDataLoginMethod = "INTERNAL"
+	UserLoggedInDataLoginMethodOidc     UserLoggedInDataLoginMethod = "OIDC"
+)

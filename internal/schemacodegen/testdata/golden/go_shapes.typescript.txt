@@ -1,0 +1,27 @@
+export interface UserCreatedData {
+  id: string;
+  userId?: string;
+  status: string;
+  kind?: "a" | "b";
+  createdAt?: string;
+  birthday?: string;
+  age?: number;
+  score?: number | null;
+  nickname?: string | null;
+  active?: boolean;
+  tags?: string[];
+  matrix?: number[][];
+  address: {
+    street: string;
+    geo?: {
+      lat: number;
+      lng: number;
+    };
+  };
+  labels?: Record<string, string>;
+  attributes?: Record<string, unknown>;
+  payload?: string | number;
+  blob?: string;
+  1st-place?: string;
+  http_url?: string;
+}

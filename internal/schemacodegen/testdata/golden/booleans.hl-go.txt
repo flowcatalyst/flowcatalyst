@@ -1,0 +1,11 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	Enabled     <span class="hl-type">bool</span>   <span class="hl-str">`json:&quot;enabled&quot;`</span>
+	Maybe       *<span class="hl-type">bool</span>  <span class="hl-str">`json:&quot;maybe,omitempty&quot;`</span>
+	AlwaysTrue  <span class="hl-type">bool</span>   <span class="hl-str">`json:&quot;alwaysTrue&quot;`</span>
+	AlwaysFalse *<span class="hl-type">bool</span>  <span class="hl-str">`json:&quot;alwaysFalse,omitempty&quot;`</span>
+	Nothing     <span class="hl-type">any</span>    <span class="hl-str">`json:&quot;nothing&quot;`</span>
+	Flags       []<span class="hl-type">bool</span> <span class="hl-str">`json:&quot;flags,omitempty&quot;`</span>
+}

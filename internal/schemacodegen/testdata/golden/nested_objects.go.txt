@@ -1,0 +1,22 @@
+package events
+
+// ShopOrdersData is the payload of the shop:orders event.
+type ShopOrdersData struct {
+	ID      string                `json:"id"`
+	Profile ShopOrdersDataProfile `json:"profile"`
+}
+
+type ShopOrdersDataProfileAddressGeo struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+}
+
+type ShopOrdersDataProfileAddress struct {
+	Street string                           `json:"street"`
+	Geo    *ShopOrdersDataProfileAddressGeo `json:"geo,omitempty"`
+}
+
+type ShopOrdersDataProfile struct {
+	Name    string                        `json:"name"`
+	Address *ShopOrdersDataProfileAddress `json:"address,omitempty"`
+}

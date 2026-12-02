@@ -1,0 +1,20 @@
+{
+  "$defs": {
+    "Base": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "createdAt": { "type": "string", "format": "date-time" } },
+      "required": ["id"]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "entity": {
+      "allOf": [
+        { "$ref": "#/$defs/Base" },
+        { "type": "object", "properties": { "name": { "type": "string" }, "id": { "type": "string", "format": "uuid" } }, "required": ["name"] }
+      ]
+    },
+    "scalarMerge": { "allOf": [{ "type": "integer", "minimum": 7 }, { "maximum": 100 }] }
+  },
+  "required": ["entity"]
+}

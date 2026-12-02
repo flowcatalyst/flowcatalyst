@@ -83,6 +83,14 @@ func TestDeveloperPortalAgainstPostgres(t *testing.T) {
 	assert.Contains(t, docs, "Orders API")
 	assert.Contains(t, docs, "3 operations")
 	assert.Contains(t, get(req{target: base + "/operation?m=post&p=/orders&n=2", datastar: true}), "Request body")
+	// The stored (JSONB) document read back: an operation by its anchor, a
+	// deep link, the search, a model.
+	op := get(req{target: base + "/operation?op=op-listOrders&n=1", datastar: true})
+	assert.Contains(t, op, "Request samples")
+	assert.Contains(t, op, "X-Trace")
+	assert.Contains(t, get(req{target: base + "?op=op-post-orders"}), `<details id="op-post-orders" class="border-t border-border" open>`)
+	assert.Contains(t, get(req{target: base + "/operations?q=health", datastar: true}), "1 of 3 operations")
+	assert.Contains(t, get(req{target: base + "/model?name=Order", datastar: true}), "parent")
 
 	ets := get(req{target: base + "/tabs/event-types?et=" + etID, datastar: true})
 	assert.Contains(t, ets, "Order placed")

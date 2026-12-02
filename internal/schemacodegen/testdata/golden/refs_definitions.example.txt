@@ -1,7 +1,11 @@
 {
-  "home": {},
-  "price": {},
+  "home": {
+    "street": "string"
+  },
+  "price": 0,
   "all": [
-    {}
+    {
+      "street": "string"
+    }
   ]
 }

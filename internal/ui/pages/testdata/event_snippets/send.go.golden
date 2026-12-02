@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"github.com/flowcatalyst/go-sdk/outboxsql"
+	"github.com/flowcatalyst/go-sdk/tsid"
+
+	"example.com/yourapp/events/order" // the Go tab
+)
+
+// orderPlaced is the orders:sales:order:placed event, a usecase.DomainEvent.
+type orderPlaced struct {
+	id, entityID string
+	at           time.Time
+	data         order.OrderPlacedData
+}
+
+func (e orderPlaced) EventID() string             { return e.id }
+func (e orderPlaced) EventType() string           { return "orders:sales:order:placed" }
+func (e orderPlaced) SpecVersion() string         { return "1.0" }
+func (e orderPlaced) Source() string              { return "orders:sales" }
+func (e orderPlaced) Subject() string             { return "sales.order." + e.entityID }
+func (e orderPlaced) Time() time.Time             { return e.at }
+func (e orderPlaced) PrincipalID() string         { return "" }
+func (e orderPlaced) CorrelationID() string       { return "" }
+func (e orderPlaced) CausationID() string         { return "" }
+func (e orderPlaced) ExecutionID() string         { return "" }
+func (e orderPlaced) MessageGroup() string        { return "sales:order:" + e.entityID }
+func (e orderPlaced) ToDataJSON() ([]byte, error) { return json.Marshal(e.data) }
+
+// publish writes the event to the outbox in the transaction of your own
+// writes; the outbox poller (fcdev outbox locally) forwards it to
+// FlowCatalyst. (In a usecaseop use case, return the event from the plan
+// instead: outboxpgx.Sink writes it in the use case's transaction.)
+func publish(ctx context.Context, db *sql.DB) error {
+	w, err := outboxsql.NewWriter(outboxsql.DialectPostgres, outboxsql.WriterConfig{
+		ClientID:   "clt_0HZXEQ5Y8JY5Z", // the outbox rows' client_id
+		ClientCode: "acme",              // the client the event belongs to
+	})
+	if err != nil {
+		return err
+	}
+	data := order.OrderPlacedData{
+		OrderID:    "ord_0HZXEQ5Y8JY5Z",
+		CustomerID: "0HZXEQ5Y8JY5Z",
+		Status:     order.OrderPlacedDataStatusPlaced,
+		Total:      129.95,
+		Currency:   ptr("EUR"),
+		PlacedAt:   time.Date(2026, time.March, 14, 9, 30, 0, 0, time.UTC),
+		Lines: []order.OrderPlacedDataLinesItem{
+			{
+				Sku:       "SKU-42",
+				Quantity:  2,
+				UnitPrice: ptr(float64(0)),
+			},
+		},
+		ShippingAddress: &order.OrderPlacedDataShippingAddress{
+			Street:   "string",
+			City:     "string",
+			Postcode: ptr("string"),
+		},
+		GiftNote: ptr("string"),
+		Attributes: map[string]string{
+			"key": "string",
+		},
+		Express: ptr(true),
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// ... your own writes on tx ...
+	event := orderPlaced{id: tsid.GenerateUntyped(), entityID: "ord_0HZXEQ5Y8JY5Z", at: time.Now(), data: data}
+	if err := w.WriteEvent(ctx, tx, event); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func ptr[T any](v T) *T { return &v }

@@ -1,0 +1,41 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-kw">import</span> <span class="hl-str">&quot;time&quot;</span>
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	<span class="hl-comment">// Order id</span>
+	ID       <span class="hl-type">string</span>                <span class="hl-str">`json:&quot;id&quot;`</span>
+	Status   UserCreatedDataStatus <span class="hl-str">`json:&quot;status&quot;`</span>
+	Customer Customer              <span class="hl-str">`json:&quot;customer&quot;`</span>
+	Lines    []OrderLine           <span class="hl-str">`json:&quot;lines,omitempty&quot;`</span>
+	PlacedAt *time.<span class="hl-type">Time</span>            <span class="hl-str">`json:&quot;placedAt,omitempty&quot;`</span>
+	Note     *<span class="hl-type">string</span>               <span class="hl-str">`json:&quot;note,omitempty&quot;`</span>
+}
+
+<span class="hl-comment">// UserCreatedDataStatus enumerates the allowed values.</span>
+<span class="hl-kw">type</span> UserCreatedDataStatus <span class="hl-type">string</span>
+
+<span class="hl-kw">const</span> (
+	UserCreatedDataStatusPending   UserCreatedDataStatus = <span class="hl-str">&quot;PENDING&quot;</span>
+	UserCreatedDataStatusShipped   UserCreatedDataStatus = <span class="hl-str">&quot;SHIPPED&quot;</span>
+	UserCreatedDataStatusCancelled UserCreatedDataStatus = <span class="hl-str">&quot;CANCELLED&quot;</span>
+)
+
+<span class="hl-kw">type</span> Address <span class="hl-kw">struct</span> {
+	Street  *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;street,omitempty&quot;`</span>
+	Country *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;country,omitempty&quot;`</span>
+}
+
+<span class="hl-comment">// Who is buying.</span>
+<span class="hl-kw">type</span> Customer <span class="hl-kw">struct</span> {
+	CustomerID <span class="hl-type">string</span>   <span class="hl-str">`json:&quot;customerId&quot;`</span>
+	Email      *<span class="hl-type">string</span>  <span class="hl-str">`json:&quot;email,omitempty&quot;`</span>
+	Address    *Address <span class="hl-str">`json:&quot;address,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> OrderLine <span class="hl-kw">struct</span> {
+	Sku      <span class="hl-type">string</span>   <span class="hl-str">`json:&quot;sku&quot;`</span>
+	Quantity <span class="hl-type">int64</span>    <span class="hl-str">`json:&quot;quantity&quot;`</span>
+	Price    *<span class="hl-type">float64</span> <span class="hl-str">`json:&quot;price,omitempty&quot;`</span>
+}

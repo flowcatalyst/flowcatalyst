@@ -1,0 +1,4 @@
+<span class="hl-kw">export</span> <span class="hl-kw">interface</span> UserCreatedData {
+  entity: <span class="hl-type">unknown</span>;
+  scalarMerge?: <span class="hl-type">unknown</span>;
+}

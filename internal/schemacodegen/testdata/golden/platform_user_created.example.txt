@@ -1,9 +1,9 @@
 {
-  "clientId": {},
-  "email": "string",
+  "clientId": "0HZXEQ5Y8JY5Z",
+  "email": "user@example.com",
   "emailDomain": "string",
   "isAnchorUser": true,
-  "name": "string",
-  "principalId": "string",
+  "name": "Example name",
+  "principalId": "0HZXEQ5Y8JY5Z",
   "scope": "string"
 }

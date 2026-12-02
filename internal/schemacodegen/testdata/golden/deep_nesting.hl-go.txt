@@ -1,0 +1,23 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	L1 []UserCreatedDataL1Item <span class="hl-str">`json:&quot;l1&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1ItemL2L3 <span class="hl-kw">struct</span> {
+	Deep *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;deep,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1ItemL2MValue <span class="hl-kw">struct</span> {
+	Q *<span class="hl-type">int64</span> <span class="hl-str">`json:&quot;q,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1ItemL2 <span class="hl-kw">struct</span> {
+	L3 *UserCreatedDataL1ItemL2L3               <span class="hl-str">`json:&quot;l3,omitempty&quot;`</span>
+	M  <span class="hl-kw">map</span>[<span class="hl-type">string</span>]UserCreatedDataL1ItemL2MValue <span class="hl-str">`json:&quot;m,omitempty&quot;`</span>
+}
+
+<span class="hl-kw">type</span> UserCreatedDataL1Item <span class="hl-kw">struct</span> {
+	L2 UserCreatedDataL1ItemL2 <span class="hl-str">`json:&quot;l2&quot;`</span>
+}

@@ -45,6 +45,9 @@ type etDetail struct {
 	EditHref, AddSchemaHref string
 	ActionBase              string
 	Perms                   etPerms
+	// Snippets are the CURRENT version's samples, send and receive code
+	// (nil without a CURRENT JSON Schema version).
+	Snippets *EventSnippetView
 }
 
 // schemaTypeLabel is the SPA's formatSchemaType.
@@ -80,6 +83,9 @@ func toETDetail(et *eventtype.EventType, perms etPerms) etDetail {
 	// The SPA's canArchive and canDelete, which the use cases enforce.
 	d.CanArchive = et.CanArchive()
 	d.CanDelete = et.CanDelete()
+	if v, ok := EventSnippetsForCurrent("et", et); ok {
+		d.Snippets = &v
+	}
 	return d
 }
 
@@ -147,7 +153,7 @@ func openETDrawer(sse *ds.SSE, d etDetail) error {
 
 const etViewerID = "et-schema-viewer"
 
-// etViewerTabs are the SPA's tabs; each panel is generated on the server
+// etViewerTabs are the SPA's tabs plus Go; each panel is generated on the server
 // by schemacodegen (the Go port of @flowcatalyst/schema-codegen).
 var etViewerTabs = []kit.TabItem{
 	{Value: "schema", Label: "Schema"},
@@ -156,6 +162,7 @@ var etViewerTabs = []kit.TabItem{
 	{Value: "php", Label: "PHP"},
 	{Value: "python", Label: "Python"},
 	{Value: "java", Label: "Java"},
+	{Value: "go", Label: "Go"},
 }
 
 type etViewer struct {
@@ -180,17 +187,18 @@ func viewerSeverity(s eventtype.SpecVersionStatus) kit.TagSeverity {
 }
 
 func toETViewer(et *eventtype.EventType, sv eventtype.SpecVersion) etViewer {
-	src := string(sv.SchemaContent)
+	gen := snipGenerate(string(sv.SchemaContent), et.Code)
 	return etViewer{
 		Title:  et.Code + " — v" + sv.Version,
 		Status: string(sv.Status), StatusSeverity: viewerSeverity(sv.Status),
 		Panels: map[string]string{
-			"schema":     schemacodegen.HighlightJSON(schemacodegen.FormatSchema(src)),
-			"example":    schemacodegen.HighlightJSON(schemacodegen.ExampleJSON(src)),
-			"typescript": schemacodegen.HighlightTypeScript(schemacodegen.TypeScriptText(src, et.Code)),
-			"php":        schemacodegen.HighlightPHP(schemacodegen.PHPText(src, et.Code)),
-			"python":     schemacodegen.HighlightPython(schemacodegen.PythonText(src, et.Code)),
-			"java":       schemacodegen.HighlightJava(schemacodegen.JavaText(src, et.Code)),
+			"schema":     schemacodegen.HighlightJSON(gen.Schema),
+			"example":    schemacodegen.HighlightJSON(gen.Example),
+			"typescript": schemacodegen.HighlightTypeScript(gen.TypeScript),
+			"php":        schemacodegen.HighlightPHP(gen.PHP),
+			"python":     schemacodegen.HighlightPython(gen.Python),
+			"java":       schemacodegen.HighlightJava(gen.Java),
+			"go":         schemacodegen.HighlightGo(gen.Go),
 		},
 	}
 }

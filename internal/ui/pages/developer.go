@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -93,7 +92,9 @@ func (h *Developer) Mount(r chi.Router) {
 	r.Get("/developer", h.list)
 	r.Get("/developer/applications/{id}", h.detail)
 	r.Get("/developer/applications/{id}/tabs/{tab}", h.tab)
+	r.Get("/developer/applications/{id}/operations", h.operations)
 	r.Get("/developer/applications/{id}/operation", h.operation)
+	r.Get("/developer/applications/{id}/model", h.model)
 	r.Get("/developer/applications/{id}/openapi.json", h.download)
 	r.Get("/developer/applications/{id}/versions", h.versions)
 }
@@ -199,15 +200,15 @@ func devTabOf(q url.Values) string {
 
 // panel builds one tab's content and the view state it shows (the query
 // parameters that rebuild it).
-func (h *Developer) panel(ctx context.Context, ac *auth.AuthContext, app devApp, tab string, q url.Values) (templ.Component, url.Values, error) {
+func (h *Developer) panel(r *http.Request, ac *auth.AuthContext, app devApp, tab string, q url.Values) (templ.Component, url.Values, error) {
+	ctx := r.Context()
 	switch tab {
 	case devTabET:
 		return h.eventTypesPanel(ctx, app, q)
 	case devTabProc:
 		return h.processesPanel(ctx, ac, app, q)
 	}
-	c, err := h.docsPanel(ctx, app)
-	return c, nil, err
+	return h.docsPanel(r, app, q)
 }
 
 func (h *Developer) detail(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +221,7 @@ func (h *Developer) detail(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	tab := devTabOf(q)
-	panel, _, err := h.panel(ctx, ac, app, tab, q)
+	panel, _, err := h.panel(r, ac, app, tab, q)
 	if err != nil {
 		h.Shell.Fail(w, r, err)
 		return
@@ -245,7 +246,7 @@ func (h *Developer) tab(w http.ResponseWriter, r *http.Request) {
 		h.Shell.Fail(w, r, httperror.NotFound("Tab", tab))
 		return
 	}
-	panel, state, err := h.panel(ctx, ac, app, tab, r.URL.Query())
+	panel, state, err := h.panel(r, ac, app, tab, r.URL.Query())
 	if err != nil {
 		h.Shell.Fail(w, r, err)
 		return
@@ -308,7 +309,10 @@ type devETView struct {
 	Sub, Agg, Status    string
 	Total               int
 	// Viewer is the selected event type's schema viewer (nil: none).
-	Viewer     *etViewer
+	Viewer *etViewer
+	// Snippets are the send and receive samples for the selected version
+	// (nil: not a JSON Schema version).
+	Snippets   *EventSnippetView
 	SelectedID string
 	// Why is the viewer's empty text.
 	Why string
@@ -400,6 +404,10 @@ func buildDevETView(app devApp, q url.Values, ets []eventtype.EventType) devETVi
 		sv := devSpecVersion(sel)
 		viewer := toETViewer(sel, sv)
 		v.Viewer = &viewer
+		if sv.SchemaType == eventtype.SchemaJSON {
+			snips := NewEventSnippetView("devEt", sel, sv)
+			v.Snippets = &snips
+		}
 	}
 	return v
 }
@@ -518,91 +526,6 @@ func buildDevProcView(ac *auth.AuthContext, app devApp, q url.Values, procs []pr
 		v.SelectedCanEdit = v.CanEdit && !v.SelectedArchived
 	}
 	return v
-}
-
-// ── API docs tab ───────────────────────────────────────────────────────
-
-type devDocsView struct {
-	App          devApp
-	Doc          *oaDoc
-	Version      string
-	Synced       time.Time
-	DownloadHref string
-	// OpenAll opens every tag group (small documents).
-	OpenAll bool
-}
-
-// devOpenAllUnder is the operation count up to which every tag group starts
-// open; a larger document starts with the groups closed.
-const devOpenAllUnder = 80
-
-func (h *Developer) docsPanel(ctx context.Context, app devApp) (templ.Component, error) {
-	spec, err := h.Specs.FindCurrentByApplication(ctx, app.ID)
-	if err != nil {
-		return nil, usecase.Internal("REPO", "find current spec failed", err)
-	}
-	if spec == nil {
-		return devDocsMissing(), nil
-	}
-	doc, err := parseOpenAPI(spec.Spec)
-	if err != nil {
-		slog.ErrorContext(ctx, "ui: developer portal: OpenAPI document unreadable", "application", app.ID, "err", err)
-		return devDocsUnreadable(), nil
-	}
-	return devDocsPanel(devDocsView{
-		App: app, Doc: doc, Version: spec.Version, Synced: spec.SyncedAt,
-		DownloadHref: devAppURL(app.ID) + "/openapi.json", OpenAll: doc.Total <= devOpenAllUnder,
-	}), nil
-}
-
-// opHref is a row's detail address: the inline expansion fetches it, and
-// without scripts it is a page of its own.
-func (v devDocsView) opHref(op oaOp) string {
-	return devAppURL(v.App.ID) + "/operation?" + url.Values{"m": {op.Method}, "p": {op.Path}, "n": {strconv.Itoa(op.N)}}.Encode()
-}
-
-// operation answers one operation's detail: patched into its row when asked
-// through Datastar, otherwise a page.
-func (h *Developer) operation(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	ac := auth.FromContext(ctx)
-	app, err := h.loadApp(ctx, ac, chi.URLParam(r, "id"))
-	if err != nil {
-		h.Shell.Fail(w, r, err)
-		return
-	}
-	spec, err := h.Specs.FindCurrentByApplication(ctx, app.ID)
-	if err != nil {
-		h.Shell.Fail(w, r, usecase.Internal("REPO", "find current spec failed", err))
-		return
-	}
-	if spec == nil {
-		h.Shell.Fail(w, r, httperror.NotFound("OpenApiSpec", app.ID))
-		return
-	}
-	doc, err := parseOpenAPI(spec.Spec)
-	if err != nil {
-		h.Shell.Fail(w, r, usecase.Internal("OPENAPI", "OpenAPI document unreadable", err))
-		return
-	}
-	q := r.URL.Query()
-	op, ok := doc.operation(q.Get("m"), q.Get("p"))
-	if !ok {
-		h.Shell.Fail(w, r, httperror.NotFound("Operation", q.Get("m")+" "+q.Get("p")))
-		return
-	}
-	if ds.IsDatastar(r) {
-		n, err := strconv.Atoi(q.Get("n"))
-		if err != nil || n < 1 || n > 1_000_000 {
-			h.Shell.Fail(w, r, usecase.Validation("INVALID_ROW", "n must be the operation's row number"))
-			return
-		}
-		if err := ds.NewSSE(w, r).Patch(devOpBody(n, op)); err != nil {
-			slog.DebugContext(ctx, "ui: operation patch not delivered", "err", err)
-		}
-		return
-	}
-	h.Shell.Render(w, r, shell.Page{Title: op.Method + " " + op.Path, Path: devPath}, devOpPage(app, op))
 }
 
 // download sends the application's current OpenAPI document as a file, as

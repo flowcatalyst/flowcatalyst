@@ -1,0 +1,34 @@
+<span class="hl-kw">from</span> __future__ <span class="hl-kw">import</span> annotations
+<span class="hl-kw">from</span> typing <span class="hl-kw">import</span> <span class="hl-type">Any</span>
+<span class="hl-kw">from</span> dataclasses <span class="hl-kw">import</span> dataclass
+
+
+<span class="hl-comment">@dataclass(frozen=True)</span>
+<span class="hl-kw">class</span> UserCreatedData:
+    home: <span class="hl-type">Any</span>
+    legacy: <span class="hl-type">Any</span> = <span class="hl-kw">None</span>
+    head: <span class="hl-type">Any</span> = <span class="hl-kw">None</span>
+    escaped: <span class="hl-type">Any</span> = <span class="hl-kw">None</span>
+    dangling: <span class="hl-type">Any</span> = <span class="hl-kw">None</span>
+    ref_example: <span class="hl-type">Any</span> = <span class="hl-kw">None</span>
+
+    @classmethod
+    <span class="hl-kw">def</span> from_dict(<span class="hl-kw">cls</span>, data: <span class="hl-type">dict</span>[<span class="hl-type">str</span>, <span class="hl-type">Any</span>]) -&gt; UserCreatedData:
+        <span class="hl-kw">return</span> <span class="hl-kw">cls</span>(
+            home=data.get(<span class="hl-str">&quot;home&quot;</span>),
+            legacy=data.get(<span class="hl-str">&quot;legacy&quot;</span>),
+            head=data.get(<span class="hl-str">&quot;head&quot;</span>),
+            escaped=data.get(<span class="hl-str">&quot;escaped&quot;</span>),
+            dangling=data.get(<span class="hl-str">&quot;dangling&quot;</span>),
+            ref_example=data.get(<span class="hl-str">&quot;refExample&quot;</span>),
+        )
+
+    <span class="hl-kw">def</span> to_dict(<span class="hl-kw">self</span>) -&gt; <span class="hl-type">dict</span>[<span class="hl-type">str</span>, <span class="hl-type">Any</span>]:
+        <span class="hl-kw">return</span> {
+            <span class="hl-str">&quot;home&quot;</span>: <span class="hl-kw">self</span>.home,
+            <span class="hl-str">&quot;legacy&quot;</span>: <span class="hl-kw">self</span>.legacy,
+            <span class="hl-str">&quot;head&quot;</span>: <span class="hl-kw">self</span>.head,
+            <span class="hl-str">&quot;escaped&quot;</span>: <span class="hl-kw">self</span>.escaped,
+            <span class="hl-str">&quot;dangling&quot;</span>: <span class="hl-kw">self</span>.dangling,
+            <span class="hl-str">&quot;refExample&quot;</span>: <span class="hl-kw">self</span>.ref_example,
+        }

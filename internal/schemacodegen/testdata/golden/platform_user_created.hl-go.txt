@@ -1,0 +1,12 @@
+<span class="hl-kw">package</span> user
+
+<span class="hl-comment">// UserCreatedData is the payload of the platform:iam:user:created event.</span>
+<span class="hl-kw">type</span> UserCreatedData <span class="hl-kw">struct</span> {
+	ClientID     *<span class="hl-type">string</span> <span class="hl-str">`json:&quot;clientId,omitempty&quot;`</span>
+	Email        <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;email&quot;`</span>
+	EmailDomain  <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;emailDomain&quot;`</span>
+	IsAnchorUser <span class="hl-type">bool</span>    <span class="hl-str">`json:&quot;isAnchorUser&quot;`</span>
+	Name         <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;name&quot;`</span>
+	PrincipalID  <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;principalId&quot;`</span>
+	Scope        <span class="hl-type">string</span>  <span class="hl-str">`json:&quot;scope&quot;`</span>
+}

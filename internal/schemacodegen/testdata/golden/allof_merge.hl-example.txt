@@ -1,0 +1,8 @@
+{
+  <span class="hl-key">"entity"</span>: {
+    <span class="hl-key">"id"</span>: <span class="hl-str">"3fa85f64-5717-4562-b3fc-2c963f66afa6"</span>,
+    <span class="hl-key">"createdAt"</span>: <span class="hl-str">"2026-03-14T09:30:00Z"</span>,
+    <span class="hl-key">"name"</span>: <span class="hl-str">"Example name"</span>
+  },
+  <span class="hl-key">"scalarMerge"</span>: <span class="hl-num">7</span>
+}
