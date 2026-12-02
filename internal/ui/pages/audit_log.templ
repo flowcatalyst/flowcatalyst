@@ -70,6 +70,7 @@ templ auditPage(v auditView) {
 			@kit.CursorPager(v.pager())
 		</div>
 		@auditDrawer(v.Drawer)
+		@drawerAddress(auditDrawerSig, auditPath)
 	</div>
 }
 

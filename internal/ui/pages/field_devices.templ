@@ -92,6 +92,7 @@ templ fieldDevicesPage(v fieldDevicesView) {
 			@kit.ConfirmDialog(v.confirm(fdUnlockKeyRevokeID, "Revoke unlock key", "Revoke this device's unlock key? Its worker can no longer sign in on it with a fingerprint or face, and any session the key started ends now; they sign in with their PIN, and can set up a new key after that.", "Revoke unlock key", kit.ToneDanger))
 		}
 		@fieldDeviceDrawer(v.Drawer)
+		@drawerAddress(fdDrawerSig, fieldDevicesPath)
 	</div>
 }
 

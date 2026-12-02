@@ -88,6 +88,7 @@ templ idpPage(v idpView) {
 			@kit.ConfirmDialog(idpCertConfirm(idpCertDiscardDialog, "Discard Next Certificate", "Discard the next certificate? Its private key is deleted and cannot be recovered.", "Discard", kit.ToneDanger))
 		}
 		@idpDrawer(v.Drawer)
+		@drawerAddress(idpDrawerSig, idpPath)
 	</div>
 }
 

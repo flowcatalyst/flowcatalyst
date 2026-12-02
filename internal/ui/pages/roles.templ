@@ -71,9 +71,11 @@ func (v rolesView) empty() *kit.EmptyStateProps {
 
 func (v rolesView) drawerSignals() string {
 	if v.Drawer == nil {
-		return "{" + rolesDrawerSig + ": ''}"
+		return "{" + rolesDrawerSig + ": '', " + rolesNameSig + ": ''}"
 	}
-	return "{" + rolesDrawerSig + ": '" + kit.ID(v.Drawer.ID) + "'}"
+	// The name is a canonical role name (letters, digits, ":", "-", "_", "."), so
+	// its Go quoting is its JavaScript string.
+	return "{" + rolesDrawerSig + ": '" + kit.ID(v.Drawer.ID) + "', " + rolesNameSig + ": " + strconv.Quote(v.Drawer.Name) + "}"
 }
 
 templ rolesPage(v rolesView) {
@@ -97,6 +99,7 @@ templ rolesPage(v rolesView) {
 			@kit.ConfirmDialog(rolesConfirm(rolesDeleteDlg, "Delete Role", "Delete this role? This cannot be undone.", "Delete", kit.ToneDanger))
 		}
 		@rolesDrawer(v.Drawer)
+		@drawerAddressBy(rolesDrawerSig, rolesNameSig, rolesPath)
 	</div>
 }
 

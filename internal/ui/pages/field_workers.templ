@@ -128,6 +128,7 @@ templ fieldWorkersPage(v fieldWorkersView) {
 			@kit.ConfirmDialog(v.confirm(fwDeleteID, "Delete field worker", "Delete this field worker? Their sessions are ended and they can no longer sign in. This cannot be undone.", "Delete", kit.ToneDanger))
 		}
 		@fieldWorkerDrawer(v.Drawer)
+		@drawerAddress(fwDrawerSig, fieldWorkersPath)
 	</div>
 }
 

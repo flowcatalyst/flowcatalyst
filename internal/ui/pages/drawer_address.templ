@@ -1,0 +1,18 @@
+package pages
+
+// drawerAddress keeps the address bar on the record a list's drawer shows, so
+// the address can be copied and sent to someone: opening a record through the
+// list (a live fetch that changes no address by itself) shows listPath/{id},
+// the address the record's page is served at, and closing the drawer shows the
+// list's again with its filters. Render it once inside the element that
+// declares the drawer's signal. See drawerAddressExpr.
+templ drawerAddress(signal, listPath string) {
+	@drawerAddressBy(signal, signal, listPath)
+}
+
+// drawerAddressBy is drawerAddress for a list whose record address is not
+// listPath/{id}: segment is the signal that holds the record's path segment
+// (a role's name), patched together with the drawer's signal.
+templ drawerAddressBy(signal, segment, listPath string) {
+	<span hidden data-drawer-address data-effect={ drawerAddressExpr(signal, segment, listPath) } data-on:datastar-fetch={ drawerAddressAfterFetch(signal, segment, listPath) }></span>
+}

@@ -62,6 +62,7 @@ templ loginPage(v loginView) {
 			@kit.CursorPager(v.pager())
 		</div>
 		@loginDrawer(v.Drawer)
+		@drawerAddress(loginDrawerSig, loginPath)
 	</div>
 }
 

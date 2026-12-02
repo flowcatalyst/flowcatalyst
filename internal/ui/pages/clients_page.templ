@@ -78,6 +78,7 @@ templ clientsPage(v clientsView) {
 		</div>
 		@cliConfirmDialogs(v.Perms)
 		@cliDrawer(v.Drawer)
+		@drawerAddress(cliDrawerSig, clientsPath)
 	</div>
 }
 

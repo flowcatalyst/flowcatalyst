@@ -56,8 +56,11 @@ const (
 	rolesForm    = "roles-list"
 	rolesTableID = "roles-table"
 
-	rolesDrawerID   = "role-drawer"
-	rolesDrawerSig  = "selRole"
+	rolesDrawerID  = "role-drawer"
+	rolesDrawerSig = "selRole"
+	// rolesNameSig holds the open role's name: a role's address is
+	// rolesPath/{name}, not its id (drawerAddressBy).
+	rolesNameSig    = "selRoleName"
 	rolesDialogSlot = "role-dialog-slot"
 	rolesDeleteDlg  = "role-delete"
 
@@ -443,7 +446,7 @@ func (h *RolesPage) detail(w http.ResponseWriter, r *http.Request) {
 func openRoleDrawer(sse *ds.SSE, d rolesDetail) error {
 	return errors.Join(
 		sse.Patch(rolesDrawerContent(d), ds.Inner("#"+rolesDrawerID)),
-		sse.PatchSignals(map[string]any{rolesDrawerSig: d.ID}),
+		sse.PatchSignals(map[string]any{rolesDrawerSig: d.ID, rolesNameSig: d.Name}),
 		sse.Focus(rolesDrawerID+"-title"),
 	)
 }
