@@ -5,10 +5,11 @@ JSON document carried inside a string (an event's ``data``, an audit row's ``ope
 compares as its parsed value. As TypeScript does, EVENT rows are also held to the vector's exact
 ``payloadText`` (the dict form encodes ``data`` as a string, so the bytes match Java's).
 
-DISPATCH_JOB rows are not covered: the vector's jobs are in the Go/Java shape (a caller-chosen id,
-``kind``, ``subscriptionId``, ``descriptor``, three-segment codes such as ``shop:notify``, a
-``dataOnly`` default of false), none of which the TypeScript-shaped ``CreateDispatchJobDto`` this
-SDK mirrors can express. Their payloads are pinned in ``test_outbox_dto.py`` instead.
+DISPATCH_JOB rows are built through ``CreateDispatchJobDto.of`` (the Java SDK's entry point, whose
+defaults the vector pins) and held to the vector's exact ``payloadText`` as well, like Java's test;
+the vector's ``invalidDispatchJobs`` must each be refused by ``validate`` with the vector's message.
+``CreateDispatchJobDto.create`` (the TypeScript-compatible entry point) is pinned in
+``test_outbox_dto.py``.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import pytest
 
 from flowcatalyst.outbox import (
     CreateAuditLogDto,
+    CreateDispatchJobDto,
     CreateEventDto,
     OutboxManager,
     OutboxMessage,
@@ -86,6 +88,46 @@ def build_audit(case: dict[str, Any]) -> CreateAuditLogDto:
     return dto
 
 
+def build_dispatch_job(spec: dict[str, Any]) -> CreateDispatchJobDto:
+    """A dispatch job from a vector input, as an application calls the SDK."""
+    job = CreateDispatchJobDto.of(spec["code"], spec["targetUrl"])
+    simple = {
+        "id": "with_id",
+        "kind": "with_kind",
+        "source": "with_source",
+        "subject": "with_subject",
+        "externalId": "with_external_id",
+        "eventId": "with_event_id",
+        "platformClientId": "with_platform_client_id",
+        "subscriptionId": "with_subscription_id",
+        "serviceAccountId": "with_service_account_id",
+        "dispatchPoolId": "with_dispatch_pool_id",
+        "messageGroup": "with_message_group",
+        "mode": "with_mode",
+        "queue": "with_queue",
+        "descriptor": "with_descriptor",
+        "connectionId": "with_connection_id",
+        "idempotencyKey": "with_idempotency_key",
+        "dataOnly": "with_data_only",
+        "sequence": "with_sequence",
+        "timeoutSeconds": "with_timeout_seconds",
+        "maxRetries": "with_max_retries",
+    }
+    for key, value in spec.items():
+        if key in simple:
+            job = getattr(job, simple[key])(value)
+        elif key == "payloadText":
+            job = job.with_payload(value, spec["contentType"])
+        elif key == "jsonPayload":
+            job = job.with_json_payload(value)
+        elif key == "metadata":
+            for k, v in value:
+                job = job.with_metadata(k, v)
+        elif key not in ("code", "targetUrl", "contentType", "error"):
+            pytest.fail(f"unknown dispatch-job vector member {key}")
+    return job
+
+
 def canonical(payload: dict[str, Any]) -> dict[str, Any]:
     out = dict(payload)
     for key in ("data", "operationData"):
@@ -138,9 +180,25 @@ def test_rows_match_the_vector(case: dict[str, Any], monkeypatch: pytest.MonkeyP
     rec = Recorder()
     mgr = OutboxManager(rec, case["context"]["client"], clock=lambda: now)
     mgr.create_events([build_event(ev, case["context"]) for ev in case["events"]])
+    # The manager names the client by its row client_id only; the job's clientCode is the
+    # writer's client code, which the platform's own writer ("_platform") does not send.
+    client = case["context"]["client"]
+    jobs = [
+        build_dispatch_job(j).with_correlation_id(case["context"]["correlation"])
+        for j in case["dispatchJobs"]
+    ]
+    named = client != "_platform"  # a job that names its own client keeps it
+    mgr.create_dispatch_jobs(
+        [
+            j.with_client_code(client)
+            if named and j.platform_client_id is None and j.client_code is None
+            else j
+            for j in jobs
+        ]
+    )
     mgr.create_audit_log(build_audit(case))
 
-    wanted = [r for r in case["rows"] if r["type"] in ("EVENT", "AUDIT_LOG")]
+    wanted = case["rows"]
     assert [r.type for r in rec.rows] == [w["type"] for w in wanted]
     for got, want in zip(rec.rows, wanted, strict=True):
         if want["id"] == "<tsid>":
@@ -157,11 +215,36 @@ def test_rows_match_the_vector(case: dict[str, Any], monkeypatch: pytest.MonkeyP
         assert got.updated_at == got.created_at
         assert got.payload_size == len(got.payload.encode("utf-8"))
         assert canonical(json.loads(got.payload)) == canonical(want["payload"])
-        if got.type == "EVENT":
+        if got.type in ("EVENT", "DISPATCH_JOB"):
             assert got.payload == want["payloadText"]
             assert got.payload_size == want["payload_size"]
+
+
+def load_invalid_jobs() -> list[dict[str, Any]]:
+    if not VECTOR.exists():
+        return []
+    return json.loads(VECTOR.read_text("utf-8"))["invalidDispatchJobs"]  # type: ignore[no-any-return]
+
+
+INVALID_JOBS = load_invalid_jobs()
+
+
+@pytest.mark.parametrize(
+    "spec", INVALID_JOBS, ids=[j["error"][:40] + str(i) for i, j in enumerate(INVALID_JOBS)]
+)
+def test_the_builder_refuses_the_vectors_invalid_dispatch_jobs(spec: dict[str, Any]) -> None:
+    job = build_dispatch_job(spec)
+    with pytest.raises(ValueError) as caught:
+        job.validate()
+    assert str(caught.value) == spec["error"]
+    rec = Recorder()
+    with pytest.raises(ValueError):
+        OutboxManager(rec, "acme").create_dispatch_job(job)
+    assert rec.rows == []
 
 
 def test_the_vector_has_the_cases_this_test_relies_on() -> None:
     assert len(CASES) >= 4
     assert any(c["events"] and c["audit"].get("data") for c in CASES)
+    assert sum(1 for c in CASES for r in c["rows"] if r["type"] == "DISPATCH_JOB") >= 4
+    assert len(INVALID_JOBS) >= 10

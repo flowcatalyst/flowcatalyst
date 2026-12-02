@@ -245,6 +245,7 @@ export type {
 } from "./outbox/index.js";
 export { CreateEventDto } from "./outbox/index.js";
 export { CreateDispatchJobDto, type DispatchMode } from "./outbox/index.js";
+export type { DispatchJobKind } from "./outbox/index.js";
 export { CreateAuditLogDto } from "./outbox/index.js";
 export type { OutboxManagerOptions } from "./outbox/index.js";
 

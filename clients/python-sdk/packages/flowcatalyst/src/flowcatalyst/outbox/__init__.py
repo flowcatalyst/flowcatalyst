@@ -18,6 +18,7 @@ from flowcatalyst.outbox.dto import (
     CreateAuditLogDto,
     CreateDispatchJobDto,
     CreateEventDto,
+    DispatchKind,
     DispatchMode,
 )
 from flowcatalyst.outbox.manager import AsyncOutboxManager, OutboxManager
@@ -43,6 +44,7 @@ __all__ = [
     "CreateEventDto",
     "DbApiOutboxDriver",
     "Dialect",
+    "DispatchKind",
     "DispatchMode",
     "MessageType",
     "OutboxDriver",

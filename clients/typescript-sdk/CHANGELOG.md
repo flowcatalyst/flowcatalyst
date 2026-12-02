@@ -6,11 +6,41 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
 ## Unreleased
 
 ### Added
+- `CreateDispatchJobDto.of(code, targetUrl)`: the framework write-path entry
+  point the shared outbox conformance vector pins (kind `TASK`, source = the
+  code's application segment, payload `{}` as `application/json`, `dataOnly`
+  false, no `timeoutSeconds` / `maxRetries` unless set), written in the
+  vector's member order and validated before it is written. New withers
+  `withId`, `withKind`, `withSource`, `withPayload(text, contentType)`,
+  `withJsonPayload`, `withPlatformClientId`, `withClientCode`,
+  `withSubscriptionId`, `withServiceAccountId`, `withDispatchPoolId`,
+  `withDescriptor`, plus `validate()`. A caller-chosen `id` is the job id and
+  the outbox row id; `OutboxManager` returns it. An `of` job that names no
+  client takes the manager's `clientCode` (none under `_platform`). Every
+  DISPATCH_JOB row and refusal in the vector is now checked from this SDK.
+  `create(source, code, targetUrl, payload, dispatchPoolId)` is unchanged:
+  same defaults (`dataOnly` true, `timeoutSeconds` 30, `maxRetries` 5), same
+  member order and bytes, same validation (qualified code only).
+- `DispatchJobKind` type. `toLong` / `fromLong` helpers in the TSID module
+  (BigInt) to decode / encode the 64-bit value.
 - `Delivery<T>` and `parseDelivery(rawBody)`: a typed delivery envelope and a
   validating parser (`DeliveryParseError` with a `code`). Also exported from the
   package root. Not for data-only subscriptions (raw payload, no envelope).
 
 ### Changed
+- TSID layout now matches the Go and Java SDKs: bits 63..22 are Unix-epoch
+  milliseconds (42 bits), bits 21..10 a 12-bit sequence (random start in each
+  new millisecond, +1 within it, borrowing the next millisecond after 4096, never
+  going backwards if the clock does), bits 9..0 10 random bits from
+  `crypto.getRandomValues`. Ids are now strictly increasing within a process
+  (previously 22 random bits since 2020-01-01, unordered within a millisecond).
+  Ordering note: the old layout counted milliseconds since 2020, the new one
+  since 1970, so every old id is numerically smaller than every new one; new ids
+  sort after all old ones and nothing breaks. `generate`, `generateWithPrefix`
+  and `isValid` are unchanged.
+- Type-only: `CreateDispatchJobDto.timeoutSeconds` / `maxRetries` are
+  `number | null` and `dispatchPoolId` is `string | null` (null on `of` jobs,
+  where the platform's defaults apply); `create` jobs always hold numbers/a pool.
 - `CreateEventDto.create(type, data)` takes any JSON value for `data`, strings
   included (was `Record<string, unknown>`; object callers still type-check).
   Objects and arrays are encoded exactly as before; strings, numbers, booleans

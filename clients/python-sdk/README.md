@@ -222,6 +222,16 @@ all. (PUSH rows are not supported.)
   row id, so a batch the poller sends again does not create a second event. An audit entry needs a
   `principal_id` (the platform refuses one without) and, for an application-scoped credential,
   an `application_code`.
+* Dispatch jobs have two entry points. `CreateDispatchJobDto.of(code, target_url)` is the
+  framework's shape (the Java SDK's `of`; what the shared conformance vector pins): kind `TASK`,
+  `source` the code's application segment, payload `{}` as `application/json`, `data_only` False,
+  and `timeout_seconds`, `max_retries`, `sequence`, `mode` left to the platform. The code only
+  needs `{application}:{rest}`; chain `with_kind`, `with_platform_client_id` / `with_client_code`,
+  `with_subscription_id`, `with_service_account_id`, `with_descriptor`, `with_id`, `with_payload`,
+  `with_json_payload` and the rest. `CreateDispatchJobDto.create(source, code, target_url,
+  payload, dispatch_pool_id)` keeps the TypeScript SDK's defaults (`data_only` True, timeout 30,
+  retries 5, four-segment code). The managers call `validate()` first, so a job the platform would
+  refuse is never stored; a job with an id uses it as the row id.
 * Event `data` is any JSON value. A dict or list is written as a **string holding the encoded
   JSON**; a str, number, bool or `None` is written as the JSON value itself, because the platform
   unwraps only an encoded object or array (an encoded scalar would arrive double-quoted). The cost:

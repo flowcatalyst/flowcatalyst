@@ -40,10 +40,20 @@ Additive: new parameters are keyword-only with defaults, so existing calls are u
   object. Values `json` cannot encode (and NaN/Infinity) raise `ValueError` when the DTO is created.
 - Row ids are TSIDs (the Go SDK's layout: Unix-epoch milliseconds, a 12-bit sequence above 10
   random bits, strictly increasing in a process); `deduplicationId` defaults to the row id.
+- Dispatch jobs: `CreateDispatchJobDto.of(code, target_url)` is the Java/Go entry point (kind
+  `TASK`, source the code's application segment, payload `{}` as `application/json`,
+  `data_only` False, no timeout or retries unless set, a `{application}:{rest}` code) with the
+  full set of withers: `with_id`, `with_kind`, `with_source`, `with_payload(text, content_type)`,
+  `with_json_payload`, `with_platform_client_id` (written as `clientId`), `with_client_code`,
+  `with_subscription_id`, `with_service_account_id`, `with_dispatch_pool_id`, `with_descriptor`.
+  `CreateDispatchJobDto.create(...)` and its defaults (`data_only` True, timeout 30, retries 5,
+  four-segment code) are unchanged. New `validate()` (the Java/Go messages) is called by the
+  managers before a job is written; a job's id, when set, is the row id, otherwise the row's TSID
+  is written as the job `id`. Payload members are written in the framework's order. New
+  `DispatchKind` type.
 - Not included: PUSH rows.
-- Held to the shared outbox vector (`pkg/fcsdk/outbox/testdata/conformance/outbox.json`) for EVENT
-  and AUDIT_LOG rows; its DISPATCH_JOB rows are in the Go/Java shape, which this TypeScript-shaped
-  DTO cannot express.
+- Held to the shared outbox vector (`pkg/fcsdk/outbox/testdata/conformance/outbox.json`) for
+  EVENT, DISPATCH_JOB and AUDIT_LOG rows (exact payload text), and its invalid dispatch jobs.
 - A Postgres integration test (`tests/test_outbox_postgres_integration.py`, marker `integration`)
   runs against a throwaway cluster when a Postgres server install and psycopg 3 are available
   (`FC_TEST_PG_BIN` names the `bin` directory); it skips otherwise.

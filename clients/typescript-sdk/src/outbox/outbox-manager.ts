@@ -104,15 +104,23 @@ export class OutboxManager {
 		return ids;
 	}
 
-	/** Create a single dispatch job in the outbox. Returns the generated TSID. */
+	/**
+	 * Create a single dispatch job in the outbox. Returns the job id, which is
+	 * also the row id: the one chosen with `withId`, else a generated TSID. A job
+	 * made with `CreateDispatchJobDto.of` is validated first (nothing is written
+	 * if it is refused) and, naming no client, takes this manager's `clientCode`
+	 * (none under `_platform`).
+	 */
 	async createDispatchJob(
 		job: CreateDispatchJobDto,
 		tx?: unknown,
 	): Promise<string> {
 		this.ensureClientId();
 
-		const id = generate();
-		const payload = JSON.stringify(job.toPayload());
+		const id = job.id ?? generate();
+		const payload = JSON.stringify(
+			job.withDefaultClientCode(this.clientCode).toPayload(id),
+		);
 
 		const message = this.buildMessage(
 			id,
@@ -126,7 +134,11 @@ export class OutboxManager {
 		return id;
 	}
 
-	/** Create multiple dispatch jobs in the outbox (batch). Returns the generated TSIDs. */
+	/**
+	 * Create multiple dispatch jobs in the outbox (batch). Returns the job ids
+	 * (see {@link createDispatchJob}); every job is validated before any row is
+	 * written.
+	 */
 	async createDispatchJobs(
 		jobs: CreateDispatchJobDto[],
 		tx?: unknown,
@@ -138,9 +150,11 @@ export class OutboxManager {
 		const messages: OutboxMessage[] = [];
 
 		for (const job of jobs) {
-			const id = generate();
+			const id = job.id ?? generate();
 			ids.push(id);
-			const payload = JSON.stringify(job.toPayload());
+			const payload = JSON.stringify(
+				job.withDefaultClientCode(this.clientCode).toPayload(id),
+			);
 
 			messages.push(
 				this.buildMessage(id, "DISPATCH_JOB", payload, job.messageGroup, null),

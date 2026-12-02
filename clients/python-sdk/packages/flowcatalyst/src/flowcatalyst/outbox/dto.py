@@ -8,11 +8,13 @@ platform's batch endpoints (``/api/events/batch``, ``/api/dispatch-jobs/batch``,
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Literal, cast
+from urllib.parse import urlsplit
 
 from flowcatalyst.outbox.qualified_code import assert_qualified_code
 
@@ -20,12 +22,17 @@ __all__ = [
     "CreateAuditLogDto",
     "CreateDispatchJobDto",
     "CreateEventDto",
+    "DispatchKind",
     "DispatchMode",
     "encode_json",
     "format_instant",
 ]
 
 DispatchMode = Literal["IMMEDIATE", "NEXT_ON_ERROR", "BLOCK_ON_ERROR"]
+DispatchKind = Literal["EVENT", "TASK"]
+
+_CODE = re.compile(r"[a-z][a-z0-9-]*:.+", re.DOTALL)
+_PLATFORM_ID = re.compile(r"[0-9A-Za-z_-]{1,17}")
 
 
 def encode_json(value: Any) -> str:
@@ -286,14 +293,29 @@ class CreateAuditLogDto:
 class CreateDispatchJobDto:
     """A dispatch job for ``/api/dispatch-jobs/batch``.
 
-    ``code`` must be a fully qualified ``application:subdomain:aggregate:action`` code: the
-    platform facets on its segments and resolves delivery signing credentials from the
-    application segment.
+    Two entry points:
+
+    * :meth:`of` (the Java SDK's ``of``, the shape the shared conformance vector pins): kind
+      ``TASK``, ``source`` the code's application segment, payload ``{}`` as
+      ``application/json``, ``data_only`` False, and ``timeout_seconds``, ``max_retries``,
+      ``sequence``, ``mode`` left to the platform. The code only has to be
+      ``{application}:{rest}`` (checked by :meth:`validate`, which the managers call).
+    * :meth:`create` (the TypeScript SDK's ``create``): ``data_only`` True, ``timeout_seconds``
+      30, ``max_retries`` 5, no kind (the platform's ``EVENT``). ``code`` must be a fully
+      qualified ``application:subdomain:aggregate:action`` code: the platform facets on its
+      segments and resolves delivery signing credentials from the application segment.
 
     ``payload`` is the body delivered to ``target_url``: a ``str`` is sent as is, a dict or list
     is JSON-encoded first.
 
-    >>> job = CreateDispatchJobDto.create(
+    >>> job = (
+    ...     CreateDispatchJobDto.of("ingest:orders:record", "https://api.example.com/records")
+    ...     .with_client_code("acme")
+    ...     .with_payload("a,b,c", "text/csv")
+    ...     .with_message_group("file-123")
+    ...     .with_sequence(7)
+    ... )
+    >>> legacy = CreateDispatchJobDto.create(
     ...     "order-service",
     ...     "shop:orders:order:process",
     ...     "https://api.example.com/webhook",
@@ -302,11 +324,11 @@ class CreateDispatchJobDto:
     ... ).with_timeout_seconds(60)
     """
 
-    source: str
+    source: str | None
     code: str
     target_url: str
-    payload: str
-    dispatch_pool_id: str
+    payload: str | None
+    dispatch_pool_id: str | None
     subject: str | None = None
     correlation_id: str | None = None
     event_id: str | None = None
@@ -317,15 +339,46 @@ class CreateDispatchJobDto:
     message_group: str | None = None
     mode: DispatchMode | None = None
     sequence: int | None = None
-    timeout_seconds: int = 30
-    max_retries: int = 5
+    timeout_seconds: int | None = 30
+    max_retries: int | None = 5
     idempotency_key: str | None = None
     external_id: str | None = None
     connection_id: str | None = None
     queue: str | None = None
+    id: str | None = None
+    kind: DispatchKind | None = None
+    platform_client_id: str | None = None
+    client_code: str | None = None
+    subscription_id: str | None = None
+    service_account_id: str | None = None
+    descriptor: str | None = None
+    qualified_code_required: bool = field(default=True, repr=False)
 
     def __post_init__(self) -> None:
-        assert_qualified_code(self.code, "Dispatch job code")
+        if self.qualified_code_required:
+            assert_qualified_code(self.code, "Dispatch job code")
+
+    @classmethod
+    def of(cls, code: str, target_url: str) -> CreateDispatchJobDto:
+        """A job for ``code`` delivered to ``target_url``, with the framework's defaults (class
+        doc). Nothing is checked until :meth:`validate` (the managers call it).
+
+        ``code`` is ``{application}:{rest}``, the application segment ``[a-z][a-z0-9-]*``, at
+        most 255 characters; ``target_url`` an absolute ``http(s)`` URL with a host and no user
+        info.
+        """
+        return cls(
+            source=None,
+            code=code,
+            target_url=target_url,
+            payload=None,
+            dispatch_pool_id=None,
+            kind="TASK",
+            data_only=False,
+            timeout_seconds=None,
+            max_retries=None,
+            qualified_code_required=False,
+        )
 
     @classmethod
     def create(
@@ -350,6 +403,33 @@ class CreateDispatchJobDto:
         """The metadata as a dict (a view of :attr:`metadata_pairs`)."""
         return dict(self.metadata_pairs)
 
+    def with_id(self, id: str) -> CreateDispatchJobDto:
+        """The job id, ``[0-9A-Za-z_-]{1,17}``. In the outbox the row id is the job id; when
+        unset the outbox generates a 13-character TSID for both, so a batch the poller sends
+        again creates a job with the same id."""
+        return replace(self, id=id)
+
+    def with_kind(self, kind: DispatchKind) -> CreateDispatchJobDto:
+        """``TASK`` (a command the application creates for one target) or ``EVENT`` (a job
+        fanned out from an event)."""
+        return replace(self, kind=kind)
+
+    def with_source(self, source: str) -> CreateDispatchJobDto:
+        """1 to 255 characters; when unset, the code's application segment."""
+        return replace(self, source=source)
+
+    def with_payload(self, payload: str, content_type: str) -> CreateDispatchJobDto:
+        """The delivered body and its content type (1 to 100 characters)."""
+        return replace(self, payload=payload, payload_content_type=content_type)
+
+    def with_json_payload(self, value: Any) -> CreateDispatchJobDto:
+        """The delivered body: ``value`` as compact JSON, ``application/json``.
+
+        Raises:
+            ValueError: ``value`` is not JSON-encodable.
+        """
+        return self.with_payload(encode_json(value), "application/json")
+
     def with_subject(self, subject: str) -> CreateDispatchJobDto:
         return replace(self, subject=subject)
 
@@ -357,7 +437,28 @@ class CreateDispatchJobDto:
         return replace(self, correlation_id=correlation_id)
 
     def with_event_id(self, event_id: str) -> CreateDispatchJobDto:
+        """The platform id of the event the job was made for."""
         return replace(self, event_id=event_id)
+
+    def with_platform_client_id(self, platform_client_id: str) -> CreateDispatchJobDto:
+        """The client by its platform id (written as ``clientId``, at most 17 characters). Set
+        this or :meth:`with_client_code`, not both."""
+        return replace(self, platform_client_id=platform_client_id)
+
+    def with_client_code(self, client_code: str) -> CreateDispatchJobDto:
+        """The client by its identifier (slug), which the platform resolves at ingest. An unknown
+        or unreachable code refuses the whole batch. Stripped when written."""
+        return replace(self, client_code=client_code)
+
+    def with_subscription_id(self, subscription_id: str) -> CreateDispatchJobDto:
+        return replace(self, subscription_id=subscription_id)
+
+    def with_service_account_id(self, service_account_id: str) -> CreateDispatchJobDto:
+        return replace(self, service_account_id=service_account_id)
+
+    def with_dispatch_pool_id(self, dispatch_pool_id: str) -> CreateDispatchJobDto:
+        """The platform id of the dispatch pool; unset uses the platform's default pool."""
+        return replace(self, dispatch_pool_id=dispatch_pool_id)
 
     def with_metadata(
         self, key_or_metadata: str | Mapping[str, str], value: str | None = None
@@ -381,6 +482,7 @@ class CreateDispatchJobDto:
         return replace(self, payload_content_type=payload_content_type)
 
     def with_data_only(self, data_only: bool) -> CreateDispatchJobDto:
+        """True: the target receives the payload alone; False: the platform's delivery envelope."""
         return replace(self, data_only=data_only)
 
     def with_message_group(self, message_group: str) -> CreateDispatchJobDto:
@@ -391,18 +493,22 @@ class CreateDispatchJobDto:
         return replace(self, mode=mode)
 
     def with_sequence(self, sequence: int) -> CreateDispatchJobDto:
+        """Order within the message group, at least 1 (the platform turns 0 into 99)."""
         return replace(self, sequence=sequence)
 
     def with_timeout_seconds(self, timeout_seconds: int) -> CreateDispatchJobDto:
+        """At least 1 (the platform turns 0 into its default, 30)."""
         return replace(self, timeout_seconds=timeout_seconds)
 
     def with_max_retries(self, max_retries: int) -> CreateDispatchJobDto:
+        """At least 1 (the platform turns 0 into its default, 3)."""
         return replace(self, max_retries=max_retries)
 
     def with_idempotency_key(self, idempotency_key: str) -> CreateDispatchJobDto:
         """Makes the create idempotent: the first job with a key, within its application (the
         code's first segment) and client, wins it; a repeat answers that job's id and creates
-        nothing. At most 100 characters."""
+        nothing. Written as given; not blank and at most 100 bytes of UTF-8 (an empty key is
+        left out)."""
         return replace(self, idempotency_key=idempotency_key)
 
     def with_external_id(self, external_id: str) -> CreateDispatchJobDto:
@@ -414,34 +520,139 @@ class CreateDispatchJobDto:
         return replace(self, connection_id=connection_id)
 
     def with_queue(self, queue: str) -> CreateDispatchJobDto:
-        """``DEFAULT`` or ``HIGH_PRIORITY``. Not validated here: the platform rejects an invalid
-        value."""
+        """``DEFAULT`` or ``HIGH_PRIORITY``, matched ignoring case (written upper-case). Unset
+        stays absent."""
         return replace(self, queue=queue)
 
-    def to_payload(self) -> dict[str, Any]:
-        """The batch item; ``None`` members are left out."""
+    def with_descriptor(self, descriptor: str) -> CreateDispatchJobDto:
+        """What the job is, in words, for the platform's dispatch-jobs grid (1 to 255
+        characters)."""
+        return replace(self, descriptor=descriptor)
+
+    def validate(self) -> None:
+        """Check the job against the batch endpoint's rules (the framework's write-path
+        contract 7a), so a row the platform would refuse terminally is never stored.
+
+        Raises:
+            ValueError: naming the first rule broken (messages as the Java and Go SDKs').
+        """
+        if _CODE.fullmatch(self.code) is None or len(self.code) > 255:
+            raise ValueError(
+                "dispatch job code must be {application}:{rest} "
+                f"(application [a-z][a-z0-9-]*), at most 255 characters: {self.code}"
+            )
+        if not _valid_target_url(self.target_url):
+            raise ValueError(
+                "dispatch job targetUrl must be an absolute http(s) URL with a host and no "
+                "user info"
+            )
+        if self.id is not None and _PLATFORM_ID.fullmatch(self.id) is None:
+            raise ValueError("id must match [0-9A-Za-z_-]{1,17}")
+        for name, value in (
+            ("eventId", self.event_id),
+            ("platformClientId", self.platform_client_id),
+            ("subscriptionId", self.subscription_id),
+            ("serviceAccountId", self.service_account_id),
+            ("connectionId", self.connection_id),
+            ("dispatchPoolId", self.dispatch_pool_id),
+        ):
+            if value is not None and _PLATFORM_ID.fullmatch(value) is None:
+                raise ValueError(f"{name} must match [0-9A-Za-z_-]{{1,17}}")
+        if self.platform_client_id is not None and self.client_code is not None:
+            raise ValueError(
+                "set platformClientId or clientCode, not both "
+                "(the platform ignores the code when an id is given)"
+            )
+        if self.client_code is not None and (
+            not self.client_code.strip() or len(self.client_code.strip()) > 100
+        ):
+            raise ValueError("clientCode must be 1 to 100 characters")
+        key = self.idempotency_key
+        if key and (not key.strip() or len(key.encode("utf-8")) > 100):
+            raise ValueError("idempotencyKey must not be blank and at most 100 bytes (UTF-8)")
+        for name, number in (
+            ("sequence", self.sequence),
+            ("timeoutSeconds", self.timeout_seconds),
+            ("maxRetries", self.max_retries),
+        ):
+            if number is not None and number < 1:
+                raise ValueError(
+                    f"{name} must be at least 1 (the platform turns 0 into its default)"
+                )
+        if self.source is not None and (not self.source.strip() or len(self.source) > 255):
+            raise ValueError("source must be 1 to 255 characters")
+        for name, text in (
+            ("messageGroup", self.message_group),
+            ("externalId", self.external_id),
+            ("subject", self.subject),
+            ("descriptor", self.descriptor),
+        ):
+            if text is not None and (not text.strip() or len(text) > 255):
+                raise ValueError(f"{name} must be 1 to 255 characters")
+        if self.queue is not None and self.queue.strip().upper() not in (
+            "DEFAULT",
+            "HIGH_PRIORITY",
+        ):
+            raise ValueError("queue must be DEFAULT or HIGH_PRIORITY")
+        if len(self.metadata_pairs) > 100:
+            raise ValueError("metadata must have at most 100 entries")
+        if any(not k.strip() for k, _ in self.metadata_pairs):
+            raise ValueError("metadata keys must not be blank")
+        if not self.payload_content_type or len(self.payload_content_type) > 100:
+            raise ValueError("payloadContentType must be 1 to 100 characters")
+
+    def to_payload(self, row_id: str | None = None) -> dict[str, Any]:
+        """The batch item, members in the framework's order; ``None`` members are left out.
+
+        ``id`` is the job id given with :meth:`with_id`, else ``row_id`` (the outbox row's id),
+        else absent (the platform mints one). A missing ``source`` is the code's application
+        segment and a missing payload is ``{}``.
+        """
         return _drop_none(
             {
-                "source": self.source,
+                "id": self.id if self.id is not None else row_id,
+                "kind": self.kind,
                 "code": self.code,
-                "targetUrl": self.target_url,
-                "payload": self.payload,
-                "payloadContentType": self.payload_content_type,
-                "dispatchPoolId": self.dispatch_pool_id,
+                "source": self.source if self.source is not None else self.code.split(":")[0],
                 "subject": self.subject,
-                "correlationId": self.correlation_id,
-                "eventId": self.event_id,
-                # The platform takes a list of {key, value}; an object fails the whole batch.
-                "metadata": [{"key": k, "value": v} for k, v in self.metadata_pairs] or None,
+                "targetUrl": self.target_url,
+                "payload": self.payload if self.payload is not None else "{}",
+                "payloadContentType": self.payload_content_type,
                 "dataOnly": self.data_only,
+                "externalId": self.external_id,
+                "eventId": self.event_id,
+                "correlationId": self.correlation_id,
+                "clientId": self.platform_client_id,
+                "clientCode": None if self.client_code is None else self.client_code.strip(),
+                "subscriptionId": self.subscription_id,
+                "serviceAccountId": self.service_account_id,
+                "dispatchPoolId": self.dispatch_pool_id,
                 "messageGroup": self.message_group,
                 "mode": self.mode,
                 "sequence": self.sequence,
                 "timeoutSeconds": self.timeout_seconds,
                 "maxRetries": self.max_retries,
-                "idempotencyKey": self.idempotency_key,
-                "externalId": self.external_id,
+                # The platform takes a list of {key, value}; an object fails the whole batch.
+                "metadata": [{"key": k, "value": v} for k, v in self.metadata_pairs] or None,
+                "queue": None if self.queue is None else self.queue.strip().upper(),
+                "descriptor": self.descriptor,
                 "connectionId": self.connection_id,
-                "queue": self.queue,
+                "idempotencyKey": self.idempotency_key or None,
             }
         )
+
+
+def _valid_target_url(raw: str | None) -> bool:
+    if not isinstance(raw, str):
+        return False
+    try:
+        parts = urlsplit(raw)
+        parts.port  # noqa: B018 - raises ValueError for a bad port
+    except ValueError:
+        return False
+    return (
+        parts.scheme.lower() in ("http", "https")
+        and bool(parts.netloc)
+        and "@" not in parts.netloc
+        and not parts.netloc.startswith(":")
+    )

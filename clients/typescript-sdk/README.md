@@ -69,6 +69,38 @@ Event `type`s and dispatch-job `code`s you write to the outbox must be fully
 qualified `application:subdomain:aggregate:action` strings (for example
 `shop:orders:order:created`); the SDK rejects bare codes.
 
+### Dispatch jobs: two entry points
+
+```typescript
+import { CreateDispatchJobDto, OutboxManager } from '@flowcatalyst/sdk';
+
+// `of(code, targetUrl)`: the framework's write-path defaults (kind TASK, source =
+// the code's application segment, payload `{}` as application/json, dataOnly
+// false; no timeoutSeconds / maxRetries / mode / sequence unless you set them,
+// so the platform's defaults apply). Validated before it is written; a job that
+// names no client takes the OutboxManager's `clientCode` (none under `_platform`).
+const job = CreateDispatchJobDto.of('ingest:orders:record', 'https://api.example.com/records')
+  .withId('rec_1')                       // the job id = the outbox row id (default: a TSID)
+  .withClientCode('acme')                // or .withPlatformClientId('0CLIENT0000001')
+  .withJsonPayload({ line: 7 })          // or .withPayload(csvLine, 'text/csv')
+  .withMessageGroup('file-123')
+  .withSequence(7)
+  .withDescriptor('ingest one record');
+
+// `create(source, code, targetUrl, payload, dispatchPoolId)`: the original entry
+// point, defaults unchanged (dataOnly true, timeoutSeconds 30, maxRetries 5, kind
+// left to the platform, which takes EVENT). Code must be `app:subdomain:aggregate:action`.
+const legacy = CreateDispatchJobDto.create('svc', 'shop:orders:order:process', 'https://api.example.com/hook', { orderId: '1' }, 'pool-1');
+```
+
+Both share the same `with*` methods, including `withKind`, `withSource`,
+`withSubscriptionId`, `withServiceAccountId`, `withPlatformClientId`,
+`withClientCode`, `withDispatchPoolId`, `withDescriptor`, `withDataOnly`,
+`withTimeoutSeconds` and `withMaxRetries`. The two differ only in their
+defaults, and `of` jobs are validated (`job.validate()` throws an `Error` naming
+the first broken rule; `OutboxManager` calls it before writing, so a refused job
+leaves no row).
+
 ### Event data: any JSON value
 
 `CreateEventDto.create(type, data)` accepts any JSON value for `data`: an

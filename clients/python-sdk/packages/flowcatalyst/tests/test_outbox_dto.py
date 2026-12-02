@@ -277,6 +277,57 @@ def test_dispatch_job_payload_defaults() -> None:
     }
 
 
+def test_dispatch_job_of_defaults() -> None:
+    j = CreateDispatchJobDto.of("shop:billing:export", "https://x.example/hook")
+    assert j.to_payload() == {
+        "kind": "TASK",
+        "code": "shop:billing:export",
+        "source": "shop",
+        "targetUrl": "https://x.example/hook",
+        "payload": "{}",
+        "payloadContentType": "application/json",
+        "dataOnly": False,
+    }
+    assert list(j.with_id("j1").to_payload()) == [
+        "id", "kind", "code", "source", "targetUrl", "payload", "payloadContentType", "dataOnly"
+    ]  # fmt: skip
+    # `of` takes a three-segment code; `create` still requires four.
+    CreateDispatchJobDto.of("shop:notify", "https://x").validate()
+    with pytest.raises(ValueError, match="fully qualified"):
+        CreateDispatchJobDto.create("s", "shop:notify", "https://x", {}, "p")
+
+
+def test_dispatch_job_create_defaults_are_unchanged() -> None:
+    p = CreateDispatchJobDto.create("s", "a:b:c:d", "https://x", "t", "pool").to_payload()
+    assert p["dataOnly"] is True
+    assert p["timeoutSeconds"] == 30
+    assert p["maxRetries"] == 5
+    assert "kind" not in p
+    assert "id" not in p
+
+
+def test_dispatch_job_of_withers() -> None:
+    p = (
+        CreateDispatchJobDto.of("shop:x", "https://x")
+        .with_kind("EVENT")
+        .with_platform_client_id("clt_1")
+        .with_subscription_id("sub_1")
+        .with_service_account_id("sa_1")
+        .with_descriptor("d")
+        .with_queue(" high_priority ")
+        .with_timeout_seconds(15)
+        .with_max_retries(4)
+        .to_payload()
+    )
+    assert p["kind"] == "EVENT"
+    assert p["clientId"] == "clt_1"
+    assert p["subscriptionId"] == "sub_1"
+    assert p["serviceAccountId"] == "sa_1"
+    assert p["descriptor"] == "d"
+    assert p["queue"] == "HIGH_PRIORITY"
+    assert (p["timeoutSeconds"], p["maxRetries"]) == (15, 4)
+
+
 def test_dispatch_job_string_payload_is_sent_as_is() -> None:
     j = CreateDispatchJobDto.create("s", "a:b:c:d", "https://x", "plain text", "p")
     assert j.payload == "plain text"

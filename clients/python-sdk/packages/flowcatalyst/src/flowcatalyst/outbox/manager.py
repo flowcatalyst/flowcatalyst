@@ -71,9 +71,9 @@ class _RowBuilder:
         )
 
     def _dispatch_job(self, job: CreateDispatchJobDto) -> OutboxMessage:
-        return self._message(
-            tsid.generate(), "DISPATCH_JOB", job.to_payload(), job.message_group, None
-        )
+        job.validate()
+        id_ = job.id if job.id is not None else tsid.generate()
+        return self._message(id_, "DISPATCH_JOB", job.to_payload(id_), job.message_group, None)
 
     def _audit_log(self, audit_log: CreateAuditLogDto) -> OutboxMessage:
         return self._message(
