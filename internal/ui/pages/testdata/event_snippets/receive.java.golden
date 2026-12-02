@@ -1,32 +1,14 @@
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.orders.events.sales.order.OrderPlacedData; // the Java tab
-import io.flowcatalyst.sdk.http.Json;
+import io.flowcatalyst.sdk.webhook.Delivery;
+import io.flowcatalyst.sdk.webhook.DeliveryParseException;
 import io.flowcatalyst.sdk.webhook.WebhookSignature;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import tools.jackson.databind.ObjectMapper;
 
 /** POST /webhooks/order-placed: a subscription's delivery of orders:sales:order:placed. */
 public final class OrderPlacedWebhook implements HttpHandler {
-
-    /** The body the platform POSTs (optional members are absent when empty). */
-    record Delivery(
-            String id, // the dispatch job id: the same on every retry, so handle the delivery idempotently on it
-            String type,
-            int attemptNumber,
-            String time,
-            String source,
-            String subject,
-            String correlationId,
-            String messageGroup,
-            String clientId,
-            String clientCode,
-            String dataContentType,
-            OrderPlacedData data) {}
-
-    // The SDK's Jackson 3 mapper: unknown members are ignored.
-    private static final ObjectMapper JSON = Json.newMapper();
 
     private final String signingSecret = System.getenv("FLOWCATALYST_SIGNING_SECRET");
 
@@ -44,8 +26,18 @@ public final class OrderPlacedWebhook implements HttpHandler {
             respond(exchange, 401, "{\"error\":\"" + invalid.code() + "\"}");
             return;
         }
-        Delivery delivery = JSON.readValue(rawBody, Delivery.class);
-        // ... handle delivery.data(), idempotently on delivery.id() ...
+        // The envelope: id, type, attemptNumber, time, source, subject, messageGroup,
+        // clientId, clientCode and data, read into the generated type.
+        Delivery<OrderPlacedData> delivery;
+        try {
+            delivery = Delivery.parse(rawBody, OrderPlacedData.class);
+        } catch (DeliveryParseException e) {
+            // The payload does not fit the type: retrying cannot help.
+            exchange.getResponseHeaders().set("FlowCatalyst-Outcome", "reject");
+            respond(exchange, 422, "{\"error\":\"" + e.code() + "\"}");
+            return;
+        }
+        // ... handle delivery.data(), idempotently on delivery.id() (the dispatch job id: the same on every retry, so handle the delivery idempotently on it) ...
 
         // Answer 2xx when done (an empty body or {"ack": true}).
         // Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with

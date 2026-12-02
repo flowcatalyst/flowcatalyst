@@ -94,7 +94,7 @@ func TestEventSnippetGolden(t *testing.T) {
 	in := snippetOrderInput(t, true)
 	for name, text := range map[string]string{
 		"send.ts": snipSendTypeScript(in), "send.php": snipSendLaravel(in), "send.java": snipSendJava(in),
-		"send.go": snipSendGo(in), "send.sh": snipSendHTTP(in),
+		"send.go": snipSendGo(in), "send.py": snipSendPython(in), "send.sh": snipSendHTTP(in),
 		"delivery.http": snipDeliveryRequest(in), "receive.ts": snipReceiveTypeScript(in), "receive.php": snipReceiveLaravel(in),
 		"receive.java": snipReceiveJava(in), "receive.go": snipReceiveGo(in), "receive.py": snipReceivePython(in),
 	} {
@@ -203,7 +203,7 @@ func TestEventSnippetsEverySchema(t *testing.T) {
 			in := newSnippetInput(code, true, snipGenerate(string(src), code))
 			for _, s := range []string{
 				snipSendTypeScript(in), snipSendLaravel(in), snipSendJava(in), snipReceiveTypeScript(in),
-				snipReceiveLaravel(in), snipReceiveJava(in), snipReceivePython(in),
+				snipReceiveLaravel(in), snipReceiveJava(in), snipReceivePython(in), snipSendPython(in),
 			} {
 				if !strings.Contains(s, code) && !strings.Contains(s, in.webhookPath()) {
 					t.Errorf("%s: a snippet names neither the event nor its route:\n%s", name, s)

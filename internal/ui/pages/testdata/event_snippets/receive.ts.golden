@@ -1,22 +1,6 @@
 import express from "express";
-import { verifyDeliverySignature, WebhookSignatureError } from "@flowcatalyst/sdk";
+import { parseDelivery, verifyDeliverySignature, WebhookSignatureError } from "@flowcatalyst/sdk";
 import type { OrderPlacedData } from "./events"; // the TypeScript tab
-
-/** The body the platform POSTs (optional members are absent when empty). */
-interface Delivery<T> {
-  id: string; // the dispatch job id: the same on every retry, so handle the delivery idempotently on it
-  type: string;
-  attemptNumber: number;
-  time: string;
-  source?: string;
-  subject?: string;
-  correlationId?: string;
-  messageGroup?: string;
-  clientId?: string;
-  clientCode?: string;
-  dataContentType?: string;
-  data: T;
-}
 
 const app = express();
 
@@ -40,8 +24,10 @@ app.post("/webhooks/order-placed", express.raw({ type: "*/*" }), async (req, res
     throw err;
   }
 
-  const delivery = JSON.parse(rawBody.toString("utf8")) as Delivery<OrderPlacedData>;
-  // ... handle delivery.data, idempotently on delivery.id ...
+  // The envelope: id, type, attemptNumber, time, source, subject, messageGroup,
+  // clientId, clientCode and data (the type of data is your assertion).
+  const delivery = parseDelivery<OrderPlacedData>(rawBody);
+  // ... handle delivery.data, idempotently on delivery.id (the dispatch job id: the same on every retry, so handle the delivery idempotently on it) ...
 
   // Answer 2xx when done (an empty body or {"ack": true}).
   // Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with

@@ -332,11 +332,16 @@ and `EventTypeAddSchemaPage`.
   `allOf` and nullable types handled), better than the SPA's naive walk (owner, 2026-12-02).
 - **Samples, send and receive** (beyond the SPA, owner 2026-12-02; `event_snippets*.go`,
   `event_snippets.templ`): the drawer shows the CURRENT JSON Schema version's samples inline, a
-  "Send this event" section (TypeScript, Laravel, Java and Go through each SDK's transactional
-  outbox, plus `POST /api/events`) and a "Receive this event" section (the delivery request the
-  platform sends, a webhook handler per SDK that verifies the signature and decodes into the
-  generated type, and what each answer does). The developer portal's event-types tab mounts the
-  same send and receive sections. The older versions keep the viewer dialog.
+  "Send this event" section (TypeScript, Laravel, Java, Go and Python through each SDK's
+  transactional outbox, plus `POST /api/events`) and a "Receive this event" section (the delivery
+  request the platform sends, a webhook handler per SDK that verifies the signature with the SDK's
+  verifier and reads the body with the SDK's delivery envelope, `parseDelivery` /
+  `Delivery::fromRequest` / `Delivery.parse` / `webhook.ParseDelivery` / `parse_delivery`, into the
+  generated type, and what each answer does). A payload that is not an object (a string, number or
+  list) is sent and read as the plain value, since the generated types describe objects. The
+  snippets use SDK APIs added on 2026-12-02 (unreleased until the next SDK releases). The developer
+  portal's event-types tab mounts the same send and receive sections. The older versions keep the
+  viewer dialog.
 - **Export Schemas** downloads the zip the SPA builds in the browser, for the view the user is on
   (filters **and** search, all pages); with nothing to export it redirects with the warn flash.
 - **Add schema**: the SPA's fields: version (suggested as the SPA does), MIME type, schema type and the

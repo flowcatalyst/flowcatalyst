@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -10,23 +9,6 @@ import (
 
 	"example.com/yourapp/events/order" // the Go tab
 )
-
-// delivery is the body the platform POSTs (optional members are absent when
-// empty).
-type delivery struct {
-	ID              string                `json:"id"` // the dispatch job id: the same on every retry, so handle the delivery idempotently on it
-	Type            string                `json:"type"`
-	AttemptNumber   int                   `json:"attemptNumber"`
-	Time            string                `json:"time"`
-	Source          string                `json:"source"`
-	Subject         string                `json:"subject"`
-	CorrelationID   string                `json:"correlationId"`
-	MessageGroup    string                `json:"messageGroup"`
-	ClientID        string                `json:"clientId"`
-	ClientCode      string                `json:"clientCode"`
-	DataContentType string                `json:"dataContentType"`
-	Data            order.OrderPlacedData `json:"data"`
-}
 
 func main() {
 	v, err := webhook.ValidatorFromEnv() // FLOWCATALYST_SIGNING_SECRET
@@ -47,14 +29,17 @@ func main() {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
-		var d delivery
-		if err := json.Unmarshal(body, &d); err != nil {
+		// The envelope: ID, Type, AttemptNumber, Time, Source, Subject,
+		// MessageGroup, ClientID, ClientCode and Data, read into the generated type.
+		d, err := webhook.ParseDelivery[order.OrderPlacedData](body)
+		if err != nil {
 			// The payload does not fit the type: retrying cannot help.
 			w.Header().Set("FlowCatalyst-Outcome", "reject")
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		// ... handle d.Data, idempotently on d.ID ...
+		log.Printf("%s: attempt %d", d.Type, d.AttemptNumber)
+		// ... handle d.Data, idempotently on d.ID (the dispatch job id: the same on every retry, so handle the delivery idempotently on it) ...
 
 		// Answer 2xx when done (an empty body or {"ack": true}).
 		// Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with

@@ -10,18 +10,21 @@ import (
 // its SDK has:
 //
 //   - TypeScript: OutboxManager, PgOutboxDriver.withTransaction and
-//     CreateEventDto (clients/typescript-sdk/src/outbox); verifyDeliverySignature
-//     and WebhookSignatureError (src/webhook/signature.ts).
+//     CreateEventDto (clients/typescript-sdk/src/outbox); verifyDeliverySignature,
+//     WebhookSignatureError and parseDelivery (src/webhook).
 //   - Laravel: the Outbox facade (OutboxManager::createEvent) and
 //     CreateEventDto (clients/laravel-sdk/src/Outbox); the flowcatalyst.webhook
-//     middleware (Http/Middleware/ValidateWebhookSignature).
+//     middleware (Http/Middleware/ValidateWebhookSignature) and
+//     Webhook\Delivery::fromRequest.
 //   - Java: JdbcOutboxDriver.withTransaction, OutboxManager, CreateEventDto
-//     (io.flowcatalyst.sdk.outbox); WebhookSignature.check (…sdk.webhook) and
-//     the SDK's Jackson 3 mapper, Json.newMapper (…sdk.http).
+//     (io.flowcatalyst.sdk.outbox); WebhookSignature.check and Delivery.parse
+//     (…sdk.webhook).
 //   - Go: outboxsql.NewWriter / Writer.WriteEvent with a usecase.DomainEvent
 //     (pkg/fcsdk/outboxsql, examples/outbox-sql); webhook.ValidatorFromEnv /
-//     Validator.Validate (pkg/fcsdk/webhook).
-//   - Python: no webhook helper in the SDK; the snippet verifies by hand.
+//     Validator.Validate and ParseDelivery (pkg/fcsdk/webhook).
+//   - Python: OutboxManager, DbApiOutboxDriver and CreateEventDto
+//     (flowcatalyst.outbox) on psycopg 3; verify_delivery_signature,
+//     WebhookSignatureError and parse_delivery (flowcatalyst.webhook).
 //
 // The delivery they receive is POST /api/dispatch/process's request to the
 // subscription's target (internal/platform/dispatchjob/processing:
@@ -203,9 +206,9 @@ driver.withTransaction(tx -> {
 // per line with its name in a comment.
 func snipJavaConstruct(in snippetInput, j *snipJava) string {
 	if in.JavaClass == "" {
-		j.usesMap = true
 		if in.Data.kind != jObj {
-			return "Map.of()"
+			// The payload is not an object: any JSON value is event data.
+			return j.any(in.Data, "")
 		}
 		return j.mapOf("Object", in.Data, "")
 	}
@@ -231,7 +234,12 @@ func snipSendGo(in snippetInput) string {
 		return "// The Go types could not be generated for this schema (see the Go tab).\n"
 	}
 	name := snipGoEventName(ts.root)
-	literal := ts.rootLiteral(in.Data)
+	literal, dataType, imp := ts.rootLiteral(in.Data), ts.qual+"."+ts.root, "\n\t"+snipGoImport(in)+" // the Go tab\n"
+	if in.Data.kind != jObj {
+		// The payload is not an object: the generated type describes one,
+		// so the event carries the plain value.
+		literal, dataType, imp = snipGoAny(in.Data), "any", ""
+	}
 	subject, group := `""`, `""`
 	if in.Subject != "" {
 		segs := strings.Split(in.Code, ":")
@@ -249,15 +257,13 @@ import (
 
 	"github.com/flowcatalyst/go-sdk/outboxsql"
 	"github.com/flowcatalyst/go-sdk/tsid"
-
-	` + snipGoImport(in) + ` // the Go tab
-)
+` + imp + `)
 
 // ` + name + ` is the ` + in.Code + ` event, a usecase.DomainEvent.
 type ` + name + ` struct {
 	id, entityID string
 	at           time.Time
-	data         ` + ts.qual + `.` + ts.root + `
+	data         ` + dataType + `
 }
 
 func (e ` + name + `) EventID() string       { return e.id }
@@ -321,6 +327,54 @@ func snipGoImport(in snippetInput) string {
 
 // snipSendHTTP is POST /api/events (event/api.CreateEventRequest): eventType,
 // source, subject, messageGroup, clientId and data.
+func snipSendPython(in snippetInput) string {
+	var b strings.Builder
+	b.WriteString(`import os
+
+import psycopg
+from flowcatalyst import CreateEventDto, DbApiOutboxDriver, OutboxManager
+
+`)
+	if in.PyClass != "" {
+		b.WriteString("# Shaped like " + in.PyClass + " (the Python tab).\n")
+	}
+	b.WriteString(snipPyDataDecl(in.Data) + ` = ` + snipPy(in.Data, "") + `
+
+# The row commits (or rolls back) with your own writes; the outbox poller
+# (fcdev outbox locally) forwards it to FlowCatalyst.
+with psycopg.connect(os.environ["DATABASE_URL"]) as conn:  # leaving the block commits, or rolls back
+    # conn.execute("UPDATE ... WHERE id = %s", (id,))
+    # The outbox rows' client_id: your platform client id.
+    outbox = OutboxManager(DbApiOutboxDriver(conn, "postgres"), client_id=` + snipJSON(snipClientID) + `)
+    outbox.create_event(
+        CreateEventDto.create(` + snipJSON(in.Code) + `, data)`)
+	if in.Source != "" {
+		b.WriteString("\n        .with_source(" + snipJSON(in.Source) + ")")
+	}
+	if in.Subject != "" {
+		b.WriteString("\n        .with_subject(" + snipJSON(in.Subject) + ")")
+		b.WriteString("\n        .with_message_group(" + snipJSON(in.Group) + ")")
+	}
+	if in.ClientScoped {
+		b.WriteString("\n        # the client the event belongs to\n        .with_client_code(" + snipJSON(snipClientCode) + ")")
+	}
+	b.WriteString("\n    )\n")
+	return b.String()
+}
+
+// snipPyDataDecl names the payload variable, annotated when it is a dict or
+// list (a type checker cannot infer one from empty or mixed members).
+func snipPyDataDecl(n *jnode) string {
+	switch n.kind {
+	case jObj:
+		return "data: dict[str, object]"
+	case jArr:
+		return "data: list[object]"
+	case jNull, jBool, jNum, jStr:
+	}
+	return "data"
+}
+
 func snipSendHTTP(in snippetInput) string {
 	var b strings.Builder
 	b.WriteString(`# A service account's access token (client_credentials at
@@ -415,24 +469,8 @@ func snipDeliveryRequest(in snippetInput) string {
 
 func snipReceiveTypeScript(in snippetInput) string {
 	return `import express from "express";
-import { verifyDeliverySignature, WebhookSignatureError } from "@flowcatalyst/sdk";
+import { parseDelivery, verifyDeliverySignature, WebhookSignatureError } from "@flowcatalyst/sdk";
 ` + snipTSImport(in) + `
-/** The body the platform POSTs (optional members are absent when empty). */
-interface Delivery<T> {
-  id: string; // ` + snipIDComment + `
-  type: string;
-  attemptNumber: number;
-  time: string;
-  source?: string;
-  subject?: string;
-  correlationId?: string;
-  messageGroup?: string;
-  clientId?: string;
-  clientCode?: string;
-  dataContentType?: string;
-  data: T;
-}
-
 const app = express();
 
 // The signature covers the raw body: read the bytes, verify, then parse.
@@ -453,8 +491,10 @@ app.post(` + snipJSON(in.webhookPath()) + `, express.raw({ type: "*/*" }), async
     throw err;
   }
 
-  const delivery = JSON.parse(rawBody.toString("utf8")) as Delivery<` + snipTSDataType(in) + `>;
-  // ... handle delivery.data, idempotently on delivery.id ...
+  // The envelope: id, type, attemptNumber, time, source, subject, messageGroup,
+  // clientId, clientCode and data (the type of data is your assertion).
+  const delivery = parseDelivery<` + snipTSDataType(in) + `>(rawBody);
+  // ... handle delivery.data, idempotently on delivery.id (` + snipIDComment + `) ...
 
 ` + snipComment("//", "  ", snipAnswerComment) + `  res.json({ ack: true });
 });
@@ -474,19 +514,20 @@ Route::post(` + snipPHPString(in.webhookPath()) + `, ` + class + `::class)
     ->middleware('flowcatalyst.webhook');
 
 // app/Http/Controllers/` + class + `.php
-` + snipPHPUse(in) + `use Illuminate\Http\JsonResponse;
+` + snipPHPUse(in) + `use FlowCatalyst\Webhook\Delivery;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class ` + class + `
 {
     public function __invoke(Request $request): JsonResponse
     {
-        // The body: id, type, attemptNumber, time, source, subject,
-        // messageGroup, clientId, clientCode and data.
-        $jobId = $request->json('id'); // ` + snipIDComment + `
+        // The envelope: id, type, attemptNumber, time, source, subject,
+        // messageGroup, clientId, clientCode and data (decoded to arrays).
+        $delivery = Delivery::fromRequest($request);
         $data = ` + snipPHPReceiveData(in) + `;
 
-        // ... handle $data, idempotently on $jobId ...
+        // ... handle $data, idempotently on $delivery->id (` + snipIDComment + `) ...
 
 ` + snipComment("//", "        ", snipAnswerComment) + `        return response()->json(['ack' => true]);
     }
@@ -506,32 +547,14 @@ func snipReceiveJava(in snippetInput) string {
 	class := snipTypeStem(in.JavaClass) + "Webhook"
 	return `import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
-` + snipJavaImport(in) + `import io.flowcatalyst.sdk.http.Json;
+` + snipJavaImport(in) + `import io.flowcatalyst.sdk.webhook.Delivery;
+import io.flowcatalyst.sdk.webhook.DeliveryParseException;
 import io.flowcatalyst.sdk.webhook.WebhookSignature;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import tools.jackson.databind.ObjectMapper;
 
 /** POST ` + in.webhookPath() + `: a subscription's delivery of ` + in.Code + `. */
 public final class ` + class + ` implements HttpHandler {
-
-    /** The body the platform POSTs (optional members are absent when empty). */
-    record Delivery(
-            String id, // ` + snipIDComment + `
-            String type,
-            int attemptNumber,
-            String time,
-            String source,
-            String subject,
-            String correlationId,
-            String messageGroup,
-            String clientId,
-            String clientCode,
-            String dataContentType,
-            ` + snipJavaDataType(in) + ` data) {}
-
-    // The SDK's Jackson 3 mapper: unknown members are ignored.
-    private static final ObjectMapper JSON = Json.newMapper();
 
     private final String signingSecret = System.getenv("FLOWCATALYST_SIGNING_SECRET");
 
@@ -547,8 +570,18 @@ public final class ` + class + ` implements HttpHandler {
 ` + snipComment("//", "            ", snipSignatureReject) + `            respond(exchange, 401, "{\"error\":\"" + invalid.code() + "\"}");
             return;
         }
-        Delivery delivery = JSON.readValue(rawBody, Delivery.class);
-        // ... handle delivery.data(), idempotently on delivery.id() ...
+        // The envelope: id, type, attemptNumber, time, source, subject, messageGroup,
+        // clientId, clientCode and data, read into the generated type.
+        Delivery<` + snipJavaDataType(in) + `> delivery;
+        try {
+            delivery = ` + snipJavaParse(in) + `;
+        } catch (DeliveryParseException e) {
+            // The payload does not fit the type: retrying cannot help.
+            exchange.getResponseHeaders().set("FlowCatalyst-Outcome", "reject");
+            respond(exchange, 422, "{\"error\":\"" + e.code() + "\"}");
+            return;
+        }
+        // ... handle delivery.data(), idempotently on delivery.id() (` + snipIDComment + `) ...
 
 ` + snipComment("//", "        ", snipAnswerComment) + `        respond(exchange, 200, "{\"ack\":true}");
     }
@@ -570,35 +603,19 @@ func snipReceiveGo(in snippetInput) string {
 	if ts == nil {
 		return "// The Go types could not be generated for this schema (see the Go tab).\n"
 	}
+	dataType, imp := ts.qual+"."+ts.root, "\n\t"+snipGoImport(in)+" // the Go tab\n"
+	if in.Data.kind != jObj {
+		dataType, imp = "any", ""
+	}
 	return snipGofmt(`package main
 
 import (
-	"encoding/json"
 	"io"
 	"log"
 	"net/http"
 
 	"github.com/flowcatalyst/go-sdk/webhook"
-
-	` + snipGoImport(in) + ` // the Go tab
-)
-
-// delivery is the body the platform POSTs (optional members are absent when
-// empty).
-type delivery struct {
-	ID              string ` + "`json:\"id\"`" + ` // ` + snipIDComment + `
-	Type            string ` + "`json:\"type\"`" + `
-	AttemptNumber   int    ` + "`json:\"attemptNumber\"`" + `
-	Time            string ` + "`json:\"time\"`" + `
-	Source          string ` + "`json:\"source\"`" + `
-	Subject         string ` + "`json:\"subject\"`" + `
-	CorrelationID   string ` + "`json:\"correlationId\"`" + `
-	MessageGroup    string ` + "`json:\"messageGroup\"`" + `
-	ClientID        string ` + "`json:\"clientId\"`" + `
-	ClientCode      string ` + "`json:\"clientCode\"`" + `
-	DataContentType string ` + "`json:\"dataContentType\"`" + `
-	Data            ` + ts.qual + `.` + ts.root + " `json:\"data\"`" + `
-}
+` + imp + `)
 
 func main() {
 	v, err := webhook.ValidatorFromEnv() // FLOWCATALYST_SIGNING_SECRET
@@ -617,14 +634,17 @@ func main() {
 ` + snipComment("//", "\t\t\t", snipSignatureReject) + `			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
-		var d delivery
-		if err := json.Unmarshal(body, &d); err != nil {
+		// The envelope: ID, Type, AttemptNumber, Time, Source, Subject,
+		// MessageGroup, ClientID, ClientCode and Data, read into the generated type.
+		d, err := webhook.ParseDelivery[` + dataType + `](body)
+		if err != nil {
 			// The payload does not fit the type: retrying cannot help.
 			w.Header().Set("FlowCatalyst-Outcome", "reject")
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		// ... handle d.Data, idempotently on d.ID ...
+		log.Printf("%s: attempt %d", d.Type, d.AttemptNumber)
+		// ... handle d.Data, idempotently on d.ID (` + snipIDComment + `) ...
 
 ` + snipComment("//", "\t\t", snipAnswerComment) + `		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(` + "`{\"ack\":true}`" + `))
@@ -635,46 +655,33 @@ func main() {
 }
 
 func snipReceivePython(in snippetInput) string {
-	return `# The Python SDK has no webhook verifier yet: this checks the platform's
-# signature by hand (HMAC-SHA256 over the timestamp header + the raw body,
-# 5-minute replay window), as the other SDKs' verifiers do.
-import hashlib
-import hmac
-import json
-import os
-from datetime import datetime, timezone
+	return `import os
 
 from flask import Flask, jsonify, request
+from flowcatalyst import WebhookSignatureError, parse_delivery, verify_delivery_signature
 
 ` + snipPyImport(in) + `
 app = Flask(__name__)
 SIGNING_SECRET = os.environ["FLOWCATALYST_SIGNING_SECRET"]
 
 
-def verify_delivery(raw_body: bytes, signature: str | None, timestamp: str | None) -> bool:
-    if not signature or not timestamp:
-        return False
-    try:
-        sent = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    age = (datetime.now(timezone.utc) - sent).total_seconds()
-    if age > 300 or age < -60:
-        return False
-    expected = hmac.new(SIGNING_SECRET.encode(), timestamp.encode() + raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature.lower())
-
-
 @app.post(` + snipJSON(in.webhookPath()) + `)
 def receive():
     raw_body = request.get_data()  # the raw bytes: the signature covers them exactly
-    if not verify_delivery(raw_body, request.headers.get("X-FlowCatalyst-Signature"),
-                           request.headers.get("X-FlowCatalyst-Timestamp")):
-` + snipComment("#", "        ", snipSignatureReject) + `        return jsonify(error="invalid signature"), 401
-    delivery = json.loads(raw_body)
-    job_id = delivery["id"]  # ` + snipIDComment + `
+    try:
+        verify_delivery_signature(
+            raw_body,
+            request.headers.get("X-FlowCatalyst-Signature"),
+            request.headers.get("X-FlowCatalyst-Timestamp"),
+            SIGNING_SECRET,
+        )
+    except WebhookSignatureError as err:
+` + snipComment("#", "        ", snipSignatureReject) + `        return jsonify(error=err.code), 401
+    # The envelope: id, type, attempt_number, time, source, subject, message_group,
+    # client_id, client_code and data.
+    delivery = parse_delivery(raw_body)
     data = ` + snipPyData(in) + `
-    # ... handle data, idempotently on job_id ...
+    # ... handle data, idempotently on delivery.id (` + snipIDComment + `) ...
 
 ` + snipComment("#", "    ", snipAnswerComment) + `    return jsonify(ack=True)
 `
@@ -698,6 +705,9 @@ func snipTSSatisfies(in snippetInput) string {
 }
 
 func snipTSDataType(in snippetInput) string {
+	if in.Data.kind != jObj {
+		return "unknown"
+	}
 	if in.TSType == "" {
 		return "Record<string, unknown>"
 	}
@@ -712,6 +722,10 @@ func snipPHPUse(in snippetInput) string {
 }
 
 func snipPHPData(in snippetInput) string {
+	if in.Data.kind != jObj && in.Data.kind != jArr {
+		// A PHP string is taken as the JSON text itself: encode the value.
+		return "json_encode($data)"
+	}
 	if in.PHPClass == "" {
 		return "$data"
 	}
@@ -720,9 +734,9 @@ func snipPHPData(in snippetInput) string {
 
 func snipPHPReceiveData(in snippetInput) string {
 	if in.PHPClass == "" {
-		return "$request->json('data')"
+		return "$delivery->data"
 	}
-	return in.PHPClass + "::fromArray($request->json('data'))"
+	return in.PHPClass + "::fromArray($delivery->data)"
 }
 
 func snipJavaImport(in snippetInput) string {
@@ -734,6 +748,9 @@ func snipJavaImport(in snippetInput) string {
 
 func snipJavaDataDecl(in snippetInput) string {
 	if in.JavaClass == "" {
+		if in.Data.kind != jObj {
+			return "Object data"
+		}
 		return "Map<String, Object> data"
 	}
 	return "var data"
@@ -746,7 +763,22 @@ func snipJavaData(in snippetInput) string {
 	return "data.toMap()"
 }
 
+// snipJavaParse reads the delivery with its data as the generated class, or
+// as a map when there is none.
+func snipJavaParse(in snippetInput) string {
+	if in.Data.kind != jObj {
+		return "Delivery.parse(rawBody)"
+	}
+	if in.JavaClass == "" {
+		return "Delivery.parse(rawBody, new tools.jackson.core.type.TypeReference<>() {})"
+	}
+	return "Delivery.parse(rawBody, " + in.JavaClass + ".class)"
+}
+
 func snipJavaDataType(in snippetInput) string {
+	if in.Data.kind != jObj {
+		return "tools.jackson.databind.JsonNode"
+	}
 	if in.JavaClass == "" {
 		return "java.util.Map<String, Object>"
 	}
@@ -762,7 +794,7 @@ func snipPyImport(in snippetInput) string {
 
 func snipPyData(in snippetInput) string {
 	if in.PyClass == "" {
-		return `delivery["data"]`
+		return `delivery.data`
 	}
-	return in.PyClass + `.from_dict(delivery["data"])`
+	return in.PyClass + `.from_dict(delivery.data)`
 }

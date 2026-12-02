@@ -1,0 +1,46 @@
+import os
+
+import psycopg
+from flowcatalyst import CreateEventDto, DbApiOutboxDriver, OutboxManager
+
+# Shaped like OrderPlacedData (the Python tab).
+data: dict[str, object] = {
+    "orderId": "ord_0HZXEQ5Y8JY5Z",
+    "customerId": "0HZXEQ5Y8JY5Z",
+    "status": "PLACED",
+    "total": 129.95,
+    "currency": "EUR",
+    "placedAt": "2026-03-14T09:30:00Z",
+    "lines": [
+        {
+            "sku": "SKU-42",
+            "quantity": 2,
+            "unitPrice": 0,
+        },
+    ],
+    "shippingAddress": {
+        "street": "string",
+        "city": "string",
+        "postcode": "string",
+    },
+    "giftNote": "string",
+    "attributes": {
+        "key": "string",
+    },
+    "express": True,
+}
+
+# The row commits (or rolls back) with your own writes; the outbox poller
+# (fcdev outbox locally) forwards it to FlowCatalyst.
+with psycopg.connect(os.environ["DATABASE_URL"]) as conn:  # leaving the block commits, or rolls back
+    # conn.execute("UPDATE ... WHERE id = %s", (id,))
+    # The outbox rows' client_id: your platform client id.
+    outbox = OutboxManager(DbApiOutboxDriver(conn, "postgres"), client_id="clt_0HZXEQ5Y8JY5Z")
+    outbox.create_event(
+        CreateEventDto.create("orders:sales:order:placed", data)
+        .with_source("orders:sales")
+        .with_subject("sales.order.ord_0HZXEQ5Y8JY5Z")
+        .with_message_group("sales:order:ord_0HZXEQ5Y8JY5Z")
+        # the client the event belongs to
+        .with_client_code("acme")
+    )

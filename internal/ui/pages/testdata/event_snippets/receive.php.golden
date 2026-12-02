@@ -10,6 +10,7 @@ Route::post('/webhooks/order-placed', OrderPlacedWebhook::class)
 
 // app/Http/Controllers/OrderPlacedWebhook.php
 use Flowcatalyst\Events\Orders\Sales\Order\OrderPlacedData; // the PHP tab
+use FlowCatalyst\Webhook\Delivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -17,12 +18,12 @@ final class OrderPlacedWebhook
 {
     public function __invoke(Request $request): JsonResponse
     {
-        // The body: id, type, attemptNumber, time, source, subject,
-        // messageGroup, clientId, clientCode and data.
-        $jobId = $request->json('id'); // the dispatch job id: the same on every retry, so handle the delivery idempotently on it
-        $data = OrderPlacedData::fromArray($request->json('data'));
+        // The envelope: id, type, attemptNumber, time, source, subject,
+        // messageGroup, clientId, clientCode and data (decoded to arrays).
+        $delivery = Delivery::fromRequest($request);
+        $data = OrderPlacedData::fromArray($delivery->data);
 
-        // ... handle $data, idempotently on $jobId ...
+        // ... handle $data, idempotently on $delivery->id (the dispatch job id: the same on every retry, so handle the delivery idempotently on it) ...
 
         // Answer 2xx when done (an empty body or {"ack": true}).
         // Not now: 2xx {"ack": false, "notBefore": "<RFC 3339>", "delaySeconds": n}, or 429 with

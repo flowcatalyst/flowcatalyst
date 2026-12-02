@@ -108,6 +108,7 @@ func NewEventSnippetView(key string, et *eventtype.EventType, sv eventtype.SpecV
 			{"laravel", "Laravel", schemacodegen.HighlightPHP(snipSendLaravel(in))},
 			{"java", "Java", schemacodegen.HighlightJava(snipSendJava(in))},
 			{"go", "Go", schemacodegen.HighlightGo(snipSendGo(in))},
+			{"python", "Python", schemacodegen.HighlightPython(snipSendPython(in))},
 			{"http", "HTTP", html.EscapeString(snipSendHTTP(in))},
 		}),
 		Receive: group("Receive", "delivery", []snippetPanel{
@@ -253,6 +254,12 @@ func newSnippetInput(code string, clientScoped bool, gen snipCode) snippetInput 
 		JavaClass:    snipFirstMatch(snipReJavaRecord, gen.Java, ""),
 		PyClass:      snipFirstMatch(snipRePyClass, gen.Python, ""),
 		GoPkg:        snipFirstMatch(snipReGoPkg, gen.Go, "events"),
+	}
+	if data.kind != jObj {
+		// The payload is not an object (a string, number, list…): the
+		// generators' types describe objects, so the snippets send and read
+		// the plain value instead.
+		in.TSType, in.PHPClass, in.JavaClass, in.PyClass = "", "", "", ""
 	}
 	in.JavaComponents = snipJavaComponents(gen.Java, in.JavaClass)
 	if ts, err := snipParseGoTypes(gen.Go, snipGoQualifier(in.GoPkg)); err == nil {
@@ -548,6 +555,36 @@ func snipListSep(items []*jnode, open, closing, indent, step, last string, item 
 		return open + strings.Join(parts, ", ") + closing
 	}
 	return open + "\n" + indent + step + strings.Join(parts, ",\n"+indent+step) + last + "\n" + indent + closing
+}
+
+// snipPy is n as a Python literal (objects as dicts, lists as lists).
+func snipPy(n *jnode, indent string) string {
+	switch n.kind {
+	case jObj:
+		if len(n.keys) == 0 {
+			return "{}"
+		}
+		var sb strings.Builder
+		sb.WriteString("{\n")
+		for i, k := range n.keys {
+			sb.WriteString(indent + "    " + snipJSON(k) + ": " + snipPy(n.vals[i], indent+"    ") + ",\n")
+		}
+		return sb.String() + indent + "}"
+	case jArr:
+		return snipList(n.arr, "[", "]", indent, "    ", snipPy)
+	case jNull:
+		return "None"
+	case jBool:
+		if n.b {
+			return "True"
+		}
+		return "False"
+	case jStr:
+		return snipJSON(n.s)
+	case jNum:
+		// below
+	}
+	return n.text()
 }
 
 // snipPHPString is a single-quoted PHP string.
