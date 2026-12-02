@@ -9,7 +9,6 @@ const dbgRowClick = "const r = evt.target.closest('tr'); r && !evt.target.closes
 templ dbgEvPage(v dbgEvView) {
 	<div data-signals={ v.signals() }>
 		@kit.PageHeader(kit.PageHeaderProps{Title: "Raw Events", Subtitle: "Debug view of the transactional event store"})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Debug, Raw Events.", Class: "mb-4"})
 		@kit.Alert(kit.AlertProps{
 			Variant: kit.AlertWarn, Icon: "triangle-alert", Title: "Debug view of the raw events table",
 			Description: "This table is write-optimized with minimal indexes, so there is no filtering or paging. For regular queries use the Events page, which reads the read-optimized projection.",

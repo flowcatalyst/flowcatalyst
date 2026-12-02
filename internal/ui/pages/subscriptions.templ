@@ -82,7 +82,6 @@ func (v subsView) drawerSignals() string {
 templ subsPage(v subsView) {
 	<div data-signals={ v.drawerSignals() }>
 		@kit.PageHeader(kit.PageHeaderProps{Title: "Subscriptions", Subtitle: "Manage event subscriptions and webhook routing", Actions: subsActions(v)})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Subscriptions.", Class: "mb-4"})
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@subsTable(v)

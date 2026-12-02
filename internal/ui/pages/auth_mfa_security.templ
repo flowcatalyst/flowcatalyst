@@ -12,7 +12,6 @@ templ securityPageContent(v securityView) {
 		<script defer src={ uiassets.URL("fc-webauthn.js") }></script>
 	}
 	@kit.PageHeader(kit.PageHeaderProps{Title: "Security", Subtitle: "Your two-factor authentication and passkeys"})
-	@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same cards on your profile.", Class: "mb-4"})
 	if v.Error != "" {
 		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Role: "alert", Icon: "triangle-alert", Description: v.Error, Class: "mb-4"})
 	}

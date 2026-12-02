@@ -11,7 +11,6 @@ const docsLiveGet = "@get(el.form.action, {contentType: 'form'})"
 templ docsPage(v docsView) {
 	<script type="module" src={ uiassets.URL("fc-diagram.js") }></script>
 	@kit.PageHeader(kit.PageHeaderProps{Title: "Documentation", Subtitle: "The platform's published docs plus each application's synced pages."})
-	@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Platform, Documentation.", Class: "mb-4"})
 	<div style="display:flex;flex-wrap:wrap;gap:1.5rem;align-items:flex-start">
 		<aside style="flex:1 1 14rem;max-width:18rem" class="flex flex-col gap-3" aria-label="Documentation pages">
 			<form method="get" action={ v.Self } data-on:submit={ docsLiveGet }>

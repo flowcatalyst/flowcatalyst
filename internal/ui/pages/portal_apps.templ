@@ -39,7 +39,6 @@ templ portalAppsPage(v portalAppsView) {
 			Subtitle: "The portals a client runs for its customers. A portal sends its code when inviting users; users sign in only to portals they are granted.",
 			Actions:  portalAppsActions(v),
 		})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Portal → Portal Apps.", Class: "mb-4"})
 		<div class="mb-4">
 			@kit.SearchSelect(v.clientSelect())
 		</div>

@@ -4,7 +4,6 @@ import "github.com/flowcatalyst/framework/go/ui/kit"
 
 templ namesPage(v namesView) {
 	@kit.PageHeader(kit.PageHeaderProps{Title: "Names", Subtitle: "Set the name used across the platform"})
-	@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Settings, Names.", Class: "mb-4"})
 	@namesForm(v)
 }
 

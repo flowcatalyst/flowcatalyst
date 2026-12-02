@@ -88,7 +88,6 @@ templ procsPage(v procsView) {
 	<div data-signals={ v.drawerSignals() }>
 		<script type="module" src={ uiassets.URL("fc-diagram.js") }></script>
 		@kit.PageHeader(kit.PageHeaderProps{Title: "Processes", Subtitle: "Workflow documentation — how events, dispatch jobs, and reactive aggregates compose into a business process.", Actions: procsActions(v)})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Processes.", Class: "mb-4"})
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@procsTable(v)

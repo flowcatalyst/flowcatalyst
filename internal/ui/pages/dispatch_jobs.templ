@@ -109,7 +109,6 @@ templ djPage(v djView) {
 	<div data-signals={ v.signals() }>
 		<script defer src={ uiassets.URL("fc-code-editor.js") }></script>
 		@kit.PageHeader(kit.PageHeaderProps{Title: "Dispatch Jobs", Subtitle: "Monitor webhook dispatch jobs and delivery status"})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Dispatch Jobs.", Class: "mb-4"})
 		<div class="fc-card-flush">
 			@djWindowBar(v)
 			@kit.TableToolbar(v.toolbar())

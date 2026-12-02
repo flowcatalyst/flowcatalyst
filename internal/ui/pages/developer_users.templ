@@ -49,7 +49,6 @@ templ devUsersPage(v devUsersView) {
 		Subtitle: "Users who can mint a self-service API credential (client_credentials, as themselves) for local testing against a deployed environment",
 		Actions:  devUsersActions(v),
 	})
-	@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Developer Users.", Class: "mb-4"})
 	<div class="fc-card-flush">
 		@kit.TableToolbar(v.toolbar())
 		@devUsersTable(v)

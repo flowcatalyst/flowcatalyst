@@ -9,7 +9,6 @@ templ raPage(v raView) {
 			Subtitle: "Users with no authenticator or passkey who've requested a password reset. Approving emails them a reset link and clears their 2FA so they re-enrol.",
 			Actions:  raRefresh(),
 		})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Client Administration → Reset Approvals.", Class: "mb-4"})
 		@raRegion(v)
 	</div>
 }

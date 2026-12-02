@@ -76,7 +76,6 @@ templ sjTags(status string, variant kit.BadgeVariant, running bool) {
 templ sjPage(v sjView) {
 	<div data-signals={ v.drawerSignals() }>
 		@kit.PageHeader(kit.PageHeaderProps{Title: "Scheduled Jobs", Subtitle: "Cron-triggered webhook jobs", Actions: sjActions(v)})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Scheduled Jobs.", Class: "mb-4"})
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@sjTable(v)

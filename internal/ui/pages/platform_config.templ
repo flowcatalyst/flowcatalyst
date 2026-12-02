@@ -71,12 +71,6 @@ templ cfgPage(v cfgView) {
 			Subtitle: "Platform configuration per application. Secret values are write-only here and are never shown unless you reveal one, which is audited.",
 			Actions:  cfgActions(v),
 		})
-		@kit.Alert(kit.AlertProps{
-			Icon:        "info",
-			Title:       "New UI preview",
-			Description: "This page is served by the new server-rendered UI. The current UI has the same page under Settings, Configuration.",
-			Class:       "mb-4",
-		})
 		<div class="fc-card-flush">
 			<form id="cfg-app-form" method="get" action={ cfgPath } class="flex flex-wrap items-center gap-3 px-4 pt-4">
 				@kit.SearchSelect(kit.SearchSelectProps{

@@ -29,7 +29,6 @@ func thmPickerValue(c string) string {
 
 templ thmSettingsPage(v thmView) {
 	@kit.PageHeader(kit.PageHeaderProps{Title: "Theme Settings", Subtitle: "Customize the appearance of the platform with your branding."})
-	@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Settings, Theme.", Class: "mb-4"})
 	@thmEditor(v)
 	<p class="mt-4 text-sm text-muted-foreground">
 		This is the platform-wide theme. Individual clients can override it under
@@ -244,7 +243,6 @@ templ thmClientPage(v thmView) {
 		Subtitle: "Custom sign-in appearance for " + v.Client.Name,
 		Actions:  thmBackButton(v.Client),
 	})
-	@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Clients, Login Branding.", Class: "mb-4"})
 	@thmEditor(v)
 	<p class="mt-4 text-sm text-muted-foreground">
 		Applies to the sign-in, forgot-password and reset-password pages. To get this branding, the application sends users to

@@ -59,7 +59,6 @@ templ portalUsersPage(v portalUsersView) {
 			Title:    "Portal Users",
 			Subtitle: "The end users of a client's portals — separate identities from platform users. Portals invite their own users; manage access here.",
 		})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Portal → Portal Users.", Class: "mb-4"})
 		<div class="mb-4">
 			@kit.SearchSelect(v.clientSelect())
 		</div>

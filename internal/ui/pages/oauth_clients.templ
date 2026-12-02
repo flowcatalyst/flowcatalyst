@@ -74,7 +74,6 @@ templ ocHeaderTags(clientType string, active bool) {
 templ ocPage(v ocView) {
 	<div data-signals={ v.drawerSignals() }>
 		@kit.PageHeader(kit.PageHeaderProps{Title: "OAuth Clients", Subtitle: "Manage OAuth2/OIDC client registrations for applications that use FlowCatalyst as their identity provider.", Actions: ocActions(v)})
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under OAuth Clients.", Class: "mb-4"})
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@ocTable(v)

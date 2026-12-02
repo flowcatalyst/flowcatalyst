@@ -56,7 +56,6 @@ templ loginPage(v loginView) {
 	<div data-signals={ v.signals() }>
 		@kit.PageHeader(kit.PageHeaderProps{Title: "Login Attempts", Subtitle: "Authentication attempt history for users and service accounts"})
 		<p class="-mt-4 mb-4 max-w-4xl text-xs text-muted-foreground">SSO sign-ins appear when the platform accepts or refuses the identity provider's response. Failures at the identity provider itself (wrong password, MFA) are only in that provider's logs.</p>
-		@kit.Alert(kit.AlertProps{Icon: "info", Title: "New UI preview", Description: "This page is served by the new server-rendered UI. The current UI has the same page under Login Attempts.", Class: "mb-4"})
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@loginTable(v)

@@ -102,12 +102,6 @@ templ etPage(v etView) {
 			Subtitle: "Manage event type definitions and schemas",
 			Actions:  etActions(v),
 		})
-		@kit.Alert(kit.AlertProps{
-			Icon:        "info",
-			Title:       "New UI preview",
-			Description: "This page is served by the new server-rendered UI. The current UI has the same page under Event Types.",
-			Class:       "mb-4",
-		})
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@etTable(v)
