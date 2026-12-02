@@ -128,7 +128,7 @@ UPDATE msg_event_type_spec_versions sv
  WHERE et.id = sv.event_type_id
    AND et.code = s.old_code
    AND sv.version = '1.0'
-   AND sv.schema_content = s.old_schema::jsonb;
+   AND sv.schema_content::jsonb = s.old_schema::jsonb;
 
 UPDATE msg_event_types et
    SET code = r.new_code, subdomain = r.subdomain, aggregate = r.aggregate, updated_at = NOW()
@@ -223,7 +223,7 @@ UPDATE msg_event_type_spec_versions sv
    AND et.code = s.new_code
    AND r.new_code = s.new_code
    AND sv.version = '1.0'
-   AND sv.schema_content = s.new_schema::jsonb
+   AND sv.schema_content::jsonb = s.new_schema::jsonb
    AND NOT EXISTS (SELECT 1 FROM msg_event_types o WHERE o.code = r.old_code);
 
 UPDATE msg_event_types et

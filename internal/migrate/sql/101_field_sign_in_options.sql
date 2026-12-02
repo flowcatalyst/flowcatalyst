@@ -106,7 +106,7 @@ UPDATE msg_event_type_spec_versions sv
  WHERE et.code = s.code
    AND sv.event_type_id = et.id
    AND sv.version = '1.0'
-   AND sv.schema_content = s.old_schema::jsonb;
+   AND sv.schema_content::jsonb = s.old_schema::jsonb;
 
 -- +goose Down
 DELETE FROM iam_role_permissions

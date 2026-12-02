@@ -82,3 +82,31 @@ func TestFindAllByApplication_CorruptStatusFailsTheWholeList(t *testing.T) {
 	assert.Nil(t, rows)
 	assert.Contains(t, err.Error(), "CORRUPT_OPENAPI_SPEC_STATUS")
 }
+
+// TestSpecKeepsItsKeyOrder pins migration 135: the OpenAPI document is
+// stored as sent (json), so it reads back byte for byte, its key order
+// included (jsonb sorted keys by length, then bytes). The console's API
+// docs list paths, operations and properties in that order.
+func TestSpecKeepsItsKeyOrder(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	repo := openapispecs.NewRepository(pool)
+
+	const appID = "app_keyorderspec1"
+	_, err := pool.Exec(ctx,
+		`INSERT INTO app_applications (id, type, code, name) VALUES ($1, 'APPLICATION', 'key-order-spec-app', 'App')`, appID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM app_application_openapi_specs WHERE application_id = $1`, appID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM app_applications WHERE id = $1`, appID)
+	})
+
+	const doc = `{"openapi":"3.1.0","info":{"title":"Orders","version":"1"},"paths":{"/orders":{"post":{}},"/a":{"get":{}}}}`
+	spec := openapispecs.New(appID, "1", []byte(doc), "hash-key-order")
+	require.NoError(t, repo.Insert(ctx, spec))
+
+	got, err := repo.FindByID(ctx, spec.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, doc, string(got.Spec), "jsonb would have read back info, paths, openapi")
+}

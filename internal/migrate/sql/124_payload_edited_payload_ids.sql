@@ -22,7 +22,7 @@ UPDATE msg_event_type_spec_versions sv
  WHERE et.id = sv.event_type_id
    AND et.code = 'platform:messaging:dispatch-job:payload-edited'
    AND sv.version = '1.0'
-   AND sv.schema_content = '{"$schema":"http://json-schema.org/draft-07/schema#","additionalProperties":false,"properties":{"contentType":{"type":"string"},"dispatchJobId":{"type":"string"},"previousContentType":{"type":"string"},"previousSha256":{"type":"string"},"previousSize":{"minimum":0,"type":"integer"},"sha256":{"type":"string"},"size":{"minimum":0,"type":"integer"},"status":{"type":"string"}},"required":["dispatchJobId","status","previousSize","previousSha256","size","sha256","contentType","previousContentType"],"type":"object"}'::jsonb;
+   AND sv.schema_content::jsonb = '{"$schema":"http://json-schema.org/draft-07/schema#","additionalProperties":false,"properties":{"contentType":{"type":"string"},"dispatchJobId":{"type":"string"},"previousContentType":{"type":"string"},"previousSha256":{"type":"string"},"previousSize":{"minimum":0,"type":"integer"},"sha256":{"type":"string"},"size":{"minimum":0,"type":"integer"},"status":{"type":"string"}},"required":["dispatchJobId","status","previousSize","previousSha256","size","sha256","contentType","previousContentType"],"type":"object"}'::jsonb;
 
 -- +goose Down
 -- Puts back the schema a seed wrote before, only where the 1.0 is still this
@@ -34,4 +34,4 @@ UPDATE msg_event_type_spec_versions sv
  WHERE et.id = sv.event_type_id
    AND et.code = 'platform:messaging:dispatch-job:payload-edited'
    AND sv.version = '1.0'
-   AND sv.schema_content = '{"$schema":"http://json-schema.org/draft-07/schema#","additionalProperties":false,"properties":{"contentType":{"type":"string"},"dispatchJobId":{"type":"string"},"payloadId":{"type":["string","null"]},"previousContentType":{"type":"string"},"previousPayloadId":{"type":["string","null"]},"previousSha256":{"type":"string"},"previousSize":{"minimum":0,"type":"integer"},"sha256":{"type":"string"},"size":{"minimum":0,"type":"integer"},"status":{"type":"string"}},"required":["dispatchJobId","status","previousSize","previousSha256","size","sha256","contentType","previousContentType"],"type":"object"}'::jsonb;
+   AND sv.schema_content::jsonb = '{"$schema":"http://json-schema.org/draft-07/schema#","additionalProperties":false,"properties":{"contentType":{"type":"string"},"dispatchJobId":{"type":"string"},"payloadId":{"type":["string","null"]},"previousContentType":{"type":"string"},"previousPayloadId":{"type":["string","null"]},"previousSha256":{"type":"string"},"previousSize":{"minimum":0,"type":"integer"},"sha256":{"type":"string"},"size":{"minimum":0,"type":"integer"},"status":{"type":"string"}},"required":["dispatchJobId","status","previousSize","previousSha256","size","sha256","contentType","previousContentType"],"type":"object"}'::jsonb;

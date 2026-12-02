@@ -52,6 +52,18 @@ sql:
             go_type:
               type: "RawMessage"
               import: "encoding/json"
+          # json (a document kept as sent, key order included: the
+          # OpenAPI specs and event type schemas, migration 135) reads the
+          # same way.
+          - db_type: "pg_catalog.json"
+            go_type:
+              type: "RawMessage"
+              import: "encoding/json"
+          - db_type: "pg_catalog.json"
+            nullable: true
+            go_type:
+              type: "RawMessage"
+              import: "encoding/json"
           # Entity identifiers carry their own Go types (internal/ids), so a
           # principal id and a client id cannot be swapped between a query
           # result and a domain call.

@@ -30,7 +30,7 @@ UPDATE msg_event_type_spec_versions sv
  WHERE et.id = sv.event_type_id
    AND et.code = s.code
    AND sv.version = '1.0'
-   AND sv.schema_content = s.old_schema::jsonb;
+   AND sv.schema_content::jsonb = s.old_schema::jsonb;
 
 -- +goose Down
 -- Puts back the schemas a seed wrote before, only where the 1.0 is still the
@@ -49,4 +49,4 @@ UPDATE msg_event_type_spec_versions sv
  WHERE et.id = sv.event_type_id
    AND et.code = s.code
    AND sv.version = '1.0'
-   AND sv.schema_content = s.new_schema::jsonb;
+   AND sv.schema_content::jsonb = s.new_schema::jsonb;

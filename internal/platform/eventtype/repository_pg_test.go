@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/sqlc/dbq"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
 )
 
@@ -101,4 +102,38 @@ func TestFindWithFilters_CorruptStatusFailsTheWholeList(t *testing.T) {
 	require.Error(t, err, "the list read must fail, not silently drop the bad row")
 	assert.Nil(t, rows)
 	assert.Contains(t, err.Error(), "CORRUPT_EVENT_TYPE_STATUS")
+}
+
+// TestSpecVersionSchemaKeepsItsKeyOrder pins migration 135: the schema is
+// stored as sent (json), so a document whose keys are not in jsonb's order
+// (shorter keys first, then bytes) reads back byte for byte, written order
+// included. The console's schema pages list properties in that order.
+func TestSpecVersionSchemaKeepsItsKeyOrder(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	repo := eventtype.NewRepository(pool)
+
+	et, err := eventtype.New("keyorder:sales:order:placed", "Order placed")
+	require.NoError(t, err)
+	const schema = `{"type":"object","properties":{"orderId":{"type":"string"},"total":{"type":"number"},"id":{"type":"string"}}}`
+	sv := eventtype.NewSpecVersion(et.ID, "1.0", []byte(schema))
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	require.NoError(t, repo.PersistTx(ctx, et, tx))
+	// The spec version through the query Persist uses.
+	require.NoError(t, dbq.New(tx).SpecVersionUpsert(ctx, dbq.SpecVersionUpsertParams{
+		ID: sv.ID, EventTypeID: sv.EventTypeID, Version: sv.Version, MimeType: sv.MimeType,
+		SchemaContent: sv.SchemaContent, SchemaType: string(sv.SchemaType), Status: string(sv.Status),
+		CreatedAt: sv.CreatedAt, UpdatedAt: sv.CreatedAt,
+	}))
+	require.NoError(t, tx.Commit(ctx))
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM msg_event_type_spec_versions WHERE event_type_id = $1`, et.ID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM msg_event_types WHERE id = $1`, et.ID)
+	})
+
+	got, err := repo.FindByID(ctx, et.ID)
+	require.NoError(t, err)
+	require.Len(t, got.SpecVersions, 1)
+	assert.Equal(t, schema, string(got.SpecVersions[0].SchemaContent), "jsonb would have read back id, total, orderId")
 }
