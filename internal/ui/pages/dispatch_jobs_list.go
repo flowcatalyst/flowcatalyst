@@ -15,9 +15,11 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/shell"
 	"github.com/flowcatalyst/framework/go/ui/ds"
 	"github.com/flowcatalyst/framework/go/ui/kit"
@@ -66,6 +68,9 @@ type djView struct {
 	Window dispatchjob.Window
 	// WindowText is the line above the table ("Showing the last 24 hours").
 	WindowText string
+	// ByID is set when the search box held a job id and the list is that one
+	// job (searchedJob): the window and the filters were not applied.
+	ByID bool
 	// EventTypeOptions are the distinct codes seen in the widest window, the
 	// event type filter's suggestions.
 	EventTypeOptions []kit.Option
@@ -143,8 +148,13 @@ func (h *DispatchJobs) listView(ctx context.Context, ac *auth.AuthContext, q djQ
 	v.Window, v.EventTypeOptions = win, facets["eventTypes"]
 	v.WindowText = windowText(win, h.now())
 	p.Limit, p.SortAscending, p.Cursor = q.Size, q.Dir == kit.SortAsc, q.After
-	jobs, err := h.Jobs.FindWithFilters(ctx, p)
-	if err != nil {
+	var jobs []dispatchjob.DispatchJob
+	if j, err := h.searchedJob(ctx, ac, q); err != nil {
+		return djView{}, err
+	} else if j != nil {
+		jobs, v.ByID = []dispatchjob.DispatchJob{*j}, true
+		v.WindowText = "Showing the job with this ID"
+	} else if jobs, err = h.Jobs.FindWithFilters(ctx, p); err != nil {
 		return djView{}, usecase.Internal("REPO", "find_with_filters failed", err)
 	}
 	labels := h.Labels.Names(ctx, djLabelRefs(jobs))
@@ -155,13 +165,45 @@ func (h *DispatchJobs) listView(ctx context.Context, ac *auth.AuthContext, q djQ
 		v.Rows = append(v.Rows, row)
 	}
 	// A full page may have an older one; a short page is the last.
-	if len(jobs) == q.Size {
+	if len(jobs) == q.Size && !v.ByID {
 		last := jobs[len(jobs)-1]
 		next := q
 		next.After = &dispatchjob.ListCursor{CreatedAt: last.CreatedAt, ID: last.ID}
 		v.OlderHref = next.URL()
 	}
 	return v, nil
+}
+
+// searchedJob is the job the search box names by id, or nil when the search is
+// not a job id, no such job exists, or the caller may not see it. Someone
+// holding an id (from a log line, an alert, a colleague) wants that job, and
+// the list's window (24 hours unless chosen) would hide an older one, so the
+// id is looked up on its own: the same read and the same access check as the
+// job's own page (loadJob). Anything else in the box stays a source search.
+func (h *DispatchJobs) searchedJob(ctx context.Context, ac *auth.AuthContext, q djQuery) (*dispatchjob.DispatchJob, error) {
+	// Ids are upper case; one pasted in lower case is the same id.
+	id := strings.ToUpper(q.Q)
+	if !looksLikeJobID(id) || q.After != nil {
+		return nil, nil
+	}
+	j, err := h.Jobs.FindByID(ctx, id)
+	if err != nil {
+		return nil, usecase.Internal("REPO", "find_by_id failed", err)
+	}
+	if j == nil || auth.CheckScopeAccess(ac, ids.StringPtr(j.ClientID)) != nil {
+		return nil, nil
+	}
+	return j, nil
+}
+
+// looksLikeJobID reports whether s has the shape of a dispatch job's id: an
+// untyped TSID, 13 Crockford base32 characters (tsid.GenerateUntyped).
+func looksLikeJobID(s string) bool {
+	if len(s) != 13 {
+		return false
+	}
+	_, ok := tsid.ToLong(s)
+	return ok
 }
 
 // filterOptions are the SPA's: the clients the caller can see (active,

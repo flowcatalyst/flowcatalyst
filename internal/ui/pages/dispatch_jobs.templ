@@ -48,7 +48,7 @@ func (v djView) toolbar() kit.TableToolbarProps {
 		clear = v.Query.clearURL()
 	}
 	return kit.TableToolbarProps{
-		ID: djFormID, Action: djPath, SearchPlaceholder: "Search by source...", SearchValue: v.Query.Q,
+		ID: djFormID, Action: djPath, SearchPlaceholder: "Search by source or job ID...", SearchValue: v.Query.Q,
 		Size:      &kit.ResultSize{Options: djSizes, Selected: v.Query.Size},
 		ClearHref: clear, ClearAttrs: templ.Attributes{"data-on:click__prevent": kit.ClearFilters},
 		ActiveFilterCount: v.Query.activeFilters(), Hidden: v.hidden(),
@@ -151,7 +151,7 @@ templ djWindowBar(v djView) {
 			}
 		</div>
 		<span data-testid="window-label">{ v.WindowText }</span>
-		if v.Window.Defaulted {
+		if v.Window.Defaulted && !v.ByID {
 			@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: "default window"})
 		}
 		<span class="flex-1"></span>
@@ -181,7 +181,9 @@ templ djWindowBar(v djView) {
 			Stuck
 		</a>
 	</div>
-	if v.Window.Defaulted {
+	if v.ByID {
+		<p class="px-3 pb-2 text-sm text-muted-foreground" data-testid="by-id-note">The search is a job ID, so the list shows that job whatever its age: the window and the filters are not applied.</p>
+	} else if v.Window.Defaulted {
 		<p class="px-3 pb-2 text-sm text-muted-foreground">No dates were chosen, so only the last 24 hours are shown. Pick a longer window to look further back (up to 31 days).</p>
 	}
 }
@@ -418,7 +420,7 @@ func djRowActions(row djRow) kit.RowActionsProps {
 		p.Actions = append(p.Actions, kit.RowAction{Icon: "rotate-ccw", Label: "Requeue — reset to PENDING for re-dispatch", Attrs: templ.Attributes{"data-on:click": djRowRequeue, "data-action": row.RequeueAction}})
 	}
 	if row.CanRedrive {
-		p.Actions = append(p.Actions, kit.RowAction{Icon: "triangle-alert", Label: "Redrive — deliver this COMPLETED job again (asks you to confirm twice)", Attrs: templ.Attributes{"data-on:click": djRowRequeue, "data-action": row.RedriveAction, "aria-haspopup": "dialog"}})
+		p.Actions = append(p.Actions, kit.RowAction{Icon: "send", Label: "Redrive — deliver this COMPLETED job again (asks you to confirm twice)", Attrs: templ.Attributes{"data-on:click": djRowRequeue, "data-action": row.RedriveAction, "aria-haspopup": "dialog"}})
 	}
 	return p
 }
@@ -480,7 +482,7 @@ templ djDrawerBody(d djDetail) {
 			if d.CanRedrive {
 				<form method="post" action={ d.ActionBase + "/redrive" } data-on:submit={ kit.SubmitForm }>
 					<input type="hidden" name="drawer" data-attr:value={ "$" + djDrawerSig }/>
-					@kit.LegacyButton(kit.LegacyButtonProps{Type: "submit", Variant: kit.LegacyDangerOutline, Icon: "triangle-alert", Attrs: templ.Attributes{"title": "Deliver this COMPLETED job again (asks you to confirm twice)", "aria-haspopup": "dialog"}}) {
+					@kit.LegacyButton(kit.LegacyButtonProps{Type: "submit", Variant: kit.LegacyDangerOutline, Icon: "send", Attrs: templ.Attributes{"title": "Deliver this COMPLETED job again (asks you to confirm twice)", "aria-haspopup": "dialog"}}) {
 						Redrive
 					}
 				</form>

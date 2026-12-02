@@ -682,3 +682,62 @@ func TestDispatchJobsWritePermissions(t *testing.T) {
 		t.Error("edit-payload permission requeued")
 	}
 }
+
+// A job id in the search box finds that job whatever the window and the
+// filters say (it is read on its own, with the detail page's access check);
+// anything else stays a search by source.
+func TestDispatchJobsSearchByID(t *testing.T) {
+	h := newDJHarness()
+	const id = "6GRSCM02H2KF8"
+	// Far older than any window the list allows, and another tenant's.
+	h.store.jobs = append(h.store.jobs, djJob(id, "orders:billing:invoice:created", common.DispatchCompleted, "clt_2", 60*24*60))
+
+	for _, q := range []string{id, strings.ToLower(id), "  " + id + " "} {
+		before := len(h.store.params)
+		body := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?statuses=FAILED&q=" + url.QueryEscape(q)})
+		mustContain(t, body, `href="/ui/dispatch-jobs/`+id+`"`, "Showing the job with this ID", `data-testid="by-id-note"`, "Showing 1 dispatch job")
+		mustNotContain(t, body, "djb_1", "default window", "No dates were chosen")
+		if len(h.store.params) != before {
+			t.Errorf("q=%q: the windowed list query ran as well", q)
+		}
+	}
+
+	// The live search patches the same view.
+	live := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?q=" + id, datastar: true})
+	mustContain(t, live, id, "Showing the job with this ID")
+
+	// A caller who may not see the job gets no row for it: the text is then an
+	// ordinary source search, which matches nothing.
+	scoped := &auth.AuthContext{PrincipalID: "p", Scope: auth.ScopeClient, Clients: []string{"clt_1"}, Roles: []string{"r"}, Permissions: []string{djViewPerm}, PrincipalType: auth.PrincipalTypeUser}
+	hidden := h.do(t, scoped, req{target: "/ui/dispatch-jobs?q=" + id})
+	mustNotContain(t, hidden, `href="/ui/dispatch-jobs/`+id+`"`, "Showing the job with this ID")
+	if p := h.store.params[len(h.store.params)-1]; p.Source == nil || *p.Source != id {
+		t.Errorf("an id the caller cannot see was not searched as a source: %+v", p.Source)
+	}
+
+	// Not an id: a source search, windowed as before.
+	h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?q=orders-service"})
+	if p := h.store.params[len(h.store.params)-1]; p.Source == nil || *p.Source != "orders-service" || p.Since == nil {
+		t.Errorf("source search params %+v", p)
+	}
+	for _, s := range []string{"", "djb_1", "6GRSCM02H2KF", "6GRSCM02H2KF8X", "6GRSCM02H2KF!"} {
+		if looksLikeJobID(s) {
+			t.Errorf("looksLikeJobID(%q) = true", s)
+		}
+	}
+}
+
+// Redrive is an action on a COMPLETED row, so its icon is an action's: a
+// warning triangle on every completed job read as a problem with the job.
+func TestDispatchJobRedriveIconIsNotAWarning(t *testing.T) {
+	h := newDJHarness()
+	body := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs"})
+	i := strings.Index(body, "Redrive — deliver this COMPLETED job again")
+	if i < 0 {
+		t.Fatal("no redrive row action in the list")
+	}
+	end := i + strings.Index(body[i:], "</button>")
+	if action := body[i:end]; !strings.Contains(action, "#i-send") || strings.Contains(action, "triangle-alert") {
+		t.Errorf("redrive row action icon: %s", action)
+	}
+}
