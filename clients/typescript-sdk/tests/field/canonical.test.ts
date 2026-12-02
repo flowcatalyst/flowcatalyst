@@ -35,6 +35,17 @@ async function reasonOf(p: Promise<unknown>): Promise<string> {
 	return "valid";
 }
 
+/**
+ * How many re-spellings respellings() makes: 15 other spellings of the last
+ * character, padding, three line breaks inside, the standard alphabet only
+ * when the signature has a "-" or "_" to swap (a random ES256 signature of 86
+ * characters has neither about 6.5% of the time), and three around it.
+ */
+function respellingCount(issued: string, withSurroundingWhitespace: boolean): number {
+	const sig = issued.split(".")[2] ?? "";
+	return 15 + 5 + (/[-_]/.test(sig) ? 1 : 0) + (withSurroundingWhitespace ? 3 : 0);
+}
+
 describe("canonical base64url (compact-jws)", () => {
 	it("accepts exactly what the encoder writes", () => {
 		for (let n = 0; n < 10; n++) {
@@ -89,7 +100,7 @@ describe("FieldTokenVerifier: only the issued spelling verifies", async () => {
 	}
 	const proofCases = respellings(proof, true);
 	it("a 64-byte ES256 signature has 15 other spellings of its last character", () => {
-		assert.equal(proofCases.size, 15 + 6 + 3);
+		assert.equal(proofCases.size, respellingCount(proof, true));
 	});
 	for (const [name, bad] of proofCases) {
 		it(`proof re-spelled (${name}) is invalid_proof`, async () => {
@@ -155,7 +166,7 @@ describe("OIDC client: platform access and ID tokens verify only as issued", () 
 		};
 		assert.ok(await accepts(token), "the issued token must verify");
 		const cases = respellings(token, true);
-		assert.equal(cases.size, 15 + 6 + 3);
+		assert.equal(cases.size, respellingCount(token, true));
 		for (const [name, bad] of cases) {
 			assert.notEqual(bad, token);
 			assert.equal(await accepts(bad), false, `re-spelled (${name}) must be refused`);

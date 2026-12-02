@@ -238,7 +238,10 @@ class CanonicalSpellingTest {
         String pr = proof(tok, "proof-jti-1");
         assertThat(v.verify("DPoP " + tok, pr, "POST", URL)).isInstanceOf(FieldVerification.Valid.class);
         Map<String, String> cases = respellings(pr, true); // a 64-byte signature: 86 characters, 4 spare bits
-        assertThat(cases).hasSize(15 + 6 + 3);
+        // The standard-alphabet case needs a "-" or "_" to swap: a random ES256 signature of 86
+        // characters has neither about 6.5% of the time.
+        boolean swappable = pr.split("\\.", -1)[2].matches(".*[-_].*");
+        assertThat(cases).hasSize(15 + 5 + (swappable ? 1 : 0) + 3);
         cases.forEach((name, bad) -> assertThat(reason(v.verify("DPoP " + tok, bad, "POST", URL)))
                 .as(name)
                 .isEqualTo(FieldReason.INVALID_PROOF));
