@@ -33,7 +33,7 @@ jobs:
       postgis: ${{ steps.m.outputs.postgis }}
       pg_major: ${{ steps.m.outputs.pg_major }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: m
         env:
           EVENT: ${{ github.event_name }}
@@ -85,7 +85,7 @@ jobs:
     env:
       ADDON_TAG: ${{ needs.meta.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Timestamps from the commit
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
@@ -117,13 +117,13 @@ jobs:
           scripts/postgis-addon/verify-darwin.sh "$W/out/$(addon_asset darwin "${{ matrix.goarch }}")" \
             "$W/src/zonky-darwin-${{ matrix.goarch }}.txz" "$W/pg" "$W"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: postgis-addon-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ runner.temp }}/postgis-addon/out/postgis-addon-*.tar.gz
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: build-logs-${{ matrix.goos }}-${{ matrix.goarch }}
@@ -143,11 +143,11 @@ jobs:
       POSTGIS: ${{ needs.meta.outputs.postgis }}
       PG_MAJOR: ${{ needs.meta.outputs.pg_major }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: postgis-addon-*
           merge-multiple: true

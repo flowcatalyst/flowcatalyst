@@ -40,8 +40,8 @@ jobs:
     env:
       FC_TEST_DATABASE_URL: postgres://fcsdk:fcsdk@localhost:5432/fcsdk_test?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go }}
           cache: true
@@ -66,8 +66,8 @@ jobs:
       run:
         working-directory: pkg/fcsdk/tests
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27.2"
           cache: true
@@ -84,8 +84,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27.2"
           cache: true
@@ -93,12 +93,12 @@ jobs:
       # Same as ci.yml's lint job: build golangci-lint with the workflow's own
       # toolchain (prebuilt binaries lag the Go release). The config is the
       # repository's .golangci.yml, found by walking up from pkg/fcsdk.
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0 # keep in step with GOLANGCI_LINT_VERSION in the Makefile
           install-mode: goinstall
           working-directory: pkg/fcsdk
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0 # keep in step with GOLANGCI_LINT_VERSION in the Makefile
           install-mode: goinstall
@@ -109,8 +109,8 @@ jobs:
     steps:
       # The smoke test publishes HEAD's pkg/fcsdk to a throwaway repository
       # (scripts/publish-go-sdk.sh); HEAD alone is enough.
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27.2"
           cache: true

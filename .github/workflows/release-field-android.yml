@@ -37,7 +37,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#field-android/v}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.meta.outputs.tag }}
 
@@ -49,18 +49,21 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-      # The action's default packages include the long-removed `tools`, which
-      # sdkmanager now refuses. Gradle fetches the compileSdk platform itself.
-      - uses: android-actions/setup-android@v3
+      # Only platform-tools: Gradle fetches the compileSdk platform itself. (Before
+      # v4 the action's default also asked for the long-removed `tools`, which
+      # sdkmanager refuses, so the list stays explicit.)
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
 
-      - uses: gradle/actions/setup-gradle@v4
+      # Held at v5: v6 moves the action's caching into a component with its own
+      # Terms of Use, which nobody here has accepted.
+      - uses: gradle/actions/setup-gradle@v5
 
       - name: Test
         run: ./clients/field-android/gradlew -p clients/field-android --console=plain testDebugUnitTest

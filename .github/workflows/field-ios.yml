@@ -50,7 +50,7 @@ jobs:
       run:
         working-directory: clients/field-ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test (core target, Linux)
         run: swift test
 
@@ -60,7 +60,7 @@ jobs:
       run:
         working-directory: clients/field-ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain
         run: |
           xcodebuild -version
@@ -83,11 +83,11 @@ jobs:
       run:
         working-directory: clients/field-react-native
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 12.16.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Install
@@ -100,7 +100,7 @@ jobs:
   rn-swift:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the pod's Swift module (macOS) and test its helpers
         run: swift test --package-path clients/field-react-native/ios
       - name: Build the pod's Swift module for iOS (generic device)
