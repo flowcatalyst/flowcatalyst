@@ -6,6 +6,48 @@ Notable changes to the `flowcatalyst` Python SDK.
 
 Additive: new parameters are keyword-only with defaults, so existing calls are unchanged.
 
+### Webhooks (`flowcatalyst.webhook`)
+- New `verify_delivery_signature(raw_body, signature, timestamp, secret, *, tolerance_seconds=300,
+  now=None)` and the boolean `check_delivery_signature(...)`: HMAC-SHA256 hex over
+  `timestamp + raw body` (headers `X-FlowCatalyst-Signature` / `X-FlowCatalyst-Timestamp`),
+  constant-time compare, 300 s replay window, 60 s future grace, ISO 8601 or Unix-seconds
+  timestamps, case-insensitive hex. Failures raise `WebhookSignatureError(code, message)` with the
+  same codes as the TypeScript and Java SDKs (`WebhookSignatureErrorCode`; the opt-in bearer gate
+  is `expected_bearer_token=` / `authorization=`). `SIGNING_SECRET_ENV_VAR` is
+  `FLOWCATALYST_SIGNING_SECRET`. Held to the shared vectors in
+  `clients/rust-sdk/tests/fixtures/wire/webhook-signatures.json`.
+- New `Delivery[T]` (pydantic; snake_case attributes, camelCase wire names) and
+  `parse_delivery(raw_body, data_type=None)` for the envelope the platform POSTs to a subscription
+  endpoint: `id` (the idempotency key, the same on every retry), `type`, `attemptNumber`, and the
+  optional `time`, `dataContentType`, `source`, `subject`, `correlationId`, `messageGroup`,
+  `clientId`, `clientCode`, `data`. Unknown members are ignored, `null` counts as absent, and
+  `data_type` (a pydantic model, dataclass, `list[...]` ...) validates `data`. Every failure is a
+  `DeliveryParseError`. A data-only subscription's body has no envelope; do not use
+  `parse_delivery` for it.
+
+### Outbox (`flowcatalyst.outbox`)
+- New transactional outbox writers: `CreateEventDto`, `CreateDispatchJobDto`, `CreateAuditLogDto`
+  (immutable, `with_*` builders, qualified-code validation), `OutboxManager` and
+  `AsyncOutboxManager`, and the drivers `DbApiOutboxDriver(conn, "postgres" | "mysql")` and
+  `AsyncDbApiOutboxDriver` for psycopg 3, PyMySQL, mysqlclient and aiomysql-style connections. The
+  driver writes on the connection you pass and never commits, so the row joins your transaction.
+  No database driver is a dependency; install the one you use. `CREATE_TABLE_POSTGRES` /
+  `CREATE_TABLE_MYSQL` hold the table DDL.
+- Event `data` takes any JSON value. A dict or list is written as a string holding the encoded
+  JSON (`"data":"{\"a\":1}"`, as the TypeScript SDK does); a str, number, bool or `None` is written
+  as the JSON value itself (`"data":"hello"`, `"data":42`), because the platform unwraps only an
+  encoded object or array. Known cost: a str whose text is a JSON object or array arrives as that
+  object. Values `json` cannot encode (and NaN/Infinity) raise `ValueError` when the DTO is created.
+- Row ids are TSIDs (the Go SDK's layout: Unix-epoch milliseconds, a 12-bit sequence above 10
+  random bits, strictly increasing in a process); `deduplicationId` defaults to the row id.
+- Not included: PUSH rows.
+- Held to the shared outbox vector (`pkg/fcsdk/outbox/testdata/conformance/outbox.json`) for EVENT
+  and AUDIT_LOG rows; its DISPATCH_JOB rows are in the Go/Java shape, which this TypeScript-shaped
+  DTO cannot express.
+- A Postgres integration test (`tests/test_outbox_postgres_integration.py`, marker `integration`)
+  runs against a throwaway cluster when a Postgres server install and psycopg 3 are available
+  (`FC_TEST_PG_BIN` names the `bin` directory); it skips otherwise.
+
 ### Retries
 - Fix: a request that is not idempotent (a POST not marked `idempotent=True`) is no longer sent
   again after a 502, 503 or 504. Before, every status in `RetryPolicy.retry_statuses` was retried

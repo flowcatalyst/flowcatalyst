@@ -69,6 +69,28 @@ Event `type`s and dispatch-job `code`s you write to the outbox must be fully
 qualified `application:subdomain:aggregate:action` strings (for example
 `shop:orders:order:created`); the SDK rejects bare codes.
 
+### Event data: any JSON value
+
+`CreateEventDto.create(type, data)` accepts any JSON value for `data`: an
+object, array, string, number, boolean or `null`.
+
+```typescript
+CreateEventDto.create('shop:orders:order:created', { orderId: '123' }); // object
+CreateEventDto.create('shop:orders:order:tagged', ['a', 'b']);          // array
+CreateEventDto.create('shop:orders:order:noted', 'hello');              // string
+CreateEventDto.create('shop:orders:order:counted', 42);                 // number
+```
+
+Objects and arrays are written to the outbox as a string holding their JSON
+text; strings, numbers, booleans and `null` are written as the JSON value
+itself (`"data":"hello"`, `"data":42`, `"data":null`), because the platform
+unwraps only an encoded object or array. A string is a string value, not
+pre-serialised JSON (the Laravel SDK treats a PHP string as JSON text; this SDK
+deliberately does not). Known cost: a string whose text is a JSON object or
+array (`'{"a":1}'`) arrives as that object; wrap it in an object to send it as
+text. Values JSON cannot represent (`undefined`, functions, symbols, `bigint`,
+`NaN`/`Infinity`, cycles) throw a `TypeError` from `create`.
+
 Complete reference: run `fcdev --help`, or see the
 [FlowCatalyst repository](https://github.com/flowcatalyst/flowcatalyst).
 
@@ -627,6 +649,32 @@ new PgSessionStore({
   reapIntervalMs: false, // opt out — sweep expired rows yourself instead
 });
 ```
+
+## Receiving webhook deliveries
+
+The platform POSTs each dispatch job to your subscription's target with
+`X-FlowCatalyst-Signature` / `X-FlowCatalyst-Timestamp` headers. Verify over
+the raw bytes, then parse the envelope:
+
+```typescript
+import { verifyDeliverySignature, parseDelivery, DeliveryParseError } from '@flowcatalyst/sdk';
+
+verifyDeliverySignature({ rawBody, signature, timestamp, secret });
+const delivery = parseDelivery<{ orderId: string }>(rawBody); // string | Buffer | Uint8Array | ArrayBuffer
+// delivery.id is the dispatch job id, identical on every retry: your idempotency key.
+// delivery.type, attemptNumber, time, source, subject, correlationId,
+// messageGroup, clientId, clientCode (only with clientId), data.
+```
+
+`parseDelivery` validates the envelope (`id`, `type`, `attemptNumber`; optional
+members must be strings; `null` counts as absent; unknown members are ignored)
+and throws `DeliveryParseError` with a `code` (`invalid_json`, `not_an_object`,
+`missing_id`, `missing_type`, `invalid_attempt_number`, `invalid_member`). It
+does not validate `data`: the type parameter is your assertion. When the stored
+payload was not valid JSON, `data` is a string holding it.
+
+A data-only subscription's body is the raw payload with no envelope, so
+`parseDelivery` is not for it.
 
 ## Scheduled jobs
 

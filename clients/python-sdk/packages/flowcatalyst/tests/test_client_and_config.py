@@ -38,6 +38,23 @@ EXPECTED_API = sorted(
         "Timeouts",
         "ValidationError",
         "metadata_to_wire",
+        "AsyncDbApiOutboxDriver",
+        "AsyncOutboxDriver",
+        "AsyncOutboxManager",
+        "CreateAuditLogDto",
+        "CreateDispatchJobDto",
+        "CreateEventDto",
+        "DbApiOutboxDriver",
+        "Delivery",
+        "DeliveryParseError",
+        "OutboxDriver",
+        "OutboxManager",
+        "SIGNING_SECRET_ENV_VAR",
+        "WebhookSignatureError",
+        "WebhookSignatureErrorCode",
+        "check_delivery_signature",
+        "parse_delivery",
+        "verify_delivery_signature",
     ]
 )
 

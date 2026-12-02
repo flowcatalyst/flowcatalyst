@@ -1240,6 +1240,35 @@ public function handleWebhook(Request $request)
 }
 ```
 
+### Reading the delivery
+
+A delivery body is an envelope (`id`, `type`, `attemptNumber`, optional `time`,
+`source`, `subject`, `correlationId`, `messageGroup`, `clientId`, `clientCode`,
+`dataContentType`) around the event payload in `data`. `Delivery` parses it
+after the signature check:
+
+```php
+use FlowCatalyst\Webhook\Delivery;
+use FlowCatalyst\Exceptions\DeliveryParseException;
+
+try {
+    $delivery = Delivery::fromRequest($request); // or Delivery::fromJson($rawBody)
+} catch (DeliveryParseException $e) {
+    return response()->json(['error' => $e->getMessage()], 400); // $e->reason(), $e->field()
+}
+
+$delivery->id;            // idempotency key: identical on every retry
+$delivery->attemptNumber; // >= 1
+$delivery->type;          // event type code
+$delivery->data;          // payload, json_decode(..., true): objects are associative arrays
+```
+
+Absent and `null` optional members both read as `null`; unknown members are
+ignored. `data` is a string when the stored payload was not valid JSON, and an
+empty JSON object arrives as `[]` (associative decoding). A **data-only**
+subscription sends the bare payload with no envelope: do not use `Delivery` for
+it, read `$request->json()->all()` instead.
+
 ## Database Requirements
 
 ### MySQL 8.0+

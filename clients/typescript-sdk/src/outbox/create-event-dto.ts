@@ -1,6 +1,54 @@
 import { assertQualifiedCode } from "./qualified-code.js";
 
 /**
+ * Check `data` is a value JSON can represent and return its JSON text.
+ * Throws TypeError for `undefined`, functions, symbols, bigint, non-finite
+ * numbers, and anything `JSON.stringify` cannot serialise (cycles, nested
+ * bigint, a `toJSON` that yields nothing).
+ */
+function encodeEventData(data: unknown): string {
+	switch (typeof data) {
+		case "undefined":
+			throw new TypeError("CreateEventDto: data must not be undefined (use null for an empty payload)");
+		case "function":
+		case "symbol":
+		case "bigint":
+			throw new TypeError(`CreateEventDto: data cannot be a ${typeof data}; it must be a JSON value`);
+		case "number":
+			if (!Number.isFinite(data)) {
+				throw new TypeError(`CreateEventDto: data must be a finite number, got ${String(data)}`);
+			}
+			break;
+	}
+	let json: string | undefined;
+	try {
+		json = JSON.stringify(data);
+	} catch (cause) {
+		throw new TypeError(
+			`CreateEventDto: data is not JSON-serialisable: ${cause instanceof Error ? cause.message : String(cause)}`,
+		);
+	}
+	if (json === undefined) {
+		throw new TypeError("CreateEventDto: data serialises to nothing; it must be a JSON value");
+	}
+	return json;
+}
+
+/**
+ * The value written to the batch item's `data` member. Objects and arrays are
+ * sent as a string holding their JSON text (the platform unwraps one level of
+ * that); strings, numbers, booleans and null are sent as the JSON value
+ * itself, because the platform unwraps only an encoded object or array and an
+ * encoded scalar would arrive double-quoted.
+ */
+function wireEventData(data: unknown): unknown {
+	const json = encodeEventData(data);
+	const first = json.charCodeAt(0);
+	// 0x7b "{", 0x5b "["
+	return first === 0x7b || first === 0x5b ? json : JSON.parse(json);
+}
+
+/**
  * DTO for creating an event in the outbox.
  *
  * Uses an immutable builder pattern - all `with*()` methods return a new instance.
@@ -12,10 +60,24 @@ import { assertQualifiedCode } from "./qualified-code.js";
  *   .withSource('user-service')
  *   .withCorrelationId('corr-456');
  * ```
+ *
+ * `data` may be any JSON value: an object, array, string, number, boolean or
+ * `null`. Objects and arrays are written as a string holding their JSON text;
+ * scalars are written as the JSON value itself (`"data":"hello"`,
+ * `"data":42`, `"data":null`).
+ *
+ * A string is a string value, NOT pre-serialised JSON (unlike the Laravel
+ * SDK, which treats a PHP string as JSON text). Known cost: the platform
+ * unwraps any string whose text is a JSON object or array, so
+ * `create(type, '{"a":1}')` arrives as the object `{"a":1}`. Wrap such text
+ * in an object to deliver it as text.
+ *
+ * Values JSON cannot represent (`undefined`, functions, symbols, bigint,
+ * non-finite numbers, cycles) throw a `TypeError` from `create`.
  */
 export class CreateEventDto {
 	readonly type: string;
-	readonly data: Record<string, unknown>;
+	readonly data: unknown;
 	readonly source: string | null;
 	readonly subject: string | null;
 	readonly correlationId: string | null;
@@ -29,7 +91,7 @@ export class CreateEventDto {
 
 	private constructor(params: {
 		type: string;
-		data: Record<string, unknown>;
+		data: unknown;
 		source?: string | null;
 		subject?: string | null;
 		correlationId?: string | null;
@@ -53,8 +115,9 @@ export class CreateEventDto {
 		this.headers = params.headers ?? {};
 	}
 
-	static create(type: string, data: Record<string, unknown>): CreateEventDto {
+	static create(type: string, data: unknown): CreateEventDto {
 		assertQualifiedCode(type, "Event type");
+		encodeEventData(data);
 		return new CreateEventDto({ type, data });
 	}
 
@@ -116,7 +179,7 @@ export class CreateEventDto {
 			type: this.type,
 			source: this.source,
 			subject: this.subject,
-			data: JSON.stringify(this.data),
+			data: wireEventData(this.data),
 			correlationId: this.correlationId,
 			causationId: this.causationId,
 			deduplicationId:
@@ -126,7 +189,7 @@ export class CreateEventDto {
 			messageGroup: this.messageGroup,
 			clientCode: this.clientCode,
 			contextData: this.contextData.length > 0 ? this.contextData : null,
-		});
+		}, ["data"]);
 	}
 
 	private toParams() {
@@ -146,10 +209,13 @@ export class CreateEventDto {
 	}
 }
 
-function filterNulls(obj: Record<string, unknown>): Record<string, unknown> {
+function filterNulls(
+	obj: Record<string, unknown>,
+	keepNull: readonly string[] = [],
+): Record<string, unknown> {
 	const result: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(obj)) {
-		if (value !== null && value !== undefined) {
+		if ((value !== null && value !== undefined) || (value === null && keepNull.includes(key))) {
 			result[key] = value;
 		}
 	}

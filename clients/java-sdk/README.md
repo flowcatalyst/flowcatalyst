@@ -49,7 +49,7 @@ current state of the release process.
 | `…sdk.tsid` | TSID generation (13-char Crockford Base32, platform-compatible; collision-free monotonic sequence) |
 | `…sdk.sync` | `DefinitionSynchronizer` + `DefinitionSet` — bulk-sync roles / event types / connections / subscriptions / dispatch pools / principals / processes / scheduled jobs / OpenAPI / documentation pages per application, optionally scoped to one client (`forClient`) and merged across sets (`syncGrouped`) |
 | `…sdk.annotations` | `@AsEventType` / `@AsConnection` / `@AsSubscription` (with `connectionCode` / `sharedConnection` / `client`) / `@AsDispatchPool` / `@AsRole` + `DefinitionScanner` (explicit class registration — no classpath scanning) |
-| `…sdk.webhook` | `WebhookSignature.verify(...)` — HMAC-SHA256 verification of signed deliveries |
+| `…sdk.webhook` | `WebhookSignature.verify(...)` — HMAC-SHA256 verification of signed deliveries; `Delivery.parse(...)` — typed delivery envelope |
 
 ## Auth modes
 
@@ -149,8 +149,21 @@ strings — the SDK rejects bare codes. An event without a `source` (or with a
 blank one) leaves it out and the platform uses the type's
 `application:subdomain`; an event without a `deduplicationId` carries its row
 id, so a batch the outbox processor sends again does not create a second event.
-`data` and audit `operationData` are written as one encoded JSON string, as the
+Audit `operationData` is written as one encoded JSON string, as the
 framework's writer does; the platform stores the value it holds.
+
+Event `data` may be any JSON value: `CreateEventDto.create(type, data)` takes a
+`Map`, `List`, record or other POJO, a Jackson `JsonNode`, a `String`, a number,
+a boolean or `null`. Anything that serialises to a JSON object or array is
+written as one encoded JSON string (as above); a string, number, boolean or null
+is written as the value itself (`"data":"hello"`, `"data":42`, `"data":null`),
+because the platform unwraps only an encoded object or array. A `String` is a
+string value, not pre-serialised JSON (the Laravel SDK treats a PHP string as
+JSON text; this SDK does not): pass `mapper.readTree(json)` to send JSON you
+already hold as text. Known cost: the platform also unwraps a string whose text
+is a JSON object or array, so such a string arrives as the object. The data is
+snapshotted and validated when the DTO is created; a value Jackson cannot
+serialise, or a NaN/Infinity number, throws `IllegalArgumentException` there.
 
 ### Dispatch jobs
 
@@ -620,6 +633,21 @@ WebhookSignature.verify(rawBodyBytes,
 ```
 
 The body must be the raw bytes as received (sign-then-parse).
+
+Then parse the same bytes into the delivery envelope:
+
+```java
+Delivery<OrderPlaced> d = Delivery.parse(rawBodyBytes, OrderPlaced.class);
+// Delivery.parse(raw) keeps data as a JsonNode; parse(raw, new TypeReference<List<Line>>() {}) for generics
+if (alreadyProcessed(d.id())) return;   // id = the dispatch job id, same on every retry
+```
+
+`Delivery` carries `id`, `type`, `attemptNumber`, `time`, `dataContentType`, `source`,
+`subject`, `correlationId`, `messageGroup`, `clientId`, `clientCode` (optional members are
+`null` when absent) and `data` (any JSON value; a string when the stored payload was not
+valid JSON). Unknown members are ignored. A malformed body throws the unchecked
+`DeliveryParseException`, whose `code()` says what failed. A data-only subscription's body is
+the raw payload with no envelope, so `Delivery` is not for it.
 
 ## Building
 

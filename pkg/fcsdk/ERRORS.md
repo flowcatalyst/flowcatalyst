@@ -158,6 +158,19 @@ Two parallel APIs exist:
 
 See `examples/webhook-receiver/main.go` for the full switch.
 
+`ParseDelivery[T]` (the typed delivery envelope; not for data-only
+subscriptions) returns a `*webhook.DeliveryError` carrying a `Code` and the
+offending `Field`. Use `errors.As`, or `errors.Is` against the sentinels
+(which match on `Code` alone). A malformed body is the sender's fault: 400.
+
+| Sentinel | `Code` | Meaning |
+|---|---|---|
+| `webhook.ErrDeliveryInvalidJSON` | `invalid_json` | Body is not valid JSON. |
+| `webhook.ErrDeliveryNotObject` | `not_object` | Valid JSON, but not an object (e.g. a data-only body). |
+| `webhook.ErrDeliveryMissingField` | `missing_field` | `id`, `type` or `attemptNumber` absent/null (or `id`/`type` empty). |
+| `webhook.ErrDeliveryInvalidField` | `invalid_field` | Wrong type or value: `attemptNumber` not an integer >= 1, non-string member, bad `time`. |
+| `webhook.ErrDeliveryInvalidData` | `invalid_data` | `data` does not decode into `T`. |
+
 ## `cache`
 
 | Sentinel | Meaning |

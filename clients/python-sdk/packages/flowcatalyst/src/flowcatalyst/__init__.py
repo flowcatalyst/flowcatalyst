@@ -27,16 +27,47 @@ from flowcatalyst.models.ingestion import (
 )
 from flowcatalyst.models.platform_config import ConfigProperty, SecretResponse
 from flowcatalyst.models.sync import SyncResult, SyncRole
+from flowcatalyst.outbox import (
+    AsyncDbApiOutboxDriver,
+    AsyncOutboxDriver,
+    AsyncOutboxManager,
+    CreateAuditLogDto,
+    CreateDispatchJobDto,
+    CreateEventDto,
+    DbApiOutboxDriver,
+    OutboxDriver,
+    OutboxManager,
+)
 from flowcatalyst.retry import RetryPolicy, Timeouts
+from flowcatalyst.webhook import (
+    SIGNING_SECRET_ENV_VAR,
+    Delivery,
+    DeliveryParseError,
+    WebhookSignatureError,
+    WebhookSignatureErrorCode,
+    check_delivery_signature,
+    parse_delivery,
+    verify_delivery_signature,
+)
 
 __all__ = [
+    "SIGNING_SECRET_ENV_VAR",
     "ApplyIngestionSetItem",
+    "AsyncDbApiOutboxDriver",
+    "AsyncOutboxDriver",
+    "AsyncOutboxManager",
     "AuthError",
     "ClientCredentials",
     "ClientCredentialsTokenProvider",
     "ConfigProperty",
     "ConflictError",
+    "CreateAuditLogDto",
+    "CreateDispatchJobDto",
+    "CreateEventDto",
     "CustomSource",
+    "DbApiOutboxDriver",
+    "Delivery",
+    "DeliveryParseError",
     "FlowCatalyst",
     "FlowCatalystError",
     "FlowCatalystSync",
@@ -45,6 +76,8 @@ __all__ = [
     "IngestionDefinition",
     "NetworkError",
     "NotFoundError",
+    "OutboxDriver",
+    "OutboxManager",
     "OutcomeUnknownError",
     "PartialError",
     "RateLimitedError",
@@ -58,5 +91,10 @@ __all__ = [
     "Target",
     "Timeouts",
     "ValidationError",
+    "WebhookSignatureError",
+    "WebhookSignatureErrorCode",
+    "check_delivery_signature",
     "metadata_to_wire",
+    "parse_delivery",
+    "verify_delivery_signature",
 ]

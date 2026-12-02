@@ -20,3 +20,6 @@ also_copy = ["tests/", "src/"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 pythonpath = ["tests"]
+markers = [
+  "integration: needs a throwaway Postgres cluster (a server install and psycopg 3); skipped otherwise",
+]

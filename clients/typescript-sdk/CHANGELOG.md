@@ -3,6 +3,23 @@
 Notable changes to `@flowcatalyst/sdk`. Releases are tagged
 `typescript-sdk/vX.Y.Z` in the platform repository.
 
+## Unreleased
+
+### Added
+- `Delivery<T>` and `parseDelivery(rawBody)`: a typed delivery envelope and a
+  validating parser (`DeliveryParseError` with a `code`). Also exported from the
+  package root. Not for data-only subscriptions (raw payload, no envelope).
+
+### Changed
+- `CreateEventDto.create(type, data)` takes any JSON value for `data`, strings
+  included (was `Record<string, unknown>`; object callers still type-check).
+  Objects and arrays are encoded exactly as before; strings, numbers, booleans
+  and `null` are written as the JSON value itself. A string is a string value,
+  not pre-serialised JSON, and a string whose text is a JSON object or array
+  arrives as that object (the platform unwraps it). `undefined`, functions,
+  symbols, `bigint`, non-finite numbers and unserialisable values throw a
+  `TypeError`.
+
 ## 0.26.0
 
 Additive. These need a platform that has unlock keys (migration 129); the

@@ -509,6 +509,33 @@ unverified and one warning is logged per runner; `RequireSignature()` turns
 that into `ResultUnauthorized`. `Runner.Process(raw)` has no headers and
 cannot verify: use it only for trusted in-process callers.
 
+### Receiving event deliveries
+
+A webhook delivery body is a JSON envelope (`id`, `type`, `attemptNumber`,
+optional `time`, `source`, `subject`, `correlationId`, `messageGroup`,
+`clientId`, `clientCode`, `dataContentType`, and the event payload in `data`).
+Verify the signature over the raw body, then parse the same bytes:
+
+```go
+type OrderPlaced struct {
+	OrderID string  `json:"orderId"`
+	Total   float64 `json:"total"`
+}
+
+d, err := webhook.ParseDelivery[OrderPlaced](body) // or webhook.RawDelivery
+if err != nil {
+	var de *webhook.DeliveryError // de.Code, de.Field; errors.Is(err, webhook.ErrDeliveryMissingField) etc.
+	http.Error(w, err.Error(), http.StatusBadRequest)
+	return
+}
+// d.ID is the idempotency key: identical on every retry. d.AttemptNumber >= 1.
+```
+
+Absent and `null` optional members both read as the zero value; unknown
+members are ignored. `data` is a JSON string when the stored payload was not
+valid JSON. A **data-only** subscription sends the bare payload with no
+envelope; do not use `ParseDelivery` for it, unmarshal your payload type directly.
+
 ## Packages
 
 | Package | Purpose |
@@ -522,7 +549,7 @@ cannot verify: use it only for trusted in-process callers.
 | `sync` | `DefinitionSet` + `Synchronizer`: declarative sync of every application category. |
 | `client` | Platform HTTP API client: event types, subscriptions, dispatch pools, applications, processes, principals, roles, permissions, audit logs, clients, connections, ingestions and ingestion sets, field workers/devices/policies/tokens, me, router, scheduled jobs, OpenAPI, docs. |
 | `auth` | Access-token claims, `TokenValidator` (JWKS), `HmacTokenValidator`, `OAuthClient`, `ClientCredentialsProvider`. |
-| `webhook` | HMAC-SHA256 webhook signature verification (`Verifier` for the platform's router; `Validator` for the SDK-peer shape). |
+| `webhook` | HMAC-SHA256 webhook signature verification (`Verifier` for the platform's router; `Validator` for the SDK-peer shape) and `ParseDelivery[T]`, the typed delivery envelope (`Delivery[T]` / `RawDelivery`). |
 | `scheduledjobs` | `Runner` for platform-fired scheduled jobs: handlers by job code, a lock per firing, logs and completion reported back. |
 | `tsid` | 13-character Crockford Base32 TSIDs, typed prefixes. |
 | `cache` | Byte cache with required TTLs and JSON helpers; `MemoryCache`, `cache/postgrescache`, `cache/rediscache`. |

@@ -112,6 +112,142 @@ tests and sets (`apply(..., dry_run=True)`, applies, reapply, release). The runt
 * Hand-written like the other resources (no generator in this SDK);
   `tests/test_contract_lock.py` checks the operations and models against the lock.
 
+## Webhooks: receiving deliveries
+
+`flowcatalyst.webhook` verifies the signature of what the platform sends you (dispatch webhooks and
+scheduled-job firings) and parses the delivery envelope.
+
+* Verify over the **raw bytes** before parsing: `X-FlowCatalyst-Signature` is
+  `hex(HMAC-SHA256(timestamp + raw body, signing secret))` and `X-FlowCatalyst-Timestamp` is the
+  value that was signed. A body that was parsed and serialised again will not verify.
+* `verify_delivery_signature(raw_body, signature, timestamp, secret)` raises
+  `WebhookSignatureError`; its `.code` (`missing_signature`, `timestamp_expired`,
+  `invalid_signature`, ...) says what to fix. `check_delivery_signature(...)` returns a bool.
+  Options: `tolerance_seconds=300`, `now=` (tests). The secret is your application service
+  account's signing secret; `SIGNING_SECRET_ENV_VAR` names the variable the other SDKs read it from
+  (`FLOWCATALYST_SIGNING_SECRET`). An empty secret is refused, never a bypass.
+* `parse_delivery(raw_body, data_type=None)` returns a `Delivery[T]`: `id` (the dispatch job id,
+  **the same on every retry**: use it as your idempotency key), `type`, `attempt_number`, and the
+  optional `time`, `data_content_type`, `source`, `subject`, `correlation_id`, `message_group`,
+  `client_id`, `client_code`, `data`. Pass a pydantic model, dataclass or `list[...]` as
+  `data_type` to validate `data`. Anything wrong with the body is a `DeliveryParseError`.
+* **A data-only subscription gets the raw payload with no envelope**, so do not use
+  `parse_delivery` for it: validate the body as your own payload type.
+* Answer 2xx when the work is done (or was already done for that `id`); anything else is retried.
+
+```python
+# FastAPI
+import os
+from fastapi import FastAPI, HTTPException, Request
+from flowcatalyst.webhook import (
+    DeliveryParseError,
+    WebhookSignatureError,
+    parse_delivery,
+    verify_delivery_signature,
+)
+from pydantic import BaseModel
+
+app = FastAPI()
+SECRET = os.environ["FLOWCATALYST_SIGNING_SECRET"]
+
+
+class OrderPlaced(BaseModel):
+    orderId: str
+    status: str
+
+
+@app.post("/webhooks/order-placed")
+async def order_placed(request: Request) -> dict[str, bool]:
+    raw = await request.body()  # the bytes as received
+    try:
+        verify_delivery_signature(
+            raw,
+            request.headers.get("x-flowcatalyst-signature"),
+            request.headers.get("x-flowcatalyst-timestamp"),
+            SECRET,
+        )
+        delivery = parse_delivery(raw, OrderPlaced)
+    except WebhookSignatureError as err:
+        raise HTTPException(401, err.code) from err
+    except DeliveryParseError as err:
+        raise HTTPException(400, str(err)) from err
+    if not already_processed(delivery.id):  # delivery.id is stable across retries
+        handle(delivery.data)
+    return {"ack": True}
+```
+
+```python
+# Flask
+from flask import Flask, abort, request
+from flowcatalyst.webhook import check_delivery_signature, parse_delivery
+
+app = Flask(__name__)
+
+
+@app.post("/webhooks/order-placed")
+def order_placed() -> tuple[str, int]:
+    raw = request.get_data()  # the bytes as received
+    if not check_delivery_signature(
+        raw,
+        request.headers.get("X-FlowCatalyst-Signature"),
+        request.headers.get("X-FlowCatalyst-Timestamp"),
+        SECRET,
+    ):
+        abort(401)
+    delivery = parse_delivery(raw)  # data is the plain JSON value
+    handle(delivery)
+    return "", 204
+```
+
+## Transactional outbox
+
+`flowcatalyst.outbox` writes events, dispatch jobs and audit entries to an `outbox_messages` table
+in **your own database, inside your own transaction**. The platform's outbox poller (Postgres or
+MySQL/MariaDB) then sends each row's payload to `/api/events/batch`, `/api/dispatch-jobs/batch` or
+`/api/audit-logs/batch`, so a business change and the event announcing it commit together or not at
+all. (PUSH rows are not supported.)
+
+* The table: `CREATE_TABLE_POSTGRES` / `CREATE_TABLE_MYSQL` (the same DDL as the other SDKs); in
+  production put it in your migration tool. Set `FC_OUTBOX_INIT_SCHEMA=false` on the poller when
+  your migrations create it.
+* `DbApiOutboxDriver(conn, "postgres" | "mysql")` takes any PEP 249 connection or cursor with `%s`
+  placeholders (psycopg 3, PyMySQL, mysqlclient); `AsyncDbApiOutboxDriver` takes a psycopg 3
+  `AsyncConnection` or an aiomysql-style connection. **The driver never commits or rolls back**:
+  you pass the connection that holds your transaction. No database driver is installed with the
+  SDK.
+* `OutboxManager(driver, client_id)` / `AsyncOutboxManager`: `create_event(s)`,
+  `create_dispatch_job(s)`, `create_audit_log(s)`; each returns the row id(s) (TSIDs, time-sorted).
+* DTOs are immutable with `with_*` builders. Event types and dispatch-job codes must be fully
+  qualified `application:subdomain:aggregate:action`. An event's `deduplicationId` defaults to the
+  row id, so a batch the poller sends again does not create a second event. An audit entry needs a
+  `principal_id` (the platform refuses one without) and, for an application-scoped credential,
+  an `application_code`.
+* Event `data` is any JSON value. A dict or list is written as a **string holding the encoded
+  JSON**; a str, number, bool or `None` is written as the JSON value itself, because the platform
+  unwraps only an encoded object or array (an encoded scalar would arrive double-quoted). The cost:
+  a str whose text is a JSON object or array arrives as that object; wrap it in a dict to send it
+  as text. Values `json` cannot encode (and NaN/Infinity) raise `ValueError` at creation.
+
+```python
+import psycopg
+from flowcatalyst.outbox import CreateAuditLogDto, CreateEventDto, DbApiOutboxDriver, OutboxManager
+
+with psycopg.connect(DSN) as conn:  # leaving the block commits, or rolls back
+    outbox = OutboxManager(DbApiOutboxDriver(conn, "postgres"), client_id="clt_0HZXEQ5Y8JY5Z")
+    conn.execute("UPDATE orders SET status = 'shipped' WHERE id = %s", (order_id,))
+    outbox.create_event(
+        CreateEventDto.create("shop:sales:order:shipped", {"orderId": order_id})
+        .with_subject(f"sales.order.{order_id}")
+        .with_message_group(f"sales:order:{order_id}")
+    )
+    outbox.create_audit_log(
+        CreateAuditLogDto.create("Order", order_id, "ship-order").with_principal_id(user_id)
+    )
+```
+
+Async: `AsyncOutboxManager(AsyncDbApiOutboxDriver(aconn, "postgres"), client_id)` with
+`await outbox.create_event(...)` on a psycopg `AsyncConnection`.
+
 ## Develop
 
 Everything runs in a venv inside this directory (git-ignored). No network is needed to run tests.
@@ -132,3 +268,9 @@ copied) and checks the operation, parameters and model fields the SDK depends on
 changes pass. It skips when the lock is absent.
 
 Tests never touch a real platform: all HTTP is faked with `respx`.
+
+The outbox has one extra test, `tests/test_outbox_postgres_integration.py` (marker `integration`): it
+starts a throwaway Postgres cluster on a free loopback port and writes through both managers,
+rolling back once and committing once. It needs `pip install "psycopg[binary]"` and a Postgres
+server install (a directory with `initdb`, `pg_ctl` and `postgres`: on PATH, or `FC_TEST_PG_BIN=<bin dir>`),
+and skips otherwise.
