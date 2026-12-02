@@ -61,9 +61,10 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      # Held at v5: v6 moves the action's caching into a component with its own
-      # Terms of Use, which nobody here has accepted.
-      - uses: gradle/actions/setup-gradle@v5
+      # v6 moved the action's caching into a component under Gradle's Terms of
+      # Use (https://gradle.com/legal/terms-of-use/); the owner accepted them
+      # on 2026-12-02.
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Test
         run: ./clients/field-android/gradlew -p clients/field-android --console=plain testDebugUnitTest
