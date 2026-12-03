@@ -1201,11 +1201,26 @@ func classifyTransportErr(err error) (string, dispatchjob.ErrorType) {
 	return "Connection error: " + err.Error(), dispatchjob.ErrorConnection
 }
 
-// guardedTransport is http.DefaultTransport with the dial refusing the
+// Idle-connection limits for the delivery clients. The standard library keeps
+// only 2 idle connections per host, so concurrent deliveries to one HTTP/1.1
+// target open a new connection for most requests: a TCP and TLS handshake each,
+// and at a sustained rate the machine runs out of local ports, which shows up
+// as failed delivery attempts. Keeping more idle connections lets them be
+// reused instead. An idle connection costs a file descriptor and is closed
+// after the transport's idle timeout.
+const (
+	deliveryMaxIdleConnsPerHost = 256
+	deliveryMaxIdleConns        = 1024
+)
+
+// guardedTransport is http.DefaultTransport with raised idle-connection limits
+// (deliveryMaxIdleConnsPerHost, deliveryMaxIdleConns) and the dial refusing the
 // destinations policy forbids: a subscription's target URL is customer
 // input, and this is the hop that POSTs to it from inside the cluster.
 func guardedTransport(policy *netguard.Policy) *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = deliveryMaxIdleConnsPerHost
+	t.MaxIdleConns = deliveryMaxIdleConns
 	t.DialContext = policy.DialContext(&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second})
 	return t
 }
