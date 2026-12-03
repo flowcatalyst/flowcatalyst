@@ -3,7 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -228,4 +232,163 @@ func TestDeliveryCredsLookupErrorPropagates(t *testing.T) {
 	}
 	_, err := newDeliveryCredsResolver(d)(context.Background(), jobFor("sub-1", "user-logged-in"))
 	require.EqualError(t, err, "db down")
+}
+
+// fakeClock is a hand-advanced clock for cachedLookupAt.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+func newFakeClock() *fakeClock { return &fakeClock{t: time.Unix(1_700_000_000, 0)} }
+
+func TestCachedLookupAnswersFromMemoWithinTTL(t *testing.T) {
+	clk := newFakeClock()
+	var calls int
+	get := cachedLookupAt(time.Minute, 10, clk.now, func(_ context.Context, k string) (*string, error) {
+		calls++
+		return new(k + "-v"), nil
+	})
+	a, err := get(context.Background(), "a")
+	require.NoError(t, err)
+	clk.advance(59 * time.Second)
+	b, err := get(context.Background(), "a")
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls)
+	assert.Same(t, a, b, "the memoised value is shared, not copied")
+}
+
+func TestCachedLookupLooksUpAgainAfterTTL(t *testing.T) {
+	clk := newFakeClock()
+	n := 0
+	get := cachedLookupAt(time.Minute, 10, clk.now, func(context.Context, string) (int, error) {
+		n++
+		return n, nil
+	})
+	v, _ := get(context.Background(), "a")
+	assert.Equal(t, 1, v)
+	clk.advance(time.Minute + time.Second)
+	v, _ = get(context.Background(), "a")
+	assert.Equal(t, 2, v, "an expired entry is replaced by a fresh lookup")
+	v, _ = get(context.Background(), "a")
+	assert.Equal(t, 2, v)
+}
+
+func TestCachedLookupDoesNotCacheErrors(t *testing.T) {
+	clk := newFakeClock()
+	calls := 0
+	get := cachedLookupAt(time.Minute, 10, clk.now, func(context.Context, string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", errors.New("db down")
+		}
+		return "ok", nil
+	})
+	_, err := get(context.Background(), "a")
+	require.EqualError(t, err, "db down")
+	v, err := get(context.Background(), "a")
+	require.NoError(t, err)
+	assert.Equal(t, "ok", v)
+	assert.Equal(t, 2, calls)
+}
+
+func TestCachedLookupCachesANilResult(t *testing.T) {
+	calls := 0
+	get := cachedLookup(time.Minute, 10, func(context.Context, string) (*subscription.Subscription, error) {
+		calls++
+		return nil, nil
+	})
+	for range 2 {
+		v, err := get(context.Background(), "gone")
+		require.NoError(t, err)
+		assert.Nil(t, v)
+	}
+	assert.Equal(t, 1, calls, "\"does not exist\" is an answer")
+}
+
+func TestCachedLookupLooksUpDifferentKeysSeparately(t *testing.T) {
+	var seen []string
+	get := cachedLookup(time.Minute, 10, func(_ context.Context, k string) (string, error) {
+		seen = append(seen, k)
+		return "v-" + k, nil
+	})
+	a, _ := get(context.Background(), "a")
+	b, _ := get(context.Background(), "b")
+	a2, _ := get(context.Background(), "a")
+	assert.Equal(t, "v-a", a)
+	assert.Equal(t, "v-b", b)
+	assert.Equal(t, "v-a", a2)
+	assert.Equal(t, []string{"a", "b"}, seen)
+}
+
+func TestCachedLookupEmptiesTheMemoAtMaxEntries(t *testing.T) {
+	var seen []string
+	get := cachedLookup(time.Minute, 2, func(_ context.Context, k string) (string, error) {
+		seen = append(seen, k)
+		return k, nil
+	})
+	for _, k := range []string{"a", "b", "c"} {
+		_, _ = get(context.Background(), k)
+	}
+	_, _ = get(context.Background(), "c") // still held: stored after the clear
+	_, _ = get(context.Background(), "a") // dropped by the clear
+	assert.Equal(t, []string{"a", "b", "c", "a"}, seen)
+}
+
+func TestCachedLookupIsSafeForConcurrentUse(t *testing.T) {
+	var calls atomic.Int64
+	get := cachedLookup(time.Minute, 3, func(_ context.Context, k string) (string, error) {
+		calls.Add(1)
+		return k, nil
+	})
+	var wg sync.WaitGroup
+	for i := range 64 {
+		wg.Go(func() {
+			for j := range 200 {
+				k := strconv.Itoa((i + j) % 5)
+				v, err := get(context.Background(), k)
+				assert.NoError(t, err)
+				assert.Equal(t, k, v)
+			}
+		})
+	}
+	wg.Wait()
+	assert.Positive(t, calls.Load())
+}
+
+// The headline: a hundred jobs of one subscription cost one subscription read
+// and one connection read, and still sign with the connection's account.
+func TestDeliveryCredsMemoisedLookupsServeAHundredJobsWithOneRead(t *testing.T) {
+	w := newCredsWorld()
+	d := w.deps()
+	var subCalls, connCalls int
+	rawSub, rawConn := d.subscription, d.connection
+	d.subscription = cachedLookup(time.Minute, 10, func(ctx context.Context, id string) (*subscription.Subscription, error) {
+		subCalls++
+		return rawSub(ctx, id)
+	})
+	d.connection = cachedLookup(time.Minute, 10, func(ctx context.Context, id string) (*connection.Connection, error) {
+		connCalls++
+		return rawConn(ctx, id)
+	})
+	resolve := newDeliveryCredsResolver(d)
+	for range 100 {
+		creds, err := resolve(context.Background(), jobFor("sub-1", "user-logged-in"))
+		require.NoError(t, err)
+		assert.Equal(t, "secret-from-connection", creds.SigningSecret)
+	}
+	assert.Equal(t, 1, subCalls)
+	assert.Equal(t, 1, connCalls)
 }

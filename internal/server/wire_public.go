@@ -221,15 +221,29 @@ func dispatchPlanner(repos *repoSet) func(ctx context.Context, job *dispatchjob.
 		Plan
 }
 
+// deliveryConfigTTL / deliveryConfigCacheMax bound the memo over the
+// subscription, connection and application lookups of the delivery
+// credentials resolver.
+const (
+	deliveryConfigTTL      = time.Minute
+	deliveryConfigCacheMax = 4096
+)
+
 // dispatchDeliveryCredsResolver wires newDeliveryCredsResolver (see its doc
-// for the resolution order) to the repositories. Both credential lookups are
-// memoised for 60s; the subscription/connection/application hops are cheap
-// indexed reads.
+// for the resolution order) to the repositories. Every lookup is memoised for
+// 60s: the two credential lookups, and the subscription, connection and
+// application hops in front of them. For an operator that means a changed
+// subscription connection or service-account override, or a connection's
+// changed service account, takes up to a minute to affect signing — as a
+// rotated secret already does. Each call of this function builds its own
+// caches (the delivery handler and the "sign" preview planner each have one),
+// so the preview can lag a delivery by up to a minute after a change, as it
+// already can for secrets.
 func dispatchDeliveryCredsResolver(repos *repoSet) dispatchprocessing.DeliveryCredsResolver {
 	return newDeliveryCredsResolver(deliveryCredsDeps{
-		subscription:       repos.subscriptionRepo.FindByID,
-		connection:         repos.connectionRepo.FindByID,
-		application:        repos.applicationRepo.FindByCode,
+		subscription:       cachedLookup(deliveryConfigTTL, deliveryConfigCacheMax, repos.subscriptionRepo.FindByID),
+		connection:         cachedLookup(deliveryConfigTTL, deliveryConfigCacheMax, repos.connectionRepo.FindByID),
+		application:        cachedLookup(deliveryConfigTTL, deliveryConfigCacheMax, repos.applicationRepo.FindByCode),
 		byServiceAccountID: serviceaccount.NewCachedOutboundCredsByIDResolver(repos.serviceAccountRepo, time.Minute),
 		byApplicationID:    serviceaccount.NewCachedOutboundCredsResolver(repos.serviceAccountRepo, time.Minute),
 	})

@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection"
@@ -161,4 +163,49 @@ func deref(s *string) string {
 		return ""
 	}
 	return strings.TrimSpace(*s)
+}
+
+// cachedLookup memoises a key → V lookup for ttl: an entry answers until ttl
+// after it was stored, then the next call looks up again and replaces it.
+// Errors are not cached (the next call retries); any non-error result is,
+// including a nil pointer or zero value — "does not exist" is an answer. When
+// the map already holds maxEntries entries and a new key is to be stored it is
+// emptied first. The lookup runs outside the mutex, so concurrent misses for
+// one key may each call it (no singleflight).
+//
+// The cached value is shared between every caller that gets it: it must be
+// treated as read-only.
+func cachedLookup[V any](ttl time.Duration, maxEntries int, lookup func(ctx context.Context, key string) (V, error)) func(ctx context.Context, key string) (V, error) {
+	return cachedLookupAt(ttl, maxEntries, time.Now, lookup)
+}
+
+// cachedLookupAt is cachedLookup with an injectable clock, for tests.
+func cachedLookupAt[V any](ttl time.Duration, maxEntries int, now func() time.Time, lookup func(ctx context.Context, key string) (V, error)) func(ctx context.Context, key string) (V, error) {
+	type entry struct {
+		val     V
+		expires time.Time
+	}
+	var mu sync.Mutex
+	cache := make(map[string]entry)
+	return func(ctx context.Context, key string) (V, error) {
+		mu.Lock()
+		if e, ok := cache[key]; ok && now().Before(e.expires) {
+			mu.Unlock()
+			return e.val, nil
+		}
+		mu.Unlock()
+
+		val, err := lookup(ctx, key)
+		if err != nil {
+			var zero V
+			return zero, err
+		}
+		mu.Lock()
+		if _, replacing := cache[key]; !replacing && len(cache) >= maxEntries {
+			clear(cache)
+		}
+		cache[key] = entry{val: val, expires: now().Add(ttl)}
+		mu.Unlock()
+		return val, nil
+	}
 }

@@ -168,7 +168,9 @@ Java hosts' `/functions/...`; the platform only ever builds `/fn/...` URLs, see 
 - **Consequence the author must know:** deliveries are signed by whoever the *delivery path*
   says. Subscription and schedule deliveries use the application's account unless the connection
   says otherwise; **dispatch-job deliveries (ops 11) are signed by the declared connection's
-  service account** (F24), not by the application's. A function that is the target of a
+  service account** (F24), not by the application's; a rotated secret, or a change of which
+  service account signs (the subscription's connection or the connection's service account),
+  takes effect for those deliveries within about a minute. A function that is the target of a
   `fn.dispatch` from a connection `yard-conn` must have that connection's service account set as
   its verifying account, or every dispatch to it is a 401 and the job retries to exhaustion. This
   is the single most likely "hundreds of functions" trap; see section 7, G-12.

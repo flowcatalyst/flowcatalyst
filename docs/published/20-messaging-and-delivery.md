@@ -59,7 +59,9 @@ flowchart LR
   HMAC-SHA256 **signing secret** (both per service account, rotatable from
   the admin UI — shown once on rotation).
 - The account that signs a delivery is the subscription's own, else its
-  connection's, else the application's. Naming one — on a subscription, a
+  connection's, else the application's. A rotated secret, or a change of which
+  account signs (the subscription's connection, or the connection's account),
+  takes effect within about a minute. Naming one — on a subscription, a
   connection or a scheduled job — is allowed only to a user who may use that
   account: an administrator with platform-wide reach may use any, anyone else
   only an account linked to clients they can all access. The same applies to
