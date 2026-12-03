@@ -42,6 +42,7 @@ package dispatchjob
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -66,6 +67,17 @@ type Executor interface {
 // it to another executor (typically a transaction) with In.
 type Lifecycle struct {
 	ex Executor
+	// companion, when set (Alongside), is sent with every transition in one
+	// round trip. Nil for a lifecycle from NewLifecycle or In.
+	companion *companion
+}
+
+// companion is a statement of another table sent in the same round trip as a
+// transition (see Alongside). what names it in logs, e.g. "delivery attempt".
+type companion struct {
+	sql  string
+	args []any
+	what string
 }
 
 // NewLifecycle binds a lifecycle to an executor (pool or transaction).
@@ -74,6 +86,26 @@ func NewLifecycle(ex Executor) *Lifecycle { return &Lifecycle{ex: ex} }
 // In returns the same lifecycle bound to another executor — the way a caller
 // that already holds a transaction passes it in.
 func (l *Lifecycle) In(ex Executor) *Lifecycle { return &Lifecycle{ex: ex} }
+
+// Alongside returns a copy of the lifecycle that sends the statement sql (with
+// args) in the same round trip as its transition: the two go as one batch,
+// which the server runs as one implicit transaction. what names the statement
+// in logs (e.g. "delivery attempt"). The statement must not write
+// msg_dispatch_jobs.
+//
+// The companion is sent with EVERY transition run through the returned
+// lifecycle, so use the returned value for exactly one transition. (Creation
+// and the payload edits do not carry it.) Use it only on a pool-bound
+// lifecycle, never one bound to a caller's transaction: a rejected companion
+// would abort that transaction.
+//
+// When the server rejects the batch, nothing of it was committed, and the two
+// are written separately, as they were before the batch: the companion
+// best-effort (a failure is logged, never returned), then the transition,
+// whose result is returned (see runWithCompanion).
+func (l *Lifecycle) Alongside(what, sql string, args ...any) *Lifecycle {
+	return &Lifecycle{ex: l.ex, companion: &companion{sql: sql, args: args, what: what}}
+}
 
 // JobRow is what every transition RETURNs: the columns a caller needs to
 // identify and order the job. Status is the status the row now has.
@@ -415,9 +447,19 @@ func MarkQueuedStatement(ids []string, createdAts, updatedAts []time.Time) State
 	return Statement{TMarkQueued.Name, q, qa}
 }
 
-// run executes a built transition and does the refusal accounting.
+// run executes a built transition and does the refusal accounting. A
+// lifecycle with a companion (Alongside) sends the companion with it.
 func (l *Lifecycle) run(ctx context.Context, t Transition, sel selector, ch *changes) ([]JobRow, error) {
 	sql, args, s := buildTransition(t, sel, ch)
+	if l.companion != nil {
+		return l.runWithCompanion(ctx, t, sql, args, s)
+	}
+	return l.runAlone(ctx, t, sql, args, s)
+}
+
+// runAlone executes a built transition on its own and does the refusal
+// accounting.
+func (l *Lifecycle) runAlone(ctx context.Context, t Transition, sql string, args []any, s selection) ([]JobRow, error) {
 	rows, err := l.ex.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -428,6 +470,75 @@ func (l *Lifecycle) run(ctx context.Context, t Transition, sel selector, ch *cha
 	}
 	l.countRefused(ctx, t, s, len(out))
 	return out, nil
+}
+
+// runWithCompanion sends the companion and the transition as one batch: one
+// round trip, run by the server as one implicit transaction. The outcomes:
+//
+//   - Everything succeeded: the transition's rows are returned.
+//   - The server rejected something (one of the errors is a *pgconn.PgError, whichever
+//     read reported it: pgx can report a statement's rejection on an earlier
+//     read, e.g. a failed prepare, on every read after it, and again on Close):
+//     the implicit transaction was rolled back, so nothing of the batch was
+//     committed. The two are then written separately, as before the batch: the
+//     companion alone, best-effort (a failure is logged, never returned), then
+//     the transition alone, whose result is returned.
+//   - Any other error (the network, the context ending): whether the batch
+//     committed is unknown, so the error is returned and nothing more is sent.
+//     Re-running the transition is not safe: retry and defer move a live job
+//     to PENDING, itself a live status, so one that did commit would be
+//     applied twice. The caller already treats a failed status write as
+//     "outcome unwritten".
+func (l *Lifecycle) runWithCompanion(ctx context.Context, t Transition, sql string, args []any, s selection) ([]JobRow, error) {
+	c := l.companion
+	b := &pgx.Batch{}
+	b.Queue(c.sql, c.args...)
+	b.Queue(sql, args...)
+	br := l.ex.SendBatch(ctx, b)
+	_, execErr := br.Exec()
+	var out []JobRow
+	rows, queryErr := br.Query()
+	if queryErr == nil {
+		out, queryErr = pgx.CollectRows(rows, scanJobRow)
+	}
+	// Close always: the connection is held until then. It reports the first
+	// error of the batch, or the commit's.
+	closeErr := br.Close()
+
+	// first is the first error any read reported; rejection the first that
+	// carries the server's rejection.
+	var first, rejection error
+	for _, err := range []error{execErr, queryErr, closeErr} {
+		if err == nil {
+			continue
+		}
+		if first == nil {
+			first = err
+		}
+		if _, ok := errors.AsType[*pgconn.PgError](err); ok && rejection == nil {
+			rejection = err
+		}
+	}
+	switch {
+	case first == nil:
+		l.countRefused(ctx, t, s, len(out))
+		return out, nil
+	case rejection == nil:
+		return nil, first
+	}
+
+	// The job, when the transition names one, so the logs say which.
+	var jobID string
+	if s.key != nil {
+		jobID = s.key.id
+	}
+	slog.WarnContext(ctx, "dispatch job: one-round-trip write rejected; writing separately",
+		"transition", t.Name, "job_id", jobID, "what", c.what, "err", rejection)
+	if _, err := l.ex.Exec(ctx, c.sql, c.args...); err != nil {
+		slog.WarnContext(ctx, "dispatch job: companion write failed",
+			"transition", t.Name, "job_id", jobID, "what", c.what, "err", err)
+	}
+	return l.runAlone(ctx, t, sql, args, s)
 }
 
 func (l *Lifecycle) countRefused(ctx context.Context, t Transition, s selection, moved int) {

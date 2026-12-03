@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
@@ -780,6 +781,61 @@ func (r *Repository) SettleAcked(ctx context.Context, ids []string, reason strin
 // derives the `status` column from the entity's Success bool
 // (SUCCESS / FAILURE).
 func (r *Repository) RecordAttempt(ctx context.Context, jobID string, a *Attempt) error {
+	return r.q.DispatchJobAttemptInsert(ctx, attemptInsertParams(jobID, a))
+}
+
+// RecordingAttempt returns a view of the repository whose ONE status write
+// (MarkCompleted, MarkFailed, ScheduleRetry, Reschedule) also records the
+// attempt, as RecordAttempt would, in the same round trip and transaction
+// (Lifecycle.Alongside). When the server rejects that combined write, the
+// attempt and the status are written separately, the attempt best-effort.
+//
+// Single use: every status write through the view inserts the attempt again.
+func (r *Repository) RecordingAttempt(jobID string, a *Attempt) *Repository {
+	sql, args := attemptInsertStatement(attemptInsertParams(jobID, a))
+	view := *r
+	view.lc = r.lc.Alongside("delivery attempt", sql, args...)
+	return &view
+}
+
+// attemptInsertStatement is the statement and arguments the generated
+// DispatchJobAttemptInsert sends for p, taken from the generated query itself
+// so the INSERT text lives in one place.
+func attemptInsertStatement(p dbq.DispatchJobAttemptInsertParams) (string, []any) {
+	var c statementCapture
+	err := dbq.New(&c).DispatchJobAttemptInsert(context.Background(), p)
+	if err != nil || c.execs != 1 {
+		panic(fmt.Sprintf("dispatchjob: capturing the attempt insert: %d statements, err %v", c.execs, err))
+	}
+	return c.sql, c.args
+}
+
+// statementCapture is a dbq.DBTX that records the statement a generated :exec
+// query sends instead of running it. Query and QueryRow are not expected (the
+// attempt insert is an :exec) and panic.
+type statementCapture struct {
+	sql   string
+	args  []any
+	execs int
+}
+
+func (c *statementCapture) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	c.sql, c.args = sql, args
+	c.execs++
+	return pgconn.CommandTag{}, nil
+}
+
+func (c *statementCapture) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	panic("dispatchjob: statementCapture records :exec queries only; Query called with " + sql)
+}
+
+func (c *statementCapture) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	panic("dispatchjob: statementCapture records :exec queries only; QueryRow called with " + sql)
+}
+
+// attemptInsertParams is the msg_dispatch_job_attempts row for a: a fresh
+// untyped TSID for its id, and the status column derived from a.Success.
+func attemptInsertParams(jobID string, a *Attempt) dbq.DispatchJobAttemptInsertParams {
 	status := "FAILURE"
 	if a.Success {
 		status = "SUCCESS"
@@ -798,7 +854,7 @@ func (r *Repository) RecordAttempt(ctx context.Context, jobID string, a *Attempt
 	if a.Request != nil {
 		requestInfo, _ = json.Marshal(a.Request)
 	}
-	return r.q.DispatchJobAttemptInsert(ctx, dbq.DispatchJobAttemptInsertParams{
+	return dbq.DispatchJobAttemptInsertParams{
 		ID:             tsid.GenerateUntyped(),
 		DispatchJobID:  jobID,
 		AttemptNumber:  &a.AttemptNumber,
@@ -812,7 +868,7 @@ func (r *Repository) RecordAttempt(ctx context.Context, jobID string, a *Attempt
 		CompletedAt:    a.CompletedAt,
 		CreatedAt:      time.Now().UTC(),
 		RequestInfo:    requestInfo,
-	})
+	}
 }
 
 // AttemptsByJob returns all attempts for a job, oldest first. The DB

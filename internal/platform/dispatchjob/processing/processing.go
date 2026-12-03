@@ -11,9 +11,11 @@
 //     row is already PROCESSING or terminal — acks WITHOUT delivering, and a
 //     claim that errors NACKs rather than deliver with unknown ownership),
 //  3. delivers the real webhook to the subscriber's target_url,
-//  4. records the attempt in msg_dispatch_job_attempts,
-//  5. advances the job status (COMPLETED / retry-scheduled / FAILED),
-//  6. returns {"ack": true} so the router removes the queue message.
+//  4. records the attempt in msg_dispatch_job_attempts and advances the job
+//     status (COMPLETED / retry-scheduled / FAILED) in one round trip and one
+//     transaction; when the server rejects that combined write the two are
+//     written separately (the attempt best-effort, then the status),
+//  5. returns {"ack": true} so the router removes the queue message.
 //
 // Retries are driven by the scheduler poller via scheduled_for, NOT by the
 // queue: this endpoint always ACKs and reschedules failed jobs to
@@ -648,26 +650,28 @@ func (h *Handler) deliverAndRecord(ctx context.Context, job *dispatchjob.Dispatc
 	attempt := dispatchjob.NewAttempt(attemptNumber)
 	res := h.deliver(ctx, job)
 
-	// Record the attempt (best-effort; a recording failure must not change
-	// the delivery decision). The response body is kept on failure too —
-	// it is the subscriber's stated reason — and the request summary says
-	// what was sent to earn it.
+	// The attempt rides with the status write (RecordingAttempt): one round
+	// trip, one transaction. It stays best-effort: when the server rejects
+	// the combined write, the attempt is written alone and a failure there is
+	// only logged, so recording never changes the delivery decision. The
+	// response body is kept on failure too — it is the subscriber's stated
+	// reason — and the request summary says what was sent to earn it.
 	attempt.Request = res.request
 	if res.success {
 		attempt.CompleteSuccess(res.statusCode, res.body)
 	} else {
 		attempt.CompleteFailure(res.errMessage, res.errType, res.statusCodePtr(), res.body)
 	}
-	if err := h.repo.RecordAttempt(ctx, jobID, attempt); err != nil {
-		slog.Warn("dispatch process: record attempt failed", "job_id", jobID, "err", err)
-	}
 
-	return h.advance(ctx, job, attemptNumber, res, attempt)
+	return h.advance(ctx, h.repo.RecordingAttempt(jobID, attempt), job, attemptNumber, res, attempt)
 }
 
-// advance transitions the job row based on the delivery result. Returns
-// false when the status write failed, leaving the job PROCESSING.
-func (h *Handler) advance(ctx context.Context, job *dispatchjob.DispatchJob, attemptNumber int32, res deliveryResult, attempt *dispatchjob.Attempt) bool {
+// advance transitions the job row based on the delivery result, through repo:
+// the view of the repository that records the attempt with the status write
+// (Repository.RecordingAttempt), so every branch makes exactly one status
+// write through it. Returns false when the status write failed, leaving the
+// job PROCESSING.
+func (h *Handler) advance(ctx context.Context, repo *dispatchjob.Repository, job *dispatchjob.DispatchJob, attemptNumber int32, res deliveryResult, attempt *dispatchjob.Attempt) bool {
 	jobID := job.ID
 	dur := int64(0)
 	if attempt.DurationMillis != nil {
@@ -676,7 +680,7 @@ func (h *Handler) advance(ctx context.Context, job *dispatchjob.DispatchJob, att
 
 	switch {
 	case res.success:
-		if err := h.repo.MarkCompleted(ctx, jobID, job.CreatedAt, dur); err != nil {
+		if err := repo.MarkCompleted(ctx, jobID, job.CreatedAt, dur); err != nil {
 			slog.Warn("dispatch process: mark completed failed", "job_id", jobID, "err", err)
 			return false
 		}
@@ -685,7 +689,7 @@ func (h *Handler) advance(ctx context.Context, job *dispatchjob.DispatchJob, att
 	case res.deferral:
 		// Cooperative back-pressure (ack=false or HTTP 429): retry later
 		// WITHOUT consuming the retry budget.
-		if err := h.repo.Reschedule(ctx, jobID, job.CreatedAt, time.Now().Add(res.retryAfter)); err != nil {
+		if err := repo.Reschedule(ctx, jobID, job.CreatedAt, time.Now().Add(res.retryAfter)); err != nil {
 			slog.Warn("dispatch process: reschedule failed", "job_id", jobID, "err", err)
 			return false
 		}
@@ -698,7 +702,7 @@ func (h *Handler) advance(ctx context.Context, job *dispatchjob.DispatchJob, att
 		// the end of it (owner, 2026-09-22: fail fast). Terminal on the first
 		// attempt; the operator fixes the credential and requeues.
 		errMsg := res.errMessage
-		if err := h.repo.MarkFailed(ctx, jobID, job.CreatedAt, &errMsg, dur); err != nil {
+		if err := repo.MarkFailed(ctx, jobID, job.CreatedAt, &errMsg, dur); err != nil {
 			slog.Warn("dispatch process: mark failed failed", "job_id", jobID, "err", err)
 			return false
 		}
@@ -709,7 +713,7 @@ func (h *Handler) advance(ctx context.Context, job *dispatchjob.DispatchJob, att
 		// The subscriber answered that retrying cannot help (a function's
 		// fn.Reject): terminal on this attempt, like refused credentials.
 		errMsg := res.errMessage
-		if err := h.repo.MarkFailed(ctx, jobID, job.CreatedAt, &errMsg, dur); err != nil {
+		if err := repo.MarkFailed(ctx, jobID, job.CreatedAt, &errMsg, dur); err != nil {
 			slog.Warn("dispatch process: mark failed failed", "job_id", jobID, "err", err)
 			return false
 		}
@@ -719,7 +723,7 @@ func (h *Handler) advance(ctx context.Context, job *dispatchjob.DispatchJob, att
 	case int(attemptNumber) >= int(job.MaxRetries):
 		// Out of retries → terminal failure.
 		errMsg := res.errMessage
-		if err := h.repo.MarkFailed(ctx, jobID, job.CreatedAt, &errMsg, dur); err != nil {
+		if err := repo.MarkFailed(ctx, jobID, job.CreatedAt, &errMsg, dur); err != nil {
 			slog.Warn("dispatch process: mark failed failed", "job_id", jobID, "err", err)
 			return false
 		}
@@ -730,7 +734,7 @@ func (h *Handler) advance(ctx context.Context, job *dispatchjob.DispatchJob, att
 		// strategy) and let the poller pick it up.
 		errMsg := res.errMessage
 		backoff := retryDelay(job.RetryStrategy, attemptNumber)
-		if err := h.repo.ScheduleRetry(ctx, jobID, job.CreatedAt, time.Now().Add(backoff), &errMsg); err != nil {
+		if err := repo.ScheduleRetry(ctx, jobID, job.CreatedAt, time.Now().Add(backoff), &errMsg); err != nil {
 			slog.Warn("dispatch process: schedule retry failed", "job_id", jobID, "err", err)
 			return false
 		}
