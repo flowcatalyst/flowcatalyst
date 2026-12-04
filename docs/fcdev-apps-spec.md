@@ -207,4 +207,24 @@ The framework's template (`fw new`), which writes `config/secrets.local.example.
 
 ## 6. What is built
 
-Section filled in with the build.
+Built 2026-12-04 as specified, each decision of section 4 as recommended there (awaiting the owner).
+
+| Part | Where | Tests |
+|---|---|---|
+| `init --framework`, `--app-url`, `--no-app-db` | `cmd/fcdev/init.go`, `cmd/fcdev/init_framework.go` | `init_framework_test.go` (YAML merge, names, origin, git check); `init_framework_pg_test.go` (end to end against the test server, idempotence, a password that no longer logs in, `--regenerate-signing-secret`, an existing application, an unignored file) |
+| `db upgrade` carrying, `--pg-bin-dir`, `--reinitialise` | `cmd/fcdev/db.go`, `cmd/fcdev/db_carry.go` | `db_carry_test.go` (tool discovery and versions, quoting); `db_upgrade_pg_test.go` (a real PG17 cluster carried to 18; a failing `pg_dump` puts the 17 cluster back) |
+
+Choices the build made within the spec:
+
+- Without `--framework`, `--app-url` and `--no-app-db` are refused rather than ignored.
+- The login client is found again by: active, PUBLIC, linked to the application, the
+  authorization-code grant, and the exact redirect URI. A different `--app-url` provisions a second
+  client (the first is left alone).
+- A database that exists with another owner is left as it is, with a warning.
+- When a step after the service account's creation fails (the login client, the database), the keys
+  gathered so far, with the once-shown secrets, are still written before the error is returned.
+- `db upgrade` keeps the old major's binaries beside the current ones (`bin-pg<major>`,
+  `runtime-pg<major>` in fcdev's cache) and uses a free port for the old server; the upgrade test
+  skips unless both embedded archives are already cached and `pg_dump` 17 or newer is on `PATH`.
+- `FLOWCATALYST_APP_KEY` (the platform's own key, which `.env` carried) is not written to the
+  application's file: it is not a framework key, and fcdev persists it beside its data directory.
