@@ -95,29 +95,29 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 	// redirect_uri is now validated against the client — from here on, errors
 	// may safely bounce the user-agent back to it with OAuth error params.
 	if responseType != "code" {
-		errorRedirect(w, r, redirectURI, "unsupported_response_type", "Only 'code' response type is supported", stateParam)
+		s.errorRedirect(w, r, redirectURI, "unsupported_response_type", "Only 'code' response type is supported", stateParam)
 		return
 	}
 	// The authorization-code flow starts here, so the client must be
 	// permitted the authorization_code grant.
 	if !grantAllowed(client, "authorization_code") {
-		errorRedirect(w, r, redirectURI, "unauthorized_client", "Client is not permitted to use the authorization_code grant", stateParam)
+		s.errorRedirect(w, r, redirectURI, "unauthorized_client", "Client is not permitted to use the authorization_code grant", stateParam)
 		return
 	}
 	if client.PKCERequired && codeChallenge == "" {
-		errorRedirect(w, r, redirectURI, "invalid_request", "PKCE code_challenge is required", stateParam)
+		s.errorRedirect(w, r, redirectURI, "invalid_request", "PKCE code_challenge is required", stateParam)
 		return
 	}
 	// Only S256 is offered (discovery advertises S256 only). "plain" is refused
 	// per the OAuth 2.0 Security BCP — it offers no protection against a code
 	// interceptor who also sees the challenge.
 	if codeChallengeMethod != "" && codeChallengeMethod != "S256" {
-		errorRedirect(w, r, redirectURI, "invalid_request", "Only the S256 code_challenge_method is supported", stateParam)
+		s.errorRedirect(w, r, redirectURI, "invalid_request", "Only the S256 code_challenge_method is supported", stateParam)
 		return
 	}
 	if scope != "" {
 		if invalid := invalidScopes(scope, client.Scopes); len(invalid) > 0 {
-			errorRedirect(w, r, redirectURI, "invalid_scope", "Invalid scope(s): "+strings.Join(invalid, ", "), stateParam)
+			s.errorRedirect(w, r, redirectURI, "invalid_scope", "Invalid scope(s): "+strings.Join(invalid, ", "), stateParam)
 			return
 		}
 	}
@@ -139,7 +139,7 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 	case "none":
 		// prompt=none forbids any UI — a missing or stale session is an error.
 		if !sessOK || sessionStale {
-			errorRedirect(w, r, redirectURI, "login_required", "User is not authenticated", stateParam)
+			s.errorRedirect(w, r, redirectURI, "login_required", "User is not authenticated", stateParam)
 			return
 		}
 	case "login":
@@ -173,10 +173,10 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 			code.CodeChallengeMethod = &method
 		}
 		if err := s.AuthCodes.Insert(r.Context(), code); err != nil {
-			errorRedirect(w, r, redirectURI, "server_error", "Failed to create authorization code", stateParam)
+			s.errorRedirect(w, r, redirectURI, "server_error", "Failed to create authorization code", stateParam)
 			return
 		}
-		redirectURL := redirectURI + querySep(redirectURI) + "code=" + pctEncode(code.Code) + "&state=" + pctEncode(stateParam)
+		redirectURL := redirectURI + querySep(redirectURI) + "code=" + pctEncode(code.Code) + "&state=" + pctEncode(stateParam) + s.issParam()
 		http.Redirect(w, r, redirectURL, http.StatusTemporaryRedirect) //nolint:gosec // G710: redirectURL is built from a redirect_uri already validated against the client's registered URIs
 		return
 	}
@@ -224,7 +224,7 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:           time.Now().UTC(),
 	}
 	if err := s.PendingAuth.Insert(r.Context(), stateParam, pending); err != nil {
-		errorRedirect(w, r, redirectURI, "server_error", "Internal error", stateParam)
+		s.errorRedirect(w, r, redirectURI, "server_error", "Internal error", stateParam)
 		return
 	}
 
@@ -308,13 +308,25 @@ func maxAgeExceeded(maxAge string, issuedAt time.Time) bool {
 // ─── helpers ─────────────────────────────────────────────────────────────
 
 // errorRedirect bounces the user-agent back to redirect_uri with the OAuth
-// error params (302-equivalent temporary redirect).
-func errorRedirect(w http.ResponseWriter, r *http.Request, redirectURI, errCode, desc, state string) {
+// error params (302-equivalent temporary redirect) and the issuer (RFC 9207).
+func (s *State) errorRedirect(w http.ResponseWriter, r *http.Request, redirectURI, errCode, desc, state string) {
 	url := redirectURI + querySep(redirectURI) + "error=" + pctEncode(errCode) + "&error_description=" + pctEncode(desc)
 	if state != "" {
 		url += "&state=" + pctEncode(state)
 	}
+	url += s.issParam()
 	http.Redirect(w, r, url, http.StatusTemporaryRedirect) //nolint:gosec // G710: error redirect to the client's validated redirect_uri
+}
+
+// issParam is the "&iss=" member every authorization response carries (RFC
+// 9207, docs/mcp-auth-spec.md section 5.2): it tells a client that talks to
+// several authorization servers which one answered, so a response cannot be
+// passed off as another server's (mix-up). Empty when no issuer is configured.
+func (s *State) issParam() string {
+	if s.BaseURL == "" {
+		return ""
+	}
+	return "&iss=" + pctEncode(s.BaseURL)
 }
 
 // querySep returns the separator to append query params to redirectURI: "&"

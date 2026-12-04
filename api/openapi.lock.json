@@ -2172,6 +2172,101 @@
         ],
         "type": "object"
       },
+      "AuthorizationServerMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AuthorizationServerMetadata.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "authorization_endpoint": {
+            "type": "string"
+          },
+          "authorization_response_iss_parameter_supported": {
+            "type": "boolean"
+          },
+          "client_id_metadata_document_supported": {
+            "type": "boolean"
+          },
+          "code_challenge_methods_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "grant_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "introspection_endpoint": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "jwks_uri": {
+            "type": "string"
+          },
+          "response_modes_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "response_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revocation_endpoint": {
+            "type": "string"
+          },
+          "scopes_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "token_endpoint": {
+            "type": "string"
+          },
+          "token_endpoint_auth_methods_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "userinfo_endpoint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "authorization_endpoint",
+          "token_endpoint",
+          "jwks_uri",
+          "revocation_endpoint",
+          "introspection_endpoint",
+          "userinfo_endpoint",
+          "scopes_supported",
+          "response_types_supported",
+          "response_modes_supported",
+          "grant_types_supported",
+          "token_endpoint_auth_methods_supported",
+          "code_challenge_methods_supported",
+          "authorization_response_iss_parameter_supported",
+          "client_id_metadata_document_supported"
+        ],
+        "type": "object"
+      },
       "BatchEventItem": {
         "additionalProperties": false,
         "properties": {
@@ -12656,11 +12751,17 @@
           "authorization_endpoint": {
             "type": "string"
           },
+          "authorization_response_iss_parameter_supported": {
+            "type": "boolean"
+          },
           "claims_supported": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "client_id_metadata_document_supported": {
+            "type": "boolean"
           },
           "code_challenge_methods_supported": {
             "items": {
@@ -12746,7 +12847,9 @@
           "claims_supported",
           "code_challenge_methods_supported",
           "request_parameter_supported",
-          "request_uri_parameter_supported"
+          "request_uri_parameter_supported",
+          "authorization_response_iss_parameter_supported",
+          "client_id_metadata_document_supported"
         ],
         "type": "object"
       },
@@ -21189,6 +21292,38 @@
           }
         },
         "summary": "JSON Web Key Set for verifying access and id tokens",
+        "tags": [
+          "oauth"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "operationId": "oauthAuthorizationServerMetadata",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationServerMetadata"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "OAuth 2.0 authorization server metadata (RFC 8414)",
         "tags": [
           "oauth"
         ],

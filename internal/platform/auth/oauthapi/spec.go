@@ -55,7 +55,10 @@ type (
 	specUserInfoOutput   struct{ Body UserInfoResponse }
 	specDiscoveryOutput  struct{ Body OIDCDiscoveryDocument }
 	specJWKSOutput       struct{ Body JWKSResponse }
-	specEmptyOutput      struct{}
+	specASMetadataOutput struct {
+		Body AuthorizationServerMetadata
+	}
+	specEmptyOutput struct{}
 )
 
 func formBody(api huma.API, name string, t reflect.Type) *huma.RequestBody {
@@ -127,6 +130,14 @@ func RegisterSpec(api huma.API) {
 		Summary:     "OIDC discovery document",
 		Tags:        []string{"oauth"},
 	}, func(context.Context, *specNoInput) (*specDiscoveryOutput, error) { return nil, nil })
+
+	huma.Register(api, huma.Operation{
+		OperationID: "oauthAuthorizationServerMetadata",
+		Method:      http.MethodGet,
+		Path:        "/.well-known/oauth-authorization-server",
+		Summary:     "OAuth 2.0 authorization server metadata (RFC 8414)",
+		Tags:        []string{"oauth"},
+	}, func(context.Context, *specNoInput) (*specASMetadataOutput, error) { return nil, nil })
 
 	huma.Register(api, huma.Operation{
 		OperationID: "jwks",

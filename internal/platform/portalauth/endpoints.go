@@ -54,6 +54,18 @@ type State struct {
 	// Go starts the detached forgot-password send. Optional; nil means
 	// `go fn()`. A test replaces it to run the send inline or to wait for it.
 	Go func(fn func())
+	// Issuer is the platform's issuer, sent as iss on every authorization
+	// response (RFC 9207, docs/mcp-auth-spec.md section 5.2). Empty sends none.
+	Issuer string
+}
+
+// IssParam is the "&iss=" member an authorization response to a portal app
+// carries; "" when issuer is empty.
+func IssParam(issuer string) string {
+	if issuer == "" {
+		return ""
+	}
+	return "&iss=" + url.QueryEscape(issuer)
 }
 
 // resetSendTimeout bounds one detached forgot-password delivery.
@@ -133,21 +145,21 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 
 	// redirect_uri validated — errors may bounce back with OAuth params.
 	if responseType != "code" {
-		errRedirect(w, r, redirectURI, "unsupported_response_type", "Only 'code' response type is supported", stateParam)
+		s.errRedirect(w, r, redirectURI, "unsupported_response_type", "Only 'code' response type is supported", stateParam)
 		return
 	}
 	if client.PKCERequired && codeChallenge == "" {
-		errRedirect(w, r, redirectURI, "invalid_request", "PKCE code_challenge is required", stateParam)
+		s.errRedirect(w, r, redirectURI, "invalid_request", "PKCE code_challenge is required", stateParam)
 		return
 	}
 	if codeChallengeMethod != "" && codeChallengeMethod != "S256" {
-		errRedirect(w, r, redirectURI, "invalid_request", "Only the S256 code_challenge_method is supported", stateParam)
+		s.errRedirect(w, r, redirectURI, "invalid_request", "Only the S256 code_challenge_method is supported", stateParam)
 		return
 	}
 
 	flow, err := NewLoginFlow(clientID, *client.PortalClientID, redirectURI, stateParam)
 	if err != nil {
-		errRedirect(w, r, redirectURI, "server_error", "Could not start the login flow", stateParam)
+		s.errRedirect(w, r, redirectURI, "server_error", "Could not start the login flow", stateParam)
 		return
 	}
 	flow.Scope = optStr(scope)
@@ -161,7 +173,7 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 		flow.CodeChallengeMethod = &method
 	}
 	if err := s.Flows.Insert(r.Context(), flow); err != nil {
-		errRedirect(w, r, redirectURI, "server_error", "Could not start the login flow", stateParam)
+		s.errRedirect(w, r, redirectURI, "server_error", "Could not start the login flow", stateParam)
 		return
 	}
 
@@ -422,7 +434,7 @@ func (s *State) IssueCode(r *http.Request, flow *LoginFlow, subjectID string) (s
 		sep = "&"
 	}
 	return flow.RedirectURI + sep + "code=" + url.QueryEscape(code.Code) +
-		"&state=" + url.QueryEscape(flow.State), nil
+		"&state=" + url.QueryEscape(flow.State) + IssParam(s.Issuer), nil
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────────
@@ -469,12 +481,12 @@ func writeInvalidCredentials(w http.ResponseWriter) {
 
 // errRedirect bounces back to the (validated) redirect_uri with OAuth error
 // params.
-func errRedirect(w http.ResponseWriter, r *http.Request, redirectURI, code, desc, state string) {
+func (s *State) errRedirect(w http.ResponseWriter, r *http.Request, redirectURI, code, desc, state string) {
 	sep := "?"
 	if strings.Contains(redirectURI, "?") {
 		sep = "&"
 	}
 	u := redirectURI + sep + "error=" + url.QueryEscape(code) +
-		"&error_description=" + url.QueryEscape(desc) + "&state=" + url.QueryEscape(state)
+		"&error_description=" + url.QueryEscape(desc) + "&state=" + url.QueryEscape(state) + IssParam(s.Issuer)
 	http.Redirect(w, r, u, http.StatusTemporaryRedirect) //nolint:gosec // G710: redirectURI was validated against the client's registered URIs before any errRedirect call
 }

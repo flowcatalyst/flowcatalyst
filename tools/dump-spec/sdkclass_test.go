@@ -24,6 +24,7 @@ var wantApp = []string{
 	"DELETE /api/applications/{appCode}/invitations/{id}",
 	"DELETE /api/config/{app}/{section}/{property}",
 	"GET /.well-known/jwks.json",
+	"GET /.well-known/oauth-authorization-server",
 	"GET /.well-known/openid-configuration",
 	"GET /api/applications/by-code/{code}",
 	"GET /api/applications/{appCode}/client-states",

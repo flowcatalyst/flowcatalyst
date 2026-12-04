@@ -97,7 +97,7 @@ var appOps = idSet(
 	"getMe", "listMyApplications", "listMyClients", "getMyClient", "listMyClientApplications",
 
 	// Token, JWKS and OIDC (plain chi handlers; described by oauthapi.RegisterSpec).
-	"oauthToken", "oauthIntrospect", "oauthRevoke", "oauthUserinfo", "openidConfiguration", "jwks",
+	"oauthToken", "oauthIntrospect", "oauthRevoke", "oauthUserinfo", "openidConfiguration", "oauthAuthorizationServerMetadata", "jwks",
 )
 
 // internalOps are operations that are deliberately neither app nor admin.

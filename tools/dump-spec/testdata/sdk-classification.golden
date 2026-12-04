@@ -347,6 +347,7 @@ admin	PUT /api/usage/quotas	setUsageQuota
 app	DELETE /api/applications/{appCode}/invitations/{id}	revokeApplicationInvitation
 app	DELETE /api/config/{app}/{section}/{property}	deletePlatformConfigProperty
 app	GET /.well-known/jwks.json	jwks
+app	GET /.well-known/oauth-authorization-server	oauthAuthorizationServerMetadata
 app	GET /.well-known/openid-configuration	openidConfiguration
 app	GET /api/applications/by-code/{code}	getApplicationByCode
 app	GET /api/applications/by-id/{id}/roles	listApplicationRoles

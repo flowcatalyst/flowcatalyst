@@ -359,6 +359,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			PasswordReset:     principalResetEmailer,
 			RateLimit:         svcs.rlStore,
 			RateLimitPolicies: svcs.rlPolicies,
+			Issuer:            cfg.JWTIssuer,
 		}
 		bridgeLoginEP.Portal = &bridge.PortalBridge{
 			Flows:      portalFlowRepo,
@@ -366,6 +367,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Clients:    repos.clientRepo,
 			Apps:       repos.portalAppRepo,
 			IssueCode:  portalAuthState.IssueCode,
+			Issuer:     cfg.JWTIssuer,
 		}
 		oidcGov := ratelimit.NewGovernor(ratelimit.OIDCBridgeGovernorFromEnv())
 		r.Group(func(g chi.Router) {

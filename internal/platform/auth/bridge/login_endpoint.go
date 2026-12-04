@@ -118,6 +118,9 @@ type PortalBridge struct {
 	// IssueCode is portalauth.State.IssueCode — mints the chained
 	// authorization code with a portal-identity subject.
 	IssueCode func(r *http.Request, flow *portalauth.LoginFlow, subjectID string) (string, error)
+	// Issuer is sent as iss on the error redirects to a portal app (RFC 9207);
+	// IssueCode adds it to a code's redirect.
+	Issuer string
 }
 
 // NewLoginEndpoint wires the bridge HTTP handlers. The mappings repo
@@ -1266,7 +1269,7 @@ func (e *LoginEndpoint) portalErrorRedirect(w http.ResponseWriter, r *http.Reque
 	}
 	u := uri + sep + "error=" + url.QueryEscape(code) +
 		"&error_description=" + url.QueryEscape(desc) +
-		"&state=" + url.QueryEscape(*loginState.OAuthState)
+		"&state=" + url.QueryEscape(*loginState.OAuthState) + portalauth.IssParam(e.Portal.Issuer)
 	http.Redirect(w, r, u, http.StatusFound) //nolint:gosec // G710: redirect target validated at /portal/authorize
 }
 
