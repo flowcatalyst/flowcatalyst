@@ -26,8 +26,10 @@ CREATE INDEX IF NOT EXISTS idx_usage_statements_period ON usage_statements (peri
 
 -- usage_statement_lines: per meter, copied at close from the month counter and the period's
 -- adjustments; the meter's names are copied too, so a statement reads the same after a rename.
+-- No foreign key to usage_statements (docs/foreign-keys.md: transactional data carries none); the
+-- statement and its lines are written in one transaction and never deleted.
 CREATE TABLE IF NOT EXISTS usage_statement_lines (
-    statement_id        VARCHAR(17)  NOT NULL REFERENCES usage_statements (id),
+    statement_id        VARCHAR(17)  NOT NULL,
     meter_id            VARCHAR(17)  NOT NULL,
     application_id      VARCHAR(17)  NOT NULL,
     application_code    VARCHAR(100) NOT NULL,
