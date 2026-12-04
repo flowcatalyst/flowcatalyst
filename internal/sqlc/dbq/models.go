@@ -1708,6 +1708,7 @@ type OauthOidcLoginState struct {
 	CreatedAt                time.Time `db:"created_at"`
 	ExpiresAt                time.Time `db:"expires_at"`
 	PortalClientID           *string   `db:"portal_client_id"`
+	OauthResource            *string   `db:"oauth_resource"`
 }
 
 type OauthOidcPayload struct {
