@@ -244,6 +244,9 @@ type Config struct {
 	// Push backs the Push pages (/ui/push/...); nil leaves them out. Its Shell is set by Mount.
 	Push *pages.PushConsole
 
+	// Usage backs the Usage pages (/ui/usage/...); nil leaves them out. Its Shell is set by Mount.
+	Usage *pages.UsageConsole
+
 	// DashboardStats and OpenAPISync back the dashboard (/ui/dashboard); its
 	// event-type and role syncs run EventTypeOps and RoleOps. A nil OpenAPISync
 	// leaves the OpenAPI sync out, a nil DashboardStats shows the counts as
@@ -386,6 +389,10 @@ func Mount(r chi.Router, cfg Config) error {
 			if cfg.Push != nil {
 				cfg.Push.Shell = sh
 				cfg.Push.Mount(r)
+			}
+			if cfg.Usage != nil {
+				cfg.Usage.Shell = sh
+				cfg.Usage.Mount(r)
 			}
 			(&pages.CorsOrigins{Store: cfg.Cors, Ops: cfg.CorsOps, Shell: sh}).Mount(r)
 			if cfg.Descriptors != nil {

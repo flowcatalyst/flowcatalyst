@@ -180,6 +180,11 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqU32("created"), reqU32("updated"), reqU32("deleted"),
 		reqStrArray("syncedCodes"),
 	)
+	m["platform:usage:quota:set"] = obj(
+		reqStr("quotaId"), reqStr("clientId"), reqStr("meterCode"),
+		reqNullableCount("perHour"), reqNullableCount("perDay"), reqNullableCount("perMonth"),
+	)
+	m["platform:usage:quota:removed"] = obj(reqStr("quotaId"), reqStr("clientId"), reqStr("meterCode"))
 
 	// ── platform:usage (docs/metering-spec.md) ──────────────────────────
 	m["platform:usage:meters:synced"] = obj(
@@ -652,6 +657,11 @@ func reqBool(name string) prop {
 
 func reqU32(name string) prop {
 	return prop{name: name, schema: map[string]any{"type": "integer", "minimum": 0}, required: true}
+}
+
+// reqNullableCount is a positive integer always present, null when unset.
+func reqNullableCount(name string) prop {
+	return prop{name: name, schema: map[string]any{"type": []string{"integer", "null"}, "minimum": 1}, required: true}
 }
 
 func reqStrArray(name string) prop {

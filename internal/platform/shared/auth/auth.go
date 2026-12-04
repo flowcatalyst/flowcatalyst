@@ -164,6 +164,11 @@ const (
 	permAppSvcDocsSync                  = "platform:application-service:docs:sync"
 	permAppSvcPushSync                  = "platform:application-service:push:sync"
 	permAppSvcMetersSync                = "platform:application-service:meters:sync"
+	permAppSvcUsageCheck                = "platform:application-service:usage:check"
+	permAppSvcUsageView                 = "platform:application-service:usage:view"
+	permAdminUsageView                  = "platform:admin:usage:view"
+	permAdminUsageManage                = "platform:admin:usage:manage"
+	permAdminUsageAdjust                = "platform:admin:usage:adjust"
 	permAdminPushManage                 = "platform:admin:push:manage"
 	permAdminPushView                   = "platform:admin:push:view"
 	permAppSvcApplicationView           = "platform:application-service:application:view"
@@ -1503,6 +1508,42 @@ const permAppSvcClientStateView = "platform:application-service:client-state:vie
 // section 2). Application service accounts hold the grant and are confined to their own
 // application by requireAppAccess at the handler.
 func CanSyncMeters(a *AuthContext) error { return requireAny(a, permAppSvcMetersSync) }
+
+// CanCheckUsage guards POST /api/usage/check (docs/metering-spec.md section 5.2). The handler
+// confines the caller to its own applications' meters and the clients it reaches and they serve.
+func CanCheckUsage(a *AuthContext) error { return requireAny(a, permAppSvcUsageCheck) }
+
+// CanReadOwnUsageStatements guards an application service account's read of a statement (spec
+// section 6.1): the handler confines it to clients its application serves and to its own lines.
+func CanReadOwnUsageStatements(a *AuthContext) error { return requireAny(a, permAppSvcUsageView) }
+
+// CanViewUsage guards the operator's and a billing system's reads of metering (meters, quotas,
+// every statement, adjustments): anchor scope and the view permission, which manage and adjust
+// imply. The application-service role holds none of them.
+func CanViewUsage(a *AuthContext) error {
+	if err := RequireAnchor(a); err != nil {
+		return err
+	}
+	return requireAny(a, permAdminUsageView, permAdminUsageManage, permAdminUsageAdjust)
+}
+
+// CanManageUsageQuotas guards setting and removing quotas: anchor scope, the manage permission,
+// and a person (an operator act, never a service account's, whatever role it is given).
+func CanManageUsageQuotas(a *AuthContext) error { return requireUsageOperator(a, permAdminUsageManage) }
+
+// CanAdjustUsage guards recording an adjustment: as CanManageUsageQuotas, with the adjust
+// permission.
+func CanAdjustUsage(a *AuthContext) error { return requireUsageOperator(a, permAdminUsageAdjust) }
+
+func requireUsageOperator(a *AuthContext, perm string) error {
+	if err := RequireAnchor(a); err != nil {
+		return err
+	}
+	if a.PrincipalType == PrincipalTypeService {
+		return usecase.Authorization("OPERATOR_REQUIRED", "this is an operator's act; a service account cannot do it")
+	}
+	return requirePermission(a, perm)
+}
 
 // CanManagePush guards the operator's edit of an application's push limits and pause: the
 // permission, and anchor scope (the settings are the operator's call, not the application's).

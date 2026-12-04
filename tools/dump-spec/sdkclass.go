@@ -47,6 +47,7 @@ var appOps = idSet(
 	"createDispatchJob", "batchCreateDispatchJobs",
 	"batchIngestAuditLogs",
 	"ingestUsage", // POST /api/usage/batch: the outbox processor's USAGE rows
+	"checkUsage",  // POST /api/usage/check: a quota check before the work
 
 	// Scheduled-job runner: read, completion, log.
 	"listScheduledJobs", "getScheduledJob", "getScheduledJobByCode",

@@ -1,0 +1,113 @@
+package pages
+
+import (
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
+	"github.com/flowcatalyst/framework/go/ui/kit"
+)
+
+templ usageQuotasPage(v usageQuotasView) {
+	@kit.PageHeader(kit.PageHeaderProps{
+		Title:    "Usage quotas",
+		Subtitle: "What a client may use of a meter per UTC hour, day and month. Applications check a quota before the work; recording usage never fails because of one.",
+	})
+	if v.Error != "" {
+		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Error, Class: "mb-4"})
+	}
+	<form method="get" action={ usageQuotasPath } class="mb-4 flex flex-wrap items-end gap-2">
+		@kit.Field(kit.FieldProps{Label: "Client", For: "usage-filter-client"}) {
+			<div style="width:16rem">
+				@kit.Input(kit.InputProps{ID: "usage-filter-client", Name: "client", Value: v.Filter, Placeholder: "identifier or id", Attrs: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
+			</div>
+		}
+		@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Type: "submit"}) {
+			Filter
+		}
+	</form>
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "usage-quotas-table", BodyID: "usage-quotas-rows",
+			Columns: usageQuotaColumns(v.Manage),
+			Empty:   pushEmptyIf(len(v.Rows), "No quotas. A client without a quota on a meter has no limit."),
+		}) {
+			for _, row := range v.Rows {
+				@kit.TR(kit.TRProps{ID: "usage-quota-" + row.ID}) {
+					@kit.TD(kit.TDProps{}) {
+						{ row.Client }
+					}
+					@kit.TD(kit.TDProps{}) {
+						<code class="font-mono text-[13px] wrap-anywhere">{ row.Meter }</code>
+						<span class="ml-2 text-sm text-muted-foreground">{ row.MeterName } ({ row.Unit })</span>
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ row.PerHour }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ row.PerDay }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ row.PerMonth }
+					}
+					if v.Manage {
+						@kit.TD(kit.TDProps{}) {
+							<form method="post" action={ templ.SafeURL(usageQuotasPath + "/" + row.ID + "/remove") }>
+								@kit.Button(kit.ButtonProps{Variant: kit.ButtonDestructiveOutline, Size: kit.ButtonSm, Type: "submit", Icon: "trash-2"}) {
+									Remove
+								}
+							</form>
+						}
+					}
+				}
+			}
+		}
+	</div>
+	if v.Manage {
+		<div class="mt-4"></div>
+		@kit.FormSection(kit.FormSectionProps{Title: "Set a quota", Description: "Replaces the client's quota on the meter. Leave a window blank for no limit in it; give at least one.", Card: true}) {
+			<form id="usage-quota-form" method="post" action={ templ.SafeURL(usageQuotasPath) } class="flex flex-col gap-4" style="max-width:40rem">
+				if v.Form.Err != "" {
+					@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Form.Err})
+				}
+				@kit.Field(kit.FieldProps{Label: "Client", For: "usage-quota-client", Description: "The client's identifier or id."}) {
+					@kit.Input(kit.InputProps{ID: "usage-quota-client", Name: "client", Value: v.Form.Client, Attrs: templ.Attributes{"autocomplete": "off", "spellcheck": "false", "required": true}})
+				}
+				@kit.Field(kit.FieldProps{Label: "Meter", For: "usage-quota-meter"}) {
+					@kit.Select(kit.SelectProps{ID: "usage-quota-meter", Name: "meter", Options: usageMeterOptions(v.Meters), Selected: v.Form.Meter, Required: true, Placeholder: "Pick a meter"})
+				}
+				<div class="flex flex-wrap gap-4">
+					@usageLimitInput("perHour", "Per hour", v.Form.PerHour)
+					@usageLimitInput("perDay", "Per day", v.Form.PerDay)
+					@usageLimitInput("perMonth", "Per month", v.Form.PerMonth)
+				</div>
+				<div class="flex justify-end">
+					@kit.Button(kit.ButtonProps{Type: "submit", Icon: "check"}) {
+						Save quota
+					}
+				</div>
+			</form>
+		}
+	}
+}
+
+templ usageLimitInput(name, label, value string) {
+	@kit.Field(kit.FieldProps{Label: label, For: "usage-quota-" + name}) {
+		<div style="width:10rem">
+			@kit.Input(kit.InputProps{ID: "usage-quota-" + name, Name: name, Type: "number", Value: value, Attrs: templ.Attributes{"min": "1", "step": "1", "inputmode": "numeric"}})
+		</div>
+	}
+}
+
+func usageMeterOptions(ms []meter.Meter) []kit.Option {
+	out := make([]kit.Option, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, kit.Option{Value: m.Code, Label: m.Code + " (" + m.Unit + ")"})
+	}
+	return out
+}
+
+func usageQuotaColumns(manage bool) []kit.DataColumn {
+	cols := []kit.DataColumn{{Label: "Client"}, {Label: "Meter"}, {Label: "Per hour"}, {Label: "Per day"}, {Label: "Per month"}}
+	if manage {
+		cols = append(cols, kit.DataColumn{Label: ""})
+	}
+	return cols
+}

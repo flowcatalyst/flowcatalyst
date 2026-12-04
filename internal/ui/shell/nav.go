@@ -49,6 +49,9 @@ const featureIngestion = "ingestion"
 // ("|" separates alternatives; any one shows the entry).
 const pushViewPerms = "platform:admin:push:view|platform:admin:push:manage"
 
+// usageViewPerms: the Usage pages need the view permission, which manage and adjust imply.
+const usageViewPerms = "platform:admin:usage:view|platform:admin:usage:manage|platform:admin:usage:adjust"
+
 // Features are the platform features that switch navigation entries on (the
 // public platform config's features: GET /api/config/platform).
 type Features struct {
@@ -105,6 +108,9 @@ var navigation = []navSection{
 			{label: "Live", icon: "zap", ui: "/ui/push/live", permission: pushViewPerms, scope: scopeAnchor},
 			{label: "Recent pushes", icon: "history", ui: "/ui/push/recent", permission: pushViewPerms, scope: scopeAnchor},
 			{label: "Test send", icon: "send", ui: "/ui/push/test", permission: "platform:admin:push:manage", scope: scopeAnchor},
+		}},
+		{label: "Usage", icon: "database", children: []navEntry{
+			{label: "Quotas", icon: "shield-check", ui: "/ui/usage/quotas", permission: usageViewPerms, scope: scopeAnchor},
 		}},
 		{label: "Settings", icon: "settings", children: []navEntry{
 			{label: "Theme", icon: "palette", spa: "/platform/settings/theme", ui: "/ui/platform/settings/theme", permission: "platform:admin:settings:view"},

@@ -31,6 +31,7 @@ type State struct {
 	Clients       *client.Repository
 	Meters        *meter.Repository
 	Ledger        *usage.Ledger
+	Quotas        *usage.QuotaRepository
 	UoW           *usecasepgx.UnitOfWork
 	Config        usage.Config
 	// Now is the clock; nil is time.Now.
@@ -49,6 +50,14 @@ func Register(api huma.API, s *State) {
 	g := apiroute.New(api, tag)
 	apiroute.Post(g, "ingestUsage", IngestPath,
 		"Record usage (the outbox processor's USAGE rows; counted once, attributed to the instant it happened)", http.StatusOK, s.ingest)
+	apiroute.Post(g, "checkUsage", "/api/usage/check",
+		"Check a client's quota on a meter before the work (an application's own meters and the clients it serves)", http.StatusOK, s.check)
+
+	// Operator routes: anchor scope and platform:admin:usage:*.
+	apiroute.Get(g, "listUsageMeters", "/api/usage/meters", "List the synced meters", s.listMeters)
+	apiroute.Get(g, "listUsageQuotas", "/api/usage/quotas", "List quotas", s.listQuotas)
+	apiroute.Put(g, "setUsageQuota", "/api/usage/quotas", "Set a client's quota on a meter", http.StatusOK, s.setQuota)
+	apiroute.Delete(g, "removeUsageQuota", "/api/usage/quotas/{id}", "Remove a quota", http.StatusNoContent, s.removeQuota)
 }
 
 // confinement resolves and checks what an item or a check names, memoised for one request: an

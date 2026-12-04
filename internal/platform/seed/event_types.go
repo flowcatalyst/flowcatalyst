@@ -184,6 +184,8 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 
 	// ── platform:usage (docs/metering-spec.md) ──────────────────────────
 	push("platform:usage:meters:synced", "Meters Synced")
+	push("platform:usage:quota:set", "Usage Quota Set")
+	push("platform:usage:quota:removed", "Usage Quota Removed")
 
 	// ── platform:portal ─────────────────────────────────────────────────
 	groupAs("platform:portal:app", "Portal App", "created", "updated", "deleted")

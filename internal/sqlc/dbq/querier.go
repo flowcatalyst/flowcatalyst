@@ -795,6 +795,13 @@ type Querier interface {
 	// Every meter, or the meters of one application code; retired ones included.
 	UsageMeterList(ctx context.Context, applicationCode *string) ([]UsageMeter, error)
 	UsageMeterUpsert(ctx context.Context, arg UsageMeterUpsertParams) error
+	UsageQuotaDelete(ctx context.Context, id string) error
+	UsageQuotaFindByClientAndMeter(ctx context.Context, arg UsageQuotaFindByClientAndMeterParams) (UsageQuota, error)
+	// Queries for usage_quotas (docs/metering-spec.md section 5.1).
+	UsageQuotaFindByID(ctx context.Context, id string) (UsageQuota, error)
+	// The quotas with their meter and client, for the operator's list; both filters optional.
+	UsageQuotaList(ctx context.Context, arg UsageQuotaListParams) ([]UsageQuotaListRow, error)
+	UsageQuotaUpsert(ctx context.Context, arg UsageQuotaUpsertParams) error
 	WebauthnCeremonyConsume(ctx context.Context, id string) (json.RawMessage, error)
 	WebauthnCeremonyPurgeExpired(ctx context.Context, arg WebauthnCeremonyPurgeExpiredParams) (int64, error)
 	// Queries for WebAuthn ceremony state in oauth_oidc_payloads.

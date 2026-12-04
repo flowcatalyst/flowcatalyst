@@ -11,6 +11,7 @@ import (
 	appops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/application/operations"
 	ingops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion/operations"
 	meterops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter/operations"
+	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
 )
 
 // seededSchema is the catalogued schema of code, resolved.
@@ -84,5 +85,13 @@ func TestMeteringEventsValidateAgainstTheSeededSchemas(t *testing.T) {
 	} {
 		data := dataOf(t, e)
 		assert.NoError(t, schema.Validate(data), "%s: %v", name, data)
+	}
+	n := int64(10)
+	for name, e := range map[string]interface{ ToDataJSON() ([]byte, error) }{
+		usageops.QuotaSetType:     usageops.QuotaSet{PerHour: &n},
+		usageops.QuotaRemovedType: usageops.QuotaRemoved{},
+	} {
+		data := dataOf(t, e)
+		assert.NoError(t, seededSchema(t, name).Validate(data), "%s: %v", name, data)
 	}
 }

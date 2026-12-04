@@ -46,6 +46,7 @@ admin	DELETE /api/scheduled-jobs/{id}	deleteScheduledJob
 admin	DELETE /api/service-accounts/{id}	deleteServiceAccount
 admin	DELETE /api/service-accounts/{id}/credential-publication	disableServiceAccountCredentialPublication
 admin	DELETE /api/subscriptions/{id}	deleteSubscription
+admin	DELETE /api/usage/quotas/{id}	removeUsageQuota
 admin	DELETE /auth/webauthn/credentials/{id}	deleteWebauthnCredential
 admin	GET /api/anchor-domains	listAnchorDomains
 admin	GET /api/app-updates/binaries	listAppBinaries
@@ -148,6 +149,8 @@ admin	GET /api/service-accounts/code/{code}	getServiceAccountByCode
 admin	GET /api/service-accounts/{id}	getServiceAccount
 admin	GET /api/service-accounts/{id}/credential-publication	getServiceAccountCredentialPublication
 admin	GET /api/service-accounts/{id}/roles	listServiceAccountRoles
+admin	GET /api/usage/meters	listUsageMeters
+admin	GET /api/usage/quotas	listUsageQuotas
 admin	GET /auth/webauthn/credentials	listWebauthnCredentials
 admin	PATCH /api/field-policies/{clientId}/applications/{appCode}	patchFieldPolicyOverride
 admin	PATCH /api/functions/{id}	updateFunction
@@ -314,6 +317,7 @@ admin	PUT /api/service-accounts/{id}	updateServiceAccount
 admin	PUT /api/service-accounts/{id}/credential-publication	enableServiceAccountCredentialPublication
 admin	PUT /api/service-accounts/{id}/roles	assignServiceAccountRoles
 admin	PUT /api/subscriptions/{id}	updateSubscription
+admin	PUT /api/usage/quotas	setUsageQuota
 app	DELETE /api/applications/{appCode}/invitations/{id}	revokeApplicationInvitation
 app	DELETE /api/config/{app}/{section}/{property}	deletePlatformConfigProperty
 app	GET /.well-known/jwks.json	jwks
@@ -396,6 +400,7 @@ app	POST /api/processes/sync	syncProcessesByBody
 app	POST /api/scheduled-jobs/instances/{instanceId}/complete	completeScheduledJobInstance
 app	POST /api/scheduled-jobs/instances/{instanceId}/log	writeScheduledJobInstanceLog
 app	POST /api/usage/batch	ingestUsage
+app	POST /api/usage/check	checkUsage
 app	POST /oauth/introspect	oauthIntrospect
 app	POST /oauth/revoke	oauthRevoke
 app	POST /oauth/token	oauthToken

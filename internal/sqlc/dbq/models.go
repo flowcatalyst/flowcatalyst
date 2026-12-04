@@ -1796,6 +1796,18 @@ type UsageMeter struct {
 	UpdatedAt       time.Time `db:"updated_at"`
 }
 
+type UsageQuota struct {
+	ID        string    `db:"id"`
+	ClientID  string    `db:"client_id"`
+	MeterID   string    `db:"meter_id"`
+	PerHour   *int64    `db:"per_hour"`
+	PerDay    *int64    `db:"per_day"`
+	PerMonth  *int64    `db:"per_month"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
+	UpdatedBy *string   `db:"updated_by"`
+}
+
 type WebauthnCredential struct {
 	ID           string          `db:"id"`
 	PrincipalID  ids.PrincipalID `db:"principal_id"`

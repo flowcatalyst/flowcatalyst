@@ -20,10 +20,13 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjobdescriptor"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/docsapi"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
+	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/pages"
 	"github.com/flowcatalyst/go-sdk/usecasepgx"
@@ -79,7 +82,11 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 			}
 			return ""
 		},
-		Push:           pushConsole(pool, repos),
+		Push: pushConsole(pool, repos),
+		Usage: &pages.UsageConsole{
+			Quotas: usageops.Quotas{Quotas: usage.NewQuotaRepository(pool), Meters: meter.NewRepository(pool), Clients: repos.clientRepo},
+			UoW:    uow,
+		},
 		DashboardStats: pages.DashboardCounts{Pool: pool},
 		OpenAPISync: pages.OpenAPISyncOps{
 			Apps: repos.applicationRepo, Specs: openapispecs.NewRepository(pool), UoW: uow,

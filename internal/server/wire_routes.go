@@ -532,6 +532,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Clients:       repos.clientRepo,
 			Meters:        meter.NewRepository(pool),
 			Ledger:        usage.NewLedger(pool, cfg.Usage.WithDefaults().GraceDays),
+			Quotas:        usage.NewQuotaRepository(pool),
 			UoW:           uow,
 			Config:        cfg.Usage,
 		})

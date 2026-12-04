@@ -60,6 +60,7 @@ func newFixture(t *testing.T) *fixture {
 	for _, q := range []string{
 		`DELETE FROM usage_entries WHERE client_id IN ('clt_usageacme01', 'clt_usageglobex', 'clt_usageinitec')`,
 		`DELETE FROM usage_counters WHERE client_id IN ('clt_usageacme01', 'clt_usageglobex', 'clt_usageinitec')`,
+		`DELETE FROM usage_quotas WHERE client_id IN ('clt_usageacme01', 'clt_usageglobex', 'clt_usageinitec')`,
 	} {
 		_, err := pool.Exec(ctx, q)
 		require.NoError(t, err)
@@ -86,6 +87,7 @@ func newFixture(t *testing.T) *fixture {
 	f.s = &State{
 		Apps: application.NewRepository(pool), ClientConfigs: application.NewClientConfigRepo(pool),
 		Clients: f.clientRepo, Meters: meters, Ledger: usage.NewLedger(pool, 3), UoW: uow,
+		Quotas: usage.NewQuotaRepository(pool),
 		Config: usage.Config{GraceDays: 3}.WithDefaults(), Now: func() time.Time { return f.now },
 	}
 	return f
@@ -101,3 +103,11 @@ func serviceAccount(apps []string, perms ...string) *auth.AuthContext {
 }
 
 func ctxOf(ac *auth.AuthContext) context.Context { return auth.WithContext(context.Background(), ac) }
+
+// operator is a person with anchor scope and perms.
+func operator(perms ...string) *auth.AuthContext {
+	return &auth.AuthContext{
+		PrincipalID: "prn_usageop", Scope: auth.ScopeAnchor, AllApplications: true,
+		Permissions: perms, PrincipalType: auth.PrincipalTypeUser,
+	}
+}
