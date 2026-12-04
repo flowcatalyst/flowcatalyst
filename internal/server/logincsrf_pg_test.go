@@ -72,6 +72,7 @@ var notCredentialGuarded = map[string]string{
 	"POST /oauth/introspect":                     "OAuth: form-encoded by spec, client-authenticated",
 	"POST /oauth/revoke":                         "OAuth: form-encoded by spec, client-authenticated",
 	"POST /oauth/userinfo":                       "OIDC: bearer access token",
+	"POST /oauth/consent":                        "a form post from the platform's own consent page: the handler refuses any Origin but the issuer's, and the pending consent is bound to the session's principal and used once (docs/mcp-auth-spec.md 4.6)",
 	"POST /field/auth/act-as":                    "field-worker device protocol: device-key/nonce/PIN or bearer, no cookie",
 	"POST /field/auth/login":                     "field-worker device protocol: device-key/nonce/PIN or bearer, no cookie",
 	"POST /field/auth/logout":                    "field-worker device protocol: device-key/nonce/PIN or bearer, no cookie",
