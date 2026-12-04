@@ -19,6 +19,7 @@ const (
 	SuppressionRemovedType = "platform:mail:suppression:removed"
 	DomainCreatedType      = "platform:mail:domain:created"
 	DomainVerifiedType     = "platform:mail:domain:verified"
+	DomainCheckedType      = "platform:mail:domain:checked"
 	DomainRemovedType      = "platform:mail:domain:removed"
 	SenderSetType          = "platform:mail:sender:set"
 	SenderRemovedType      = "platform:mail:sender:removed"
@@ -40,6 +41,11 @@ func (e meta) CorrelationID() string { return e.Metadata.CorrelationID }
 func (e meta) CausationID() string   { return e.Metadata.CausationID }
 func (e meta) ExecutionID() string   { return e.Metadata.ExecutionID }
 func (e meta) MessageGroup() string  { return e.Metadata.MessageGroup }
+
+// newMeta builds the metadata of an operator's event about the subject.
+func newMeta(ec usecase.ExecutionContext, eventType, subject string) meta {
+	return meta{usecase.NewEventMetadata(ec, eventType, sourceConst, subject)}
+}
 
 // LimitSet is a limit set (created or replaced).
 type LimitSet struct {
@@ -119,13 +125,14 @@ func (e SuppressionRemoved) ToDataJSON() ([]byte, error) {
 	}{e.SuppressionID, e.ClientID, e.Reason})
 }
 
-// DomainEvent is a domain created, verified or removed: DomainCreatedType, DomainVerifiedType or
-// DomainRemovedType.
+// DomainEvent is a domain created, checked, verified or removed: DomainCreatedType,
+// DomainCheckedType, DomainVerifiedType or DomainRemovedType. Status is a check's outcome.
 type DomainEvent struct {
 	meta
 	DomainID string
 	Domain   string
 	ClientID *string
+	Status   string
 }
 
 func (e DomainEvent) ToDataJSON() ([]byte, error) {
@@ -133,7 +140,8 @@ func (e DomainEvent) ToDataJSON() ([]byte, error) {
 		DomainID string  `json:"domainId"`
 		Domain   string  `json:"domain"`
 		ClientID *string `json:"clientId,omitempty"`
-	}{e.DomainID, e.Domain, e.ClientID})
+		Status   string  `json:"status,omitempty"`
+	}{e.DomainID, e.Domain, e.ClientID, e.Status})
 }
 
 // SenderSet is a sender set (created or replaced).

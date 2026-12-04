@@ -245,9 +245,10 @@ func platformEventSchemas() map[string]json.RawMessage {
 	m["platform:mail:application:paused"] = obj(reqStr("pauseId"), reqStr("applicationCode"), optStr("clientId"))
 	m["platform:mail:application:resumed"] = obj(reqStr("pauseId"), reqStr("applicationCode"), optStr("clientId"))
 	m["platform:mail:suppression:removed"] = obj(reqStr("suppressionId"), optStr("clientId"), reqEnum("reason", "BOUNCE", "COMPLAINT"))
-	m["platform:mail:domain:created"] = obj(reqStr("domainId"), reqStr("domain"), optStr("clientId"))
-	m["platform:mail:domain:verified"] = obj(reqStr("domainId"), reqStr("domain"), optStr("clientId"))
-	m["platform:mail:domain:removed"] = obj(reqStr("domainId"), reqStr("domain"), optStr("clientId"))
+	for _, ev := range []string{"created", "checked", "verified", "removed"} {
+		m["platform:mail:domain:"+ev] = obj(reqStr("domainId"), reqStr("domain"), optStr("clientId"),
+			optEnum("status", "PENDING", "VERIFIED"))
+	}
 	m["platform:mail:sender:set"] = obj(
 		reqStr("senderId"), reqStr("applicationCode"), optStr("clientId"), reqStr("code"), reqStr("address"),
 	)

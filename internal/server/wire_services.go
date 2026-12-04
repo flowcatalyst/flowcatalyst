@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	mailapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail/api"
+
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/imageproc"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessiontoken"
@@ -47,6 +49,10 @@ import (
 // public and authenticated route registrations. Field names match the
 // original wire.go locals so the wiring code reads as `svcs.<old name>`.
 type serviceSet struct {
+	// mail is the mail routes' state (docs/mail-spec.md), shared by the API and the public
+	// provider callbacks.
+	mail *mailapi.State
+
 	// fieldPhotos is the one image processor of the field-worker photos (the
 	// admin API, the console and the device protocol share its decode slots).
 	fieldPhotos  *imageproc.Processor

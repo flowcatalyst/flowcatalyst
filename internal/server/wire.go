@@ -80,6 +80,7 @@ func WirePlatform(r chi.Router, pool *pgxpool.Pool, cfg EnvCfg, dispatchSettings
 	// The platform's own events follow the payload service's switch
 	// (FC_PAYLOAD_TABLE_WRITES); set before anything is served.
 	sink.UsePayloads(svcs.payloads)
+	svcs.mail = mailState(context.Background(), cfg, pool, uow, repos, sink)
 
 	registerPublicRoutes(r, cfg, pool, uow, repos, svcs)
 	humaAPI := registerPlatformAPI(r, cfg, pool, uow, repos, svcs, dispatchSettings)

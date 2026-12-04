@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	mailapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail/api"
+
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
@@ -535,6 +537,9 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 
 		// Metering (docs/metering-spec.md): ingest of USAGE rows, the quota check, the reads.
 		usageapi.Register(humaAPI, usageState(cfg, pool, uow, repos))
+
+		// Mail (docs/mail-spec.md): ingest of MAIL rows and the operator's routes.
+		mailapi.Register(humaAPI, svcs.mail)
 
 		eventapi.Register(humaAPI, &eventapi.State{Repo: repos.eventRepo, Clients: repos.clientRepo, Apps: repos.applicationRepo})
 		auditapi.Register(humaAPI, &auditapi.State{Repo: repos.auditRepo})

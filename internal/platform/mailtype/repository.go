@@ -30,7 +30,7 @@ func (r *Repository) FindByCode(ctx context.Context, code string) (*Type, error)
 	if row == nil || err != nil {
 		return nil, err
 	}
-	return fromRow(*row), nil
+	return FromRow(*row), nil
 }
 
 // FindByID loads a type by its id; nil when there is none.
@@ -40,7 +40,7 @@ func (r *Repository) FindByID(ctx context.Context, id string) (*Type, error) {
 	if row == nil || err != nil {
 		return nil, err
 	}
-	return fromRow(*row), nil
+	return FromRow(*row), nil
 }
 
 // FindByApplication lists an application's types by code.
@@ -100,12 +100,13 @@ func (r *Repository) Delete(context.Context, *Type, *usecasepgx.DbTx) error {
 func fromRows(rows []dbq.MailType) []Type {
 	out := make([]Type, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, *fromRow(row))
+		out = append(out, *FromRow(row))
 	}
 	return out
 }
 
-func fromRow(row dbq.MailType) *Type {
+// FromRow is a type from its row (the mail sender reads types in its own transaction).
+func FromRow(row dbq.MailType) *Type {
 	return &Type{
 		ID: row.ID, Code: row.Code, ApplicationID: row.ApplicationID, ApplicationCode: row.ApplicationCode,
 		Subdomain: row.Subdomain, Aggregate: row.Aggregate, MessageName: row.MessageName, Name: row.Name,

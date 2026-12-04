@@ -101,6 +101,7 @@ var wantApp = []string{
 	"POST /api/event-types/{id}/versions",
 	"POST /api/events",
 	"POST /api/events/batch",
+	"POST /api/mail/batch",
 	"POST /api/principals/sync",
 	"POST /api/principals/users",
 	"POST /api/principals/{id}/reset-password",

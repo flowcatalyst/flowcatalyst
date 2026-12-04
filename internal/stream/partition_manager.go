@@ -86,6 +86,9 @@ type PartitionManagerConfig struct {
 	// to the cutoff, because an entry is stored under the month it happened in, which may be
 	// before this process first ran.
 	UsageRetentionDays int
+	// MailRetentionDays applies to the mail record (mail_messages, mail_deliveries;
+	// docs/mail-spec.md section 12, FC_MAIL_RETENTION_DAYS) instead of RetentionDays.
+	MailRetentionDays int
 }
 
 // DefaultPartitionManagerConfig returns the standard defaults (including the
@@ -97,6 +100,7 @@ func DefaultPartitionManagerConfig() PartitionManagerConfig {
 		TickInterval:              24 * time.Hour,
 		ScheduledJobRetentionDays: 30,
 		UsageRetentionDays:        400,
+		MailRetentionDays:         400,
 	}
 }
 
@@ -116,6 +120,8 @@ var PartitionedTables = []string{
 	"msg_payloads",
 	"usage_entries",
 	"usage_counters",
+	"mail_messages",
+	"mail_deliveries",
 }
 
 // scheduledJobHistoryTables get ScheduledJobRetentionDays instead of the
@@ -131,6 +137,12 @@ var usageTables = map[string]bool{
 	"usage_counters": true,
 }
 
+// mailTables get MailRetentionDays (see PartitionManagerConfig).
+var mailTables = map[string]bool{
+	"mail_messages":   true,
+	"mail_deliveries": true,
+}
+
 // retentionFor picks the retention window for parent.
 func (c PartitionManagerConfig) retentionFor(parent string) int {
 	if scheduledJobHistoryTables[parent] {
@@ -138,6 +150,9 @@ func (c PartitionManagerConfig) retentionFor(parent string) int {
 	}
 	if usageTables[parent] {
 		return c.UsageRetentionDays
+	}
+	if mailTables[parent] {
+		return c.MailRetentionDays
 	}
 	return c.RetentionDays
 }
@@ -164,6 +179,9 @@ func (m *PartitionManager) cfg() PartitionManagerConfig {
 	}
 	if c.UsageRetentionDays <= 0 {
 		c.UsageRetentionDays = d.UsageRetentionDays
+	}
+	if c.MailRetentionDays <= 0 {
+		c.MailRetentionDays = d.MailRetentionDays
 	}
 	return c
 }

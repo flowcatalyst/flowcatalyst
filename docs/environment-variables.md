@@ -464,6 +464,37 @@ See `docs/metering-spec.md`.
 | `FC_USAGE_STATEMENT_GRACE_DAYS` | `3` (`0` to `27`) | — | `internal/server/envcfg.go` | Days after a month before its usage statement closes. Until then usage of that month still counts as itself; after it, as late usage of the current month. |
 | `FC_USAGE_CLOSE_INTERVAL` | `10m` | — | `internal/server/envcfg.go` | How often the statement close job (on the stream leader) looks for a period to close. |
 
+### Mail
+
+See `docs/mail-spec.md`. Provider credentials come only from the environment (filled from the
+deployment's secret store) or, for SES, from the task role; none is in the repository or the
+database.
+
+| Variable | Default | Required | Read by | Notes |
+| --- | --- | --- | --- | --- |
+| `FC_MAIL_PROVIDERS` | unset | — | `internal/platform/mail/provider/config.go` | The providers in the order tried: `sendgrid`, `ses`, `smtp`, `log`. Unset: mail is accepted and held (then expires); a WARN at start-up. A provider named without its settings fails the sender and the domain registration (logged). |
+| `FC_MAIL_ENVIRONMENT` | `production` | — | `internal/platform/mail/config.go`, `provider/config.go` | `non-production` applies the sandbox and allows the `log` provider. |
+| `FC_MAIL_SANDBOX_ALLOW` | unset | — | `internal/platform/mail/config.go` | Non-production only: comma-separated addresses and `@domain` entries delivered to; every other delivery is `dropped` `SANDBOXED`. |
+| `FC_MAIL_SANDBOX_CATCHALL` | unset | — | `internal/platform/mail/config.go` | Non-production only: receives the copies the sandbox does not deliver. |
+| `FC_MAIL_PLATFORM_DOMAIN` | unset | — | `internal/platform/mail/config.go` | The platform's sending domain (registered and verified as a platform domain): the default sender `{application}@{domain}`. |
+| `FC_MAIL_SENDGRID_API_KEY` | — | with `sendgrid` | `provider/config.go` | Secret. |
+| `FC_MAIL_SENDGRID_BASE_URL` | `https://api.sendgrid.com` | — | `provider/config.go` | |
+| `FC_MAIL_SENDGRID_WEBHOOK_PUBLIC_KEY` | unset | — | `provider/config.go` | Base64 of the signed Event Webhook's public key; unset: `POST /api/mail/providers/sendgrid/events` answers `404`. |
+| `FC_MAIL_SES_REGION` | — | with `ses` | `provider/config.go` | SES v2 with the role's credentials. |
+| `FC_MAIL_SES_CONFIGURATION_SET` | unset | — | `provider/config.go` | The configuration set whose event destination is the SNS topic. |
+| `FC_MAIL_SES_SNS_TOPIC_ARNS` | unset | — | `provider/config.go` | Comma-separated topics whose notifications `POST /api/mail/providers/ses/notifications` accepts; unset: `404`. |
+| `FC_MAIL_SMTP_HOST` | — | with `smtp` | `provider/config.go` | TLS required. |
+| `FC_MAIL_SMTP_PORT` | `587` | — | `provider/config.go` | |
+| `FC_MAIL_SMTP_USERNAME` / `FC_MAIL_SMTP_PASSWORD` | unset | — | `provider/config.go` | The password is a secret. |
+| `FC_MAIL_SMTP_TLS` | `starttls` | — | `provider/config.go` | `starttls` or `implicit`. |
+| `FC_MAIL_SEND_INTERVAL` | `1s` | — | `internal/platform/mail/config.go` | The sender's pass (on the stream leader); ingest wakes it at once. |
+| `FC_MAIL_SEND_BATCH` | `100` | — | `internal/platform/mail/config.go` | Deliveries decided per pass. |
+| `FC_MAIL_SEND_CONCURRENCY` | `16` | — | `internal/platform/mail/config.go` | Concurrent provider calls. |
+| `FC_MAIL_MAX_HOLD` | `168h` | — | `internal/platform/mail/config.go` | The longest a delivery waits (its `expiresAt`, else 24 hours, is capped at this). |
+| `FC_MAIL_SURGE_MIN` / `FC_MAIL_SURGE_FACTOR` | `200` / `10` | — | `internal/platform/mail/config.go` | A type's deliveries for a client in five minutes above both this and the factor times its five-minute average of the day before pause the type for the client. |
+| `FC_MAIL_RETENTION_DAYS` | `400` (at least `31`) | — | `internal/server/envcfg.go` | Retention of `mail_messages` and `mail_deliveries` (partition manager). |
+| `FC_MAIL_BODY_RETENTION_DAYS` | `7` | — | `internal/server/envcfg.go` | Bodies are removed after this once every delivery is final (`0`: at once). |
+
 ### Client lifecycle
 
 | Variable | Default | Aliases | Read in | Purpose |

@@ -395,6 +395,7 @@ func StartStreamProcessorWithHealth(ctx context.Context, pool *pgxpool.Pool, cfg
 			RetentionDays:             cfg.StreamPartitionRetentionDays,
 			ScheduledJobRetentionDays: cfg.StreamPartitionScheduledJobRetentionDays,
 			UsageRetentionDays:        cfg.Usage.WithDefaults().RetentionDays,
+			MailRetentionDays:         cfg.Mail.WithDefaults().RetentionDays,
 			TickInterval:              time.Duration(cfg.StreamPartitionTickHours) * time.Hour,
 		}
 		pm.IsLeader = streamLeader
@@ -418,6 +419,10 @@ func StartStreamProcessorWithHealth(ctx context.Context, pool *pgxpool.Pool, cfg
 	// The usage statement close job (docs/metering-spec.md section 6), on the same election.
 	if closer := usageCloser(ctx, pool, cfg, streamLeader); closer != nil {
 		launch("usage_statement_close", closer.Run)
+	}
+	// The mail sender (docs/mail-spec.md section 5.1), on the same election.
+	if sender := mailSender(ctx, pool, cfg, streamLeader); sender != nil {
+		launch("mail_sender", sender.Run)
 	}
 
 	wg.Wait()

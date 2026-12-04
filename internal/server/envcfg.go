@@ -22,6 +22,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/imageproc"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/clientaddr"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
@@ -150,6 +151,10 @@ type EnvCfg struct {
 	// FC_USAGE_STATEMENT_GRACE_DAYS (default 3) and FC_USAGE_CLOSE_INTERVAL
 	// (default 10m). Unset or unreadable values take the defaults.
 	Usage usage.Config
+
+	// Mail is the platform's mail configuration (docs/mail-spec.md, FC_MAIL_*; the providers are
+	// read by provider.FromEnv where they are used).
+	Mail mail.Config
 
 	// Outbox processor (FC_OUTBOX_BACKEND: postgres, the default, on the
 	// platform's own pool; mysql/mariadb, mongo or sqlite on the database
@@ -543,6 +548,7 @@ func LoadEnv() EnvCfg {
 		StreamPartitionScheduledJobRetentionDays: envInt("FC_STREAM_PARTITION_RETENTION_DAYS_SCHEDULED_JOBS", 0),
 		StreamPartitionTickHours:                 envInt("FC_STREAM_PARTITION_TICK_HOURS", 0),
 		Usage:                                    loadUsageConfig(),
+		Mail:                                     mail.LoadConfig(os.Getenv),
 
 		// FC_OUTBOX_API_URL / FC_OUTBOX_TOKEN and FC_API_BASE_URL /
 		// FC_API_TOKEN are legacy outbox-processor names honoured so existing

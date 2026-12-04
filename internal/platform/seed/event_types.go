@@ -199,7 +199,7 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 	groupAs("platform:mail:limit", "Mail Limit", "set", "removed")
 	groupAs("platform:mail:application", "Mail Application", "paused", "resumed")
 	push("platform:mail:suppression:removed", "Mail Suppression Removed")
-	groupAs("platform:mail:domain", "Mail Domain", "created", "verified", "removed")
+	groupAs("platform:mail:domain", "Mail Domain", "created", "checked", "verified", "removed")
 	groupAs("platform:mail:sender", "Mail Sender", "set", "removed")
 	push("platform:mail:settings:updated", "Mail Settings Updated")
 

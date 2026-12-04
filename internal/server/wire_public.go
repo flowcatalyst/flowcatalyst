@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	mailapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail/api"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -36,6 +38,12 @@ func registerPublicRoutes(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *use
 	// cookie from a previous run would otherwise 401 the request before
 	// the SPA could re-authenticate.
 	svcs.loginEP.RegisterPublicRoutes(r)
+
+	// The mail providers' callbacks (docs/mail-spec.md section 8): authenticated by the provider's
+	// signature, so outside the bearer-token middleware.
+	if svcs.mail != nil {
+		mailapi.MountCallbacks(r, svcs.mail, platformmw.CorrelationID)
+	}
 
 	// Public read-only endpoints the SPA hits before sign-in
 	// (login-theme branding, platform feature flags). Mounted outside

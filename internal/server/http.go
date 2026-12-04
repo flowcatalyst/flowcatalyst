@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -145,7 +147,7 @@ func runtimeMetricsHandler(scheduler bool, extra ...prometheus.Gatherer) http.Ha
 	// The payload store's series (docs/payload-offload-design.md, section 13).
 	gatherers := prometheus.Gatherers{
 		reg, dispatchjob.MetricsRegistry, ingestion.MetricsRegistry, secretref.MetricsRegistry,
-		payloadstore.MetricsRegistry, credentialpublish.MetricsRegistry,
+		payloadstore.MetricsRegistry, credentialpublish.MetricsRegistry, mail.MetricsRegistry,
 	}
 	if scheduler {
 		gatherers = append(gatherers, schedulerpkg.MetricsRegistry)

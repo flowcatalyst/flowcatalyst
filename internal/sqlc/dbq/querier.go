@@ -553,6 +553,98 @@ type Querier interface {
 	JWTSigningKeysAll(ctx context.Context) ([]JwtSigningKey, error)
 	// JWT signing keyring (migration 132, internal/platform/auth/signingkeys).
 	JWTSigningKeysLive(ctx context.Context) ([]JwtSigningKey, error)
+	// ── Settings (section 5.8) ─────────────────────────────────────────────
+	MailAppSettingsFind(ctx context.Context, applicationID string) (MailAppSetting, error)
+	MailAppSettingsList(ctx context.Context) ([]MailAppSetting, error)
+	MailAppSettingsUpsert(ctx context.Context, arg MailAppSettingsUpsertParams) error
+	// The maintenance pass: the bodies of messages older than the cutoff whose deliveries are all final.
+	MailBodiesRemove(ctx context.Context, arg MailBodiesRemoveParams) (int64, error)
+	// The decision lock of one client (or of an application's mail with no client), held to commit.
+	MailClientLock(ctx context.Context, key string) error
+	// The sum of metering's counters of the mail types a limit level covers, for a client and a window.
+	// level CLIENT: every mail type; APPLICATION: the application's; SUBDOMAIN: of that subdomain;
+	// TYPE: the one type.
+	MailCounted(ctx context.Context, arg MailCountedParams) (int64, error)
+	// ── The sender loop (section 5.1) ──────────────────────────────────────
+	MailDeliveriesDue(ctx context.Context, arg MailDeliveriesDueParams) ([]MailDeliveriesDueRow, error)
+	MailDeliveriesDueCount(ctx context.Context, now time.Time) (int64, error)
+	// The deliveries of accepted messages, one per recipient, PENDING and due at once.
+	MailDeliveriesInsert(ctx context.Context, arg MailDeliveriesInsertParams) error
+	// A pause removed: the held deliveries it covered are due at once.
+	MailDeliveriesRelease(ctx context.Context, arg MailDeliveriesReleaseParams) (int64, error)
+	MailDeliveryBounced(ctx context.Context, arg MailDeliveryBouncedParams) error
+	MailDeliveryComplained(ctx context.Context, arg MailDeliveryComplainedParams) error
+	MailDeliveryDelivered(ctx context.Context, arg MailDeliveryDeliveredParams) error
+	MailDeliveryDrop(ctx context.Context, arg MailDeliveryDropParams) error
+	// A delivery by its id alone (a callback): the newest row of that id.
+	MailDeliveryFind(ctx context.Context, id string) (MailDelivery, error)
+	MailDeliveryFindByProviderMessage(ctx context.Context, arg MailDeliveryFindByProviderMessageParams) (MailDeliveryFindByProviderMessageRow, error)
+	MailDeliveryForUpdate(ctx context.Context, arg MailDeliveryForUpdateParams) (MailDelivery, error)
+	MailDeliveryHold(ctx context.Context, arg MailDeliveryHoldParams) error
+	// Back to PENDING after a failed send (or a sender that does not resolve), due after the backoff.
+	MailDeliveryRetry(ctx context.Context, arg MailDeliveryRetryParams) error
+	// ── The console's search (section 11) ──────────────────────────────────
+	MailDeliverySearch(ctx context.Context, arg MailDeliverySearchParams) ([]MailDeliverySearchRow, error)
+	// Passed the controls: counted (once) and leased to a send.
+	MailDeliverySending(ctx context.Context, arg MailDeliverySendingParams) error
+	MailDeliverySent(ctx context.Context, arg MailDeliverySentParams) error
+	MailDomainDelete(ctx context.Context, id string) error
+	MailDomainFind(ctx context.Context, id string) (MailDomain, error)
+	MailDomainFindByName(ctx context.Context, domain string) (MailDomain, error)
+	MailDomainList(ctx context.Context, clientID *string) ([]MailDomain, error)
+	MailDomainSenders(ctx context.Context, domainID string) (int64, error)
+	// ── Domains and senders (section 7) ────────────────────────────────────
+	MailDomainUpsert(ctx context.Context, arg MailDomainUpsertParams) error
+	MailDomainsUnverified(ctx context.Context) ([]string, error)
+	MailIngestKeyFind(ctx context.Context, arg MailIngestKeyFindParams) (string, error)
+	// Queries for the mail record, the controls and the sender identities (docs/mail-spec.md sections
+	// 4, 5, 7 and 8).
+	// ── Ingest (section 4) ─────────────────────────────────────────────────
+	// An item's id or idempotency key; 0 rows when it is already there (a duplicate).
+	MailIngestKeyInsert(ctx context.Context, arg MailIngestKeyInsertParams) (int64, error)
+	// The maintenance pass: ingest keys older than the cutoff, a batch at a time.
+	MailIngestKeysPrune(ctx context.Context, arg MailIngestKeysPruneParams) (int64, error)
+	MailIngestedNotify(ctx context.Context) error
+	// Deliveries whose send lease ran out (the process died before the outcome): due again.
+	MailLeasesRelease(ctx context.Context, now time.Time) (int64, error)
+	MailLimitDelete(ctx context.Context, id string) error
+	MailLimitFind(ctx context.Context, id string) (MailLimit, error)
+	MailLimitFindByScope(ctx context.Context, arg MailLimitFindByScopeParams) (MailLimit, error)
+	MailLimitList(ctx context.Context, arg MailLimitListParams) ([]MailLimit, error)
+	// ── Limits (section 5.2) ───────────────────────────────────────────────
+	MailLimitUpsert(ctx context.Context, arg MailLimitUpsertParams) error
+	// The limits that may cover a delivery of a client: per level, the client's own row and the
+	// every-client row (the caller keeps the client's own).
+	MailLimitsFor(ctx context.Context, arg MailLimitsForParams) ([]MailLimitsForRow, error)
+	MailMessageGet(ctx context.Context, arg MailMessageGetParams) (MailMessage, error)
+	MailMessageInsert(ctx context.Context, arg MailMessageInsertParams) error
+	MailPauseDelete(ctx context.Context, id string) error
+	MailPauseFind(ctx context.Context, id string) (MailPause, error)
+	MailPauseFindByScope(ctx context.Context, arg MailPauseFindByScopeParams) (MailPause, error)
+	// ── Pauses (section 5.5) ───────────────────────────────────────────────
+	MailPauseInsert(ctx context.Context, arg MailPauseInsertParams) (int64, error)
+	MailPauseList(ctx context.Context, applicationID *string) ([]MailPause, error)
+	// The pause that covers a delivery, if any: the application, the application and client, the type,
+	// the type and client.
+	MailPaused(ctx context.Context, arg MailPausedParams) (MailPausedRow, error)
+	// Deliveries to the address counted since the instant, for the application and client.
+	MailRecipientCounted(ctx context.Context, arg MailRecipientCountedParams) (int64, error)
+	MailRepeatSeen(ctx context.Context, arg MailRepeatSeenParams) (bool, error)
+	// Whether a sender of the code exists for the application and the client or the platform.
+	MailSenderCodeExists(ctx context.Context, arg MailSenderCodeExistsParams) (bool, error)
+	MailSenderDelete(ctx context.Context, id string) error
+	MailSenderFind(ctx context.Context, id string) (MailSender, error)
+	MailSenderFindByScope(ctx context.Context, arg MailSenderFindByScopeParams) (MailSender, error)
+	MailSenderList(ctx context.Context, arg MailSenderListParams) ([]MailSender, error)
+	MailSenderUpsert(ctx context.Context, arg MailSenderUpsertParams) error
+	MailSuppressed(ctx context.Context, arg MailSuppressedParams) (bool, error)
+	// ── The suppression list (section 5.4) ─────────────────────────────────
+	MailSuppressionAdd(ctx context.Context, arg MailSuppressionAddParams) error
+	MailSuppressionDelete(ctx context.Context, id string) error
+	MailSuppressionFind(ctx context.Context, id string) (MailSuppression, error)
+	MailSuppressionList(ctx context.Context, arg MailSuppressionListParams) ([]MailSuppression, error)
+	// A type's deliveries for a client counted in [from, until).
+	MailTypeCounted(ctx context.Context, arg MailTypeCountedParams) (int64, error)
 	MailTypeFindByApplication(ctx context.Context, applicationID string) ([]MailType, error)
 	// Queries for mail_types (docs/mail-spec.md section 2).
 	MailTypeFindByCode(ctx context.Context, code string) (MailType, error)

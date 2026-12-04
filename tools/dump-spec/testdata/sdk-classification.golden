@@ -27,6 +27,11 @@ admin	DELETE /api/idp-role-mappings/{id}	deleteIdpRoleMapping
 admin	DELETE /api/ingestions/{id}	deleteIngestion
 admin	DELETE /api/ingestions/{id}/config	deleteIngestionConfig
 admin	DELETE /api/ingestions/{id}/trace	disableIngestionTrace
+admin	DELETE /api/mail/domains/{id}	removeMailDomain
+admin	DELETE /api/mail/limits/{id}	removeMailLimit
+admin	DELETE /api/mail/pauses/{id}	resumeMail
+admin	DELETE /api/mail/senders/{id}	removeMailSender
+admin	DELETE /api/mail/suppressions/{id}	removeMailSuppression
 admin	DELETE /api/oauth-clients/{id}	deleteOAuthClient
 admin	DELETE /api/oauth-clients/{id}/credential-publication	disableOAuthClientCredentialPublication
 admin	DELETE /api/platform-config/access/{id}	revokePlatformConfigAccess
@@ -58,6 +63,7 @@ admin	GET /api/app-updates/install-links	listAppInstallLinks
 admin	GET /api/app-updates/updates	listAppUpdates
 admin	GET /api/app-updates/updates/{id}	getAppUpdate
 admin	GET /api/applications	listApplications
+admin	GET /api/applications/{appCode}/mail/settings	getMailSettings
 admin	GET /api/applications/{appCode}/push/settings	getPushSettings
 admin	GET /api/applications/{id}/clients	listApplicationClientConfigs
 admin	GET /api/applications/{id}/clients/{clientId}	getApplicationClientConfig
@@ -124,6 +130,13 @@ admin	GET /api/ingestions/{id}/trace	getIngestionTrace
 admin	GET /api/ingestions/{id}/trace-log	listIngestionTraceLog
 admin	GET /api/ingestions/{id}/versions	listIngestionVersions
 admin	GET /api/login-attempts	listLoginAttempts
+admin	GET /api/mail/deliveries	searchMailDeliveries
+admin	GET /api/mail/domains	listMailDomains
+admin	GET /api/mail/limits	listMailLimits
+admin	GET /api/mail/pauses	listMailPauses
+admin	GET /api/mail/senders	listMailSenders
+admin	GET /api/mail/suppressions	listMailSuppressions
+admin	GET /api/mail/types	listMailTypes
 admin	GET /api/oauth-clients	listOAuthClients
 admin	GET /api/oauth-clients/by-client-id/{clientId}	getOAuthClientByClientID
 admin	GET /api/oauth-clients/{id}	getOAuthClient
@@ -233,6 +246,9 @@ admin	POST /api/ingestions/{id}/pause	pauseIngestion
 admin	POST /api/ingestions/{id}/resume	resumeIngestion
 admin	POST /api/ingestions/{id}/versions	saveIngestionVersion
 admin	POST /api/ingestions/{id}/versions/{version}/live	makeIngestionVersionLive
+admin	POST /api/mail/domains	createMailDomain
+admin	POST /api/mail/domains/{id}/check	checkMailDomain
+admin	POST /api/mail/pauses	pauseMail
 admin	POST /api/oauth-clients	createOAuthClient
 admin	POST /api/oauth-clients/{id}/activate	activateOAuthClient
 admin	POST /api/oauth-clients/{id}/credential-publication/retry	retryOAuthClientCredentialPublication
@@ -283,6 +299,7 @@ admin	PUT /api/anchor-domains/{id}	updateAnchorDomain
 admin	PUT /api/app-updates/binary-files/{applicationCode}/{sha256}	putAppBinaryFile
 admin	PUT /api/app-updates/files/{applicationCode}/{sha256}	putAppUpdateFile
 admin	PUT /api/app-updates/updates/{id}/rollout	setAppUpdateRollout
+admin	PUT /api/applications/{appCode}/mail/settings	setMailSettings
 admin	PUT /api/applications/{appCode}/push/settings	putPushSettings
 admin	PUT /api/applications/{id}	updateApplication
 admin	PUT /api/auth-configs/{id}	updateAuthConfig
@@ -311,6 +328,9 @@ admin	PUT /api/ingestion-sets/{name}	applyIngestionSet
 admin	PUT /api/ingestions/{id}	updateIngestion
 admin	PUT /api/ingestions/{id}/config	setIngestionConfig
 admin	PUT /api/ingestions/{id}/trace	enableIngestionTrace
+admin	PUT /api/mail/limits	setMailLimit
+admin	PUT /api/mail/senders	setMailSender
+admin	PUT /api/mail/types/{id}/settings	setMailTypeSettings
 admin	PUT /api/oauth-clients/{id}	updateOAuthClient
 admin	PUT /api/oauth-clients/{id}/credential-publication	enableOAuthClientCredentialPublication
 admin	PUT /api/portal-apps/{id}	updatePortalApp
@@ -404,6 +424,7 @@ app	POST /api/dispatch-jobs/batch	batchCreateDispatchJobs
 app	POST /api/event-types/{id}/versions	addEventTypeVersion
 app	POST /api/events	createEvent
 app	POST /api/events/batch	batchIngestEvents
+app	POST /api/mail/batch	ingestMail
 app	POST /api/principals/sync	syncUsers
 app	POST /api/principals/users	createUser
 app	POST /api/principals/{id}/reset-password	resetPrincipalPassword

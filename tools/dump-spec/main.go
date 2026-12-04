@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"os"
 
+	mailapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail/api"
+
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
@@ -119,6 +121,7 @@ func buildSpec(withSDK bool) (*huma.OpenAPI, error) {
 	loginattemptapi.Register(api, &loginattemptapi.State{})
 	sdksync.Register(api, &sdksync.State{})
 	usageapi.Register(api, &usageapi.State{})
+	mailapi.Register(api, &mailapi.State{})
 	if withSDK {
 		// Spec-only descriptions of plain chi routes that SDKs call. NOT
 		// registered by WirePlatform (the real handlers are mounted there);
