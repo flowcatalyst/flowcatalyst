@@ -1,6 +1,7 @@
 # Outbound mail for applications: platform specification
 
-Status: **written 2026-12-04, before the code; amended as built (section 15 lists the choices).** The
+Status: **written 2026-12-04, before the code; amended as built (section 15 lists the choices, confirmed
+by the owner 2026-12-04).** The
 platform's half of the framework contract `flowcatalyst-framework/docs/contracts/mail.md` (approved
 2026-12-03; its section 12 lists what the platform must provide, section 13 the owner's rulings,
 section 15 the wire the framework's Go build writes). The owner asked for it on 2026-12-04, with the
@@ -584,6 +585,8 @@ surge thresholds; the document-link route of the contract's ruling 12 (the frame
 specified).
 
 ## 15. Decisions for the owner
+
+**Confirmed by the owner, 2026-12-04: every decision of this section as written.**
 
 Each is the specification's choice where the contract leaves one open.
 
