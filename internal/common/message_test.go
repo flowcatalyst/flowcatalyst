@@ -138,6 +138,7 @@ func TestOutboxItemTypeAPIPath(t *testing.T) {
 	assert.Equal(t, "/api/audit-logs/batch", common.OutboxItemAuditLog.APIPath())
 	assert.Equal(t, "/api/push/batch", common.OutboxItemPush.APIPath())
 	assert.Equal(t, "/api/usage/batch", common.OutboxItemUsage.APIPath())
+	assert.Equal(t, "/api/mail/batch", common.OutboxItemMail.APIPath())
 	for _, ty := range common.AllOutboxItemTypes {
 		assert.NotEmpty(t, ty.APIPath(), "every item type has a path: an empty one posts to the bare platform URL")
 	}

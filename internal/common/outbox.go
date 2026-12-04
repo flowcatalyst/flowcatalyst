@@ -89,10 +89,14 @@ const (
 	// which adds it to the platform's ledger and counters once. Drainers must know it before any
 	// application writes one, as for PUSH.
 	OutboxItemUsage OutboxItemType = "USAGE"
+	// OutboxItemMail is an application's mail (docs/mail-spec.md section 3): POST /api/mail/batch,
+	// which records it; the platform's controls decide whether each delivery goes out. Drainers
+	// must know it before any application writes one, as for PUSH.
+	OutboxItemMail OutboxItemType = "MAIL"
 )
 
 // AllOutboxItemTypes is the iterable set for type-aware polling loops.
-var AllOutboxItemTypes = []OutboxItemType{OutboxItemEvent, OutboxItemDispatchJob, OutboxItemAuditLog, OutboxItemPush, OutboxItemUsage}
+var AllOutboxItemTypes = []OutboxItemType{OutboxItemEvent, OutboxItemDispatchJob, OutboxItemAuditLog, OutboxItemPush, OutboxItemUsage, OutboxItemMail}
 
 // APIPath returns the platform endpoint that consumes this item type.
 func (t OutboxItemType) APIPath() string {
@@ -107,6 +111,8 @@ func (t OutboxItemType) APIPath() string {
 		return "/api/push/batch"
 	case OutboxItemUsage:
 		return "/api/usage/batch"
+	case OutboxItemMail:
+		return "/api/mail/batch"
 	}
 	return ""
 }
@@ -125,6 +131,8 @@ func ParseOutboxItemType(s string) (OutboxItemType, bool) {
 		return OutboxItemPush, true
 	case "USAGE":
 		return OutboxItemUsage, true
+	case "MAIL":
+		return OutboxItemMail, true
 	}
 	return "", false
 }
