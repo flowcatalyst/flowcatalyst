@@ -136,6 +136,16 @@ const (
 	// announcement that one application must destroy one client's data by a
 	// date - docs/client-lifecycle-spec.md section 5.
 	ClientOffboarding
+	// MailType, MailDelivery, MailDomain, MailSender, MailLimit, MailPause and MailSuppression back
+	// mail_types, mail_deliveries, mail_domains, mail_senders, mail_limits, mail_pauses and
+	// mail_suppressions - docs/mail-spec.md.
+	MailType
+	MailDelivery
+	MailDomain
+	MailSender
+	MailLimit
+	MailPause
+	MailSuppression
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -290,6 +300,20 @@ func (e EntityType) Prefix() string {
 		return "uad"
 	case ClientOffboarding:
 		return "cof"
+	case MailType:
+		return "mlt"
+	case MailDelivery:
+		return "mld"
+	case MailDomain:
+		return "mdm"
+	case MailSender:
+		return "msn"
+	case MailLimit:
+		return "mlm"
+	case MailPause:
+		return "mps"
+	case MailSuppression:
+		return "msp"
 	default:
 		return "unk"
 	}

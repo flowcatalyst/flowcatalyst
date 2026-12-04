@@ -1047,6 +1047,162 @@ type JwtSigningKey struct {
 	ExpiredAt     *time.Time `db:"expired_at"`
 }
 
+type MailAppSetting struct {
+	ApplicationID    string    `db:"application_id"`
+	IngestPaused     bool      `db:"ingest_paused"`
+	IngestRate       *int32    `db:"ingest_rate"`
+	IngestBurst      *int32    `db:"ingest_burst"`
+	RecipientPerHour *int32    `db:"recipient_per_hour"`
+	RecipientPerDay  *int32    `db:"recipient_per_day"`
+	UpdatedAt        time.Time `db:"updated_at"`
+	UpdatedBy        *string   `db:"updated_by"`
+}
+
+type MailDelivery struct {
+	ID                string     `db:"id"`
+	CreatedAt         time.Time  `db:"created_at"`
+	MessageID         string     `db:"message_id"`
+	ApplicationID     string     `db:"application_id"`
+	ClientID          *string    `db:"client_id"`
+	TypeID            string     `db:"type_id"`
+	Subdomain         string     `db:"subdomain"`
+	Recipient         string     `db:"recipient"`
+	RecipientLower    string     `db:"recipient_lower"`
+	Role              string     `db:"role"`
+	Fingerprint       []byte     `db:"fingerprint"`
+	Status            string     `db:"status"`
+	Reason            *string    `db:"reason"`
+	NextAttemptAt     *time.Time `db:"next_attempt_at"`
+	Attempts          int32      `db:"attempts"`
+	LeaseUntil        *time.Time `db:"lease_until"`
+	ExpiresAt         time.Time  `db:"expires_at"`
+	CountedAt         *time.Time `db:"counted_at"`
+	Provider          *string    `db:"provider"`
+	ProviderMessageID *string    `db:"provider_message_id"`
+	SentAt            *time.Time `db:"sent_at"`
+	DeliveredAt       *time.Time `db:"delivered_at"`
+	BouncedAt         *time.Time `db:"bounced_at"`
+	BouncePermanent   *bool      `db:"bounce_permanent"`
+	ComplainedAt      *time.Time `db:"complained_at"`
+	DroppedAt         *time.Time `db:"dropped_at"`
+	LastError         *string    `db:"last_error"`
+	UpdatedAt         time.Time  `db:"updated_at"`
+}
+
+type MailDomain struct {
+	ID                  string          `db:"id"`
+	Domain              string          `db:"domain"`
+	ClientID            *string         `db:"client_id"`
+	OwnershipToken      string          `db:"ownership_token"`
+	OwnershipVerifiedAt *time.Time      `db:"ownership_verified_at"`
+	Status              string          `db:"status"`
+	DnsRecords          json.RawMessage `db:"dns_records"`
+	ProviderStatus      json.RawMessage `db:"provider_status"`
+	CheckedAt           *time.Time      `db:"checked_at"`
+	VerifiedAt          *time.Time      `db:"verified_at"`
+	CreatedAt           time.Time       `db:"created_at"`
+	UpdatedAt           time.Time       `db:"updated_at"`
+	CreatedBy           *string         `db:"created_by"`
+}
+
+type MailIngestKey struct {
+	ApplicationID string    `db:"application_id"`
+	Kind          string    `db:"kind"`
+	ClientKey     string    `db:"client_key"`
+	Key           string    `db:"key"`
+	MessageID     string    `db:"message_id"`
+	CreatedAt     time.Time `db:"created_at"`
+}
+
+type MailLimit struct {
+	ID            string    `db:"id"`
+	Level         string    `db:"level"`
+	ClientID      *string   `db:"client_id"`
+	ApplicationID *string   `db:"application_id"`
+	Subdomain     *string   `db:"subdomain"`
+	TypeID        *string   `db:"type_id"`
+	PerHour       *int64    `db:"per_hour"`
+	PerDay        *int64    `db:"per_day"`
+	PerMonth      *int64    `db:"per_month"`
+	Action        string    `db:"action"`
+	CreatedAt     time.Time `db:"created_at"`
+	UpdatedAt     time.Time `db:"updated_at"`
+	UpdatedBy     *string   `db:"updated_by"`
+}
+
+type MailMessage struct {
+	ID              string          `db:"id"`
+	CreatedAt       time.Time       `db:"created_at"`
+	ApplicationID   string          `db:"application_id"`
+	ApplicationCode string          `db:"application_code"`
+	ClientID        *string         `db:"client_id"`
+	TypeID          string          `db:"type_id"`
+	TypeCode        string          `db:"type_code"`
+	SenderCode      *string         `db:"sender_code"`
+	ReplyTo         *string         `db:"reply_to"`
+	Subject         string          `db:"subject"`
+	TextBody        *string         `db:"text_body"`
+	HtmlBody        *string         `db:"html_body"`
+	Headers         json.RawMessage `db:"headers"`
+	Reference       *string         `db:"reference"`
+	CorrelationID   string          `db:"correlation_id"`
+	IdempotencyKey  *string         `db:"idempotency_key"`
+	ExpiresAt       time.Time       `db:"expires_at"`
+	BodiesRemovedAt *time.Time      `db:"bodies_removed_at"`
+	ReceivedBy      string          `db:"received_by"`
+}
+
+type MailPause struct {
+	ID            string    `db:"id"`
+	ApplicationID string    `db:"application_id"`
+	ClientID      *string   `db:"client_id"`
+	TypeID        *string   `db:"type_id"`
+	Reason        string    `db:"reason"`
+	CreatedAt     time.Time `db:"created_at"`
+	CreatedBy     *string   `db:"created_by"`
+}
+
+type MailSender struct {
+	ID            string    `db:"id"`
+	ApplicationID string    `db:"application_id"`
+	ClientID      *string   `db:"client_id"`
+	Code          string    `db:"code"`
+	LocalPart     string    `db:"local_part"`
+	DisplayName   *string   `db:"display_name"`
+	DomainID      string    `db:"domain_id"`
+	CreatedAt     time.Time `db:"created_at"`
+	UpdatedAt     time.Time `db:"updated_at"`
+	UpdatedBy     *string   `db:"updated_by"`
+}
+
+type MailSuppression struct {
+	ID           string    `db:"id"`
+	ClientKey    string    `db:"client_key"`
+	AddressLower string    `db:"address_lower"`
+	Reason       string    `db:"reason"`
+	Provider     *string   `db:"provider"`
+	DeliveryID   *string   `db:"delivery_id"`
+	CreatedAt    time.Time `db:"created_at"`
+}
+
+type MailType struct {
+	ID                          string    `db:"id"`
+	Code                        string    `db:"code"`
+	ApplicationID               string    `db:"application_id"`
+	ApplicationCode             string    `db:"application_code"`
+	Subdomain                   string    `db:"subdomain"`
+	Aggregate                   string    `db:"aggregate"`
+	MessageName                 string    `db:"message_name"`
+	Name                        string    `db:"name"`
+	Description                 *string   `db:"description"`
+	DeclaredRepeatWindowSeconds int32     `db:"declared_repeat_window_seconds"`
+	RepeatWindowSeconds         *int32    `db:"repeat_window_seconds"`
+	Essential                   bool      `db:"essential"`
+	MeterID                     string    `db:"meter_id"`
+	CreatedAt                   time.Time `db:"created_at"`
+	UpdatedAt                   time.Time `db:"updated_at"`
+}
+
 type MsgConnection struct {
 	ID               string        `db:"id"`
 	Code             string        `db:"code"`

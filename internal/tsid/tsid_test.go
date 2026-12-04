@@ -177,6 +177,13 @@ func TestPrefixCatalogStable(t *testing.T) {
 		tsid.FunctionDomain:          "fdm",
 		tsid.FunctionRoute:           "frt",
 		tsid.ClientOffboarding:       "cof",
+		tsid.MailType:                "mlt",
+		tsid.MailDelivery:            "mld",
+		tsid.MailDomain:              "mdm",
+		tsid.MailSender:              "msn",
+		tsid.MailLimit:               "mlm",
+		tsid.MailPause:               "mps",
+		tsid.MailSuppression:         "msp",
 	}
 	for et, want := range cases {
 		assert.Equal(t, want, et.Prefix(), "entity %v", et)
