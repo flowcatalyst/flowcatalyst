@@ -8,13 +8,24 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/flowcatalyst/framework/go/database"
+	"github.com/flowcatalyst/framework/go/fw"
+	"github.com/flowcatalyst/framework/go/partitions"
+	"github.com/flowcatalyst/framework/go/push"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
@@ -49,6 +60,33 @@ func pushAuditOps(t *testing.T, appID string) []string {
 		out = append(out, op)
 	}
 	return out
+}
+
+// pushLogPartitions creates the partitions of fw_push_log on the test database as the gateway does:
+// the framework's partition manager with push.LogTable(), on the database instance main.
+func pushLogPartitions(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	cc := pool.Config().ConnConfig
+	u := url.URL{
+		Scheme: "postgres", User: url.UserPassword(cc.User, cc.Password),
+		Host: fmt.Sprintf("%s:%d", cc.Host, cc.Port), Path: "/" + cc.Database, RawQuery: "sslmode=disable",
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "application.yaml"), []byte("database:\n  instances:\n    main: { url: placeholder }\n"), 0o600))
+	app := fw.New("push-console-test", fw.WithEnvironment(map[string]string{"APP_ENV": "test", "DATABASE_INSTANCES_MAIN_URL": u.String()}),
+		fw.WithConfigDir(dir), fw.WithOutput(io.Discard, io.Discard), fw.WithLogger(slog.New(slog.DiscardHandler)))
+	dbd := database.Declare(app)
+	pd := partitions.Declare(app)
+	run, err := app.Start(t.Context(), func(ctx context.Context, b *fw.Boot) (fw.Serve, error) {
+		dbs, err := database.Connect(ctx, b, dbd)
+		if err != nil {
+			return nil, err
+		}
+		_, err = partitions.Build(ctx, b, pd, dbs, partitions.WithTable(push.LogTable()))
+		return nil, err
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = run.Shutdown() })
 }
 
 // The Push pages end to end against Postgres: the real settings operation (anchor + manage,
@@ -134,7 +172,9 @@ func TestPushConsoleAgainstPostgres(t *testing.T) {
 	assert.False(t, st.Paused)
 	assert.Len(t, pushAuditOps(t, appID), 3)
 
-	// recent pushes: the data is behind the trace window, read from the log table
+	// recent pushes: the data is behind the trace window, read from the log table (partitioned by
+	// day: the row needs its day's partition, which the partition manager makes as in the gateway)
+	pushLogPartitions(t, pool)
 	_, err = pool.Exec(ctx, `INSERT INTO fw_push_log (id, topic, type, client, data, logged_at) VALUES ($1, 'pushui:orders:1', 'order.updated', NULL, $2, NOW())`,
 		time.Now().UnixNano(), `{"secret":"pg-customer-data"}`)
 	require.NoError(t, err)

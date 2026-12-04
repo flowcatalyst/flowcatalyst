@@ -388,7 +388,7 @@ during a platform outage (the rows wait in the outbox either way).
 (`internal/platform/pushgw`): `POST /api/push/subscriptions`, `GET /api/push/stream`,
 `GET /api/push/keys`, CORS from the platform's allowed-origins table (never with
 credentials), and `GET /health/push` (200 once the hub follows the log). It uses the
-platform database for the push outbox and log (tables from migration 104), the relay
+platform database for the push outbox and log (tables from migrations 104 and 136), the relay
 lock (`fw_lock`), and the rules, ticket keys and limits it reads per application
 (`push_rules`, `push_ticket_keys`, `push_app_settings`). A deployment runs it beside the
 platform or as its own service from the same image (`FC_PLATFORM_ENABLED=false`); the
@@ -407,12 +407,12 @@ Only the component flag is not a setting.
 | Variable | Default | Aliases | Read in | Purpose |
 |---|---|---|---|---|
 | `FC_PUSH_STREAM_SECRET` | — (**required**; fcdev generates one per start) | — | `internal/server/push.go` → framework `push.stream.secret` | Signs stream tokens (HMAC-SHA256); at least 32 characters, **the same on every gateway task**. Inject it from the secret store. |
-| `FC_PUSH_DRIVER` | `postgres` | — | framework `push.driver` | The log: `postgres` (A1, `fw_push_log`) or `redis` (A2, a Redis stream; uses `FC_REDIS_URL`, Redis 6.2+ or Valkey). A switch resets every client once. |
-| `FC_PUSH_RETENTION` | `24h` | — | framework `push.retention` | How long the log keeps pushes for clients that resume (`10m` to `24h`). |
+| `FC_PUSH_DRIVER` | `postgres` | — | framework `push.driver` | The log: `postgres` (A1, `fw_push_log`, partitioned by day: the gateway's partition manager creates today's partition and three ahead, drops a day 24 hours after it ended, one task at a time under the `fw-partitions` lock, and adds the critical health check `partitions:fw_push_log`) or `redis` (A2, a Redis stream; uses `FC_REDIS_URL`, Redis 6.2+ or Valkey). A switch resets every client once. |
+| `FC_PUSH_RETENTION` | `24h` | — | framework `push.retention` | How long the log keeps pushes for clients that resume (`10m` to `24h`). On `postgres` nothing is deleted: a loop moves the edge `fw_push_log_head.trimmed_id` each minute, no read (the console's included) returns a row at or below it, and the row goes with its day's partition. |
 | `FC_PUSH_MAX_STREAMS`, `FC_PUSH_MAX_STREAMS_PER_PRINCIPAL`, `FC_PUSH_MAX_TOPICS`, `FC_PUSH_MAX_DATA_BYTES` | `50000`, `20`, `100`, `16384` | — | framework `push.*` | Host-wide limits (the per-application overrides are in `push_app_settings`). |
 | `FC_PUSH_STREAM_MAX_LIFETIME`, `FC_PUSH_STREAM_BUFFER`, `FC_PUSH_RECENT` | `1h`, `256`, `10000` | — | framework `push.*` | Stream token life, per-stream buffer, pushes each task keeps in memory for replays. |
 | `FC_PUSH_RELAY_BATCH`, `FC_PUSH_RELAY_INTERVAL`, `FC_PUSH_RELAY_LEASE` | `500`, `1s`, `5s` | — | framework `push.relay.*` | The single relay (one task holds the `svc:push-relay` lock): rows per run, longest wait between runs, lock lease. |
-| `FC_PUSH_DB_POOL_MAX` | `10` | — | `internal/server/push.go` | Connections of the framework module's own pool on the platform database (the module cannot be handed the platform's pool, so the gateway has a second, small one; the ingest and sync paths use the platform's). Not a module setting. |
+| `FC_PUSH_DB_POOL_MAX` | `10` | — | `internal/server/push.go` | Connections of the framework module's own pool on the platform database (the module cannot be handed the platform's pool, so the gateway has a second, small one, the framework's database instance `main`; the ingest and sync paths use the platform's). A `pool_max_conns` in the database URL wins. Not a module setting. |
 | `FC_REDIS_URL` | — | — | `internal/server/push.go` | The A2 driver's server, only when `FC_PUSH_DRIVER=redis` (the same setting the rate limiter reads). |
 
 Ingest and configuration, no setting needed: `POST /api/push/batch` (permission

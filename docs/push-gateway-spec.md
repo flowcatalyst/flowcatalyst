@@ -304,6 +304,23 @@ section 17 amendment.
 - The platform runs goose migrations at start (`cmd/fc-server/main.go`, `migrate.Run`), not the
   framework's migration sets. So with option (a), the embedded app must skip its own `push`
   migration set; the platform migration owns the tables.
+- Since framework push contract amendment 18, `fw_push_log` is partitioned by day on `logged_at`,
+  its ids come from the one row of `fw_push_log_head`, and retention moves an edge in that row
+  instead of deleting. `internal/migrate/sql/136_push_log_partitioned.sql` copies the framework's
+  `V0002__partition_push_log.sql` (with goose's `StatementBegin`/`StatementEnd` around its `DO`
+  block) and the partition manager's tables (`go/partitions/migrations` `V0001` to `V0003`). It does
+  not copy the old rows: the ids go on from the old highest, and a client resuming from an older
+  id gets one reset. On the emptied table a gateway task of the previous version computes
+  `max(id) + 1` = 1, which a `CHECK` refuses, so its pushes wait in `fw_push_outbox` until a task
+  of the new version logs them; it also deletes rows again and, serving a client from the log, can
+  miss pre-upgrade pushes without a reset. Stop the previous version soon after 136 ran, as a
+  rolling deploy does.
+- With the `postgres` driver the gateway builds the framework partition manager with
+  `push.LogTable()` and the gateway's locks, and gives it to the module (`push.LogPartitions`),
+  which refuses to start otherwise. The partition manager takes its database from the framework's
+  configured instances, so the gateway writes one configuration file of its own, naming the
+  instance `main`, whose URL and pool size are environment values; its set of migrations is
+  declared and never run.
 - The gateway's own tables are new: rules, keys, ingest ids and stats (sections 6.3, 8, 11). They
   go in the same or following migrations.
 
@@ -315,7 +332,8 @@ amendments 17.10 and 17.15).
 
 - **A1 (Postgres).**
   - Cost per push: one ingest insert into `fw_push_outbox`, then the relay's move into `fw_push_log`
-    with a NOTIFY, then retention deletes.
+    with a NOTIFY. Retention deletes nothing: it moves an edge, and the partition manager drops a
+    day's partition whole.
   - It adds no service. The local load test held 5,000 pushes/s fan-out at a p99 of about 6 ms
     (framework `docs/push-load-test-results.md`).
   - Its risk is competition with event ingest on the same database. The platform's ingest

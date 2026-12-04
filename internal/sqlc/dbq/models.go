@@ -545,6 +545,30 @@ type FwLock struct {
 	ExpiresAt    time.Time `db:"expires_at"`
 }
 
+type FwPartitionArchive struct {
+	TableName     string    `db:"table_name"`
+	PartitionName string    `db:"partition_name"`
+	Part          int32     `db:"part"`
+	RowCount      int64     `db:"row_count"`
+	ByteCount     int64     `db:"byte_count"`
+	Sha256        string    `db:"sha256"`
+	ObjectKey     string    `db:"object_key"`
+	ArchivedAt    time.Time `db:"archived_at"`
+}
+
+type FwPartitionPass struct {
+	TableName       string    `db:"table_name"`
+	EndedAt         time.Time `db:"ended_at"`
+	EnsureStatus    string    `db:"ensure_status"`
+	RetentionStatus string    `db:"retention_status"`
+	ArchiveStatus   string    `db:"archive_status"`
+	Created         int32     `db:"created"`
+	Dropped         int32     `db:"dropped"`
+	Archived        int32     `db:"archived"`
+	PassTrigger     *string   `db:"pass_trigger"`
+	Actor           *string   `db:"actor"`
+}
+
 type FwPushLog struct {
 	ID       int64     `db:"id"`
 	Topic    string    `db:"topic"`
@@ -552,6 +576,12 @@ type FwPushLog struct {
 	Client   *string   `db:"client"`
 	Data     string    `db:"data"`
 	LoggedAt time.Time `db:"logged_at"`
+}
+
+type FwPushLogHead struct {
+	One       bool  `db:"one"`
+	LastID    int64 `db:"last_id"`
+	TrimmedID int64 `db:"trimmed_id"`
 }
 
 type FwPushOutbox struct {

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,6 +31,7 @@ import (
 	"github.com/flowcatalyst/framework/go/locks"
 	"github.com/flowcatalyst/framework/go/locks/dblock"
 	"github.com/flowcatalyst/framework/go/metrics"
+	"github.com/flowcatalyst/framework/go/partitions"
 	"github.com/flowcatalyst/framework/go/push"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
@@ -54,7 +56,7 @@ type Config struct {
 	// Pool is the platform's pool: the providers' tables, the revocation channels.
 	Pool *pgxpool.Pool
 	// DatabaseURL is the platform database the framework application opens its own pool on (the
-	// outbox, the A1 log, the relay lock).
+	// outbox, the A1 log and its partitions, the relay lock), as its database instance main.
 	DatabaseURL string
 	// Env holds the module's settings in the framework's environment names (PUSH_STREAM_SECRET,
 	// PUSH_DRIVER, ...; see [Environment]).
@@ -87,8 +89,9 @@ type Gateway struct {
 }
 
 // Start builds and starts the gateway: the embedded framework application (configuration from
-// cfg.Env, the platform database, locks on it), the module with the multi-application providers
-// read from the platform tables, and the loops and health of the module. It returns once the hub
+// cfg.Env, the platform database, locks on it, and with the postgres driver the partition manager
+// of the log's table), the module with the multi-application providers read from the platform
+// tables, and the loops and health of the module. It returns once the hub
 // follows the log. Mount [Gateway.Handler] at [Mount]; call [Gateway.Drain] when the HTTP server
 // begins to shut down and [Gateway.Shutdown] after it has.
 func Start(ctx context.Context, cfg Config) (*Gateway, error) {
@@ -99,10 +102,28 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 	if log == nil {
 		log = slog.Default()
 	}
+	poolMax, err := poolMaxOf(cfg.DatabaseURL, cfg.DBPoolMax)
+	if err != nil {
+		return nil, fmt.Errorf("push gateway: %w", err)
+	}
+	// The settings come from the environment. The one configuration file names the database
+	// instance "main": the partition manager takes its tables' databases from the configured
+	// instances, and an instance exists only when a file names it. Its URL and pool size are
+	// environment values, so the file holds no secret; it is read by Start and removed after.
+	configDir, err := instanceConfigDir()
+	if err != nil {
+		return nil, fmt.Errorf("push gateway: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(configDir) }()
+	env := maps.Clone(cfg.Env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	env["DATABASE_INSTANCES_MAIN_URL"] = cfg.DatabaseURL
+	env["DATABASE_INSTANCES_MAIN_POOL_MAX"] = strconv.Itoa(poolMax)
 	opts := []fw.Option{
-		fw.WithEnvironment(cfg.Env),
-		// no configuration files: the settings come from the environment only
-		fw.WithConfigDir(filepath.Join(os.TempDir(), "flowcatalyst-push-gateway-no-config")),
+		fw.WithEnvironment(env),
+		fw.WithConfigDir(configDir),
 		fw.WithLogger(log.With("component", "push-gateway")),
 		fw.WithOutput(io.Discard, os.Stderr),
 	}
@@ -110,9 +131,13 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 		opts = append(opts, fw.WithClock(cfg.Clock))
 	}
 	app := fw.New(applicationName, opts...)
+	dbd := database.Declare(app)
 	ld := locks.Declare(app)
-	// the platform's migration 104 owns the tables (fw_push_*, fw_lock): the module and the lock
-	// store declare no migration sets here
+	// the platform's migrations own the tables (104: fw_push_outbox, fw_push_log, fw_lock; 136:
+	// fw_push_log partitioned, fw_push_log_head, fw_partition_*). The gateway applies no framework
+	// migration: the push module and the lock store declare no set, and the set the partition
+	// manager declares is never run (database.Migrate is not called).
+	partsDecl := partitions.Declare(app)
 	pd := push.DeclareWith(app, push.ExternalMigrations(), push.OptionalTicketKey())
 
 	g := &Gateway{store: NewStore(cfg.Pool, log), env: cfg.Env, streams: newStreamCounter()}
@@ -120,16 +145,16 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 	if clock == nil {
 		clock = fw.SystemClock()
 	}
-	dbURL, err := withPoolMax(cfg.DatabaseURL, cfg.DBPoolMax)
-	if err != nil {
-		return nil, fmt.Errorf("push gateway: %w", err)
-	}
 	run, err := app.Start(ctx, func(ctx context.Context, b *fw.Boot) (fw.Serve, error) {
-		db, err := database.Open(ctx, "main", dbURL)
+		// the pool is opened, pinged, health-checked (database:main) and closed at shutdown
+		dbs, err := database.Connect(ctx, b, dbd)
 		if err != nil {
 			return nil, err
 		}
-		b.OnShutdown("push-gateway:db", func(context.Context) error { db.Close(); return nil })
+		db, ok := dbs.Default()
+		if !ok {
+			return nil, errors.New("the database instance main is not configured")
+		}
 		lk, err := locks.Build(ctx, b, ld, locks.WithStore("main", func(context.Context, *fw.Boot) (locks.Store, error) {
 			return dblock.NewStore(db), nil
 		}))
@@ -144,7 +169,8 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 			push.BasePath(BasePath),
 			push.MultiApplication(g.store, g.store, push.AppLimitsFrom(g.store)),
 		}
-		if cfg.Env["PUSH_DRIVER"] == string(push.DriverRedis) {
+		switch push.Driver(cfg.Env["PUSH_DRIVER"]) {
+		case push.DriverRedis:
 			rc, err := redisClient(cfg.RedisURL)
 			if err != nil {
 				return nil, err
@@ -153,6 +179,19 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 			popts = append(popts, push.RedisLog(func(context.Context, *fw.Boot, string) (push.Log, error) {
 				return push.NewRedisStreamLog(rc, ""), nil
 			}))
+		case "", push.DriverPostgres:
+			// the A1 log, fw_push_log, is partitioned by day: the partition manager creates the
+			// partitions now and ahead and drops a day 24 hours after it ended, one task at a time
+			// (push contract amendment 18). The module refuses to start without it.
+			parts, err := partitions.Build(ctx, b, partsDecl, dbs,
+				partitions.WithTable(push.LogTable()), partitions.WithLocks(lk))
+			if err != nil {
+				return nil, err
+			}
+			popts = append(popts, push.LogPartitions(parts))
+		case push.DriverPlatform:
+			// keeps no log here: the module refuses it beside MultiApplication (a gateway does
+			// not publish through another)
 		}
 		g.metrics = b.Metrics()
 		g.pushes, err = pd.Build(ctx, b, db, lk, popts...)
@@ -203,23 +242,43 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 	return g, nil
 }
 
-// withPoolMax bounds the framework pool through pgx's pool_max_conns URL parameter, unless the URL
-// sets its own.
-func withPoolMax(raw string, max int) (string, error) {
+// poolMaxOf is the size of the framework pool: the URL's own pgx pool_max_conns parameter when it
+// has one, else max (10 when not positive). The framework's database instance takes it as its
+// pool.max, which wins over the URL's parameter.
+func poolMaxOf(raw string, max int) (int, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", fmt.Errorf("the database URL does not parse: %w", err)
+		return 0, fmt.Errorf("the database URL does not parse: %w", err)
 	}
-	q := u.Query()
-	if q.Has("pool_max_conns") {
-		return raw, nil
+	if v := u.Query().Get("pool_max_conns"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return 0, fmt.Errorf("the database URL's pool_max_conns is not a number: %q", v)
+		}
+		return n, nil
 	}
 	if max <= 0 {
 		max = 10
 	}
-	q.Set("pool_max_conns", strconv.Itoa(max))
-	u.RawQuery = q.Encode()
-	return u.String(), nil
+	return max, nil
+}
+
+// instanceConfig is the gateway's one configuration file: it names the framework database
+// instance main. The URL is a placeholder that DATABASE_INSTANCES_MAIN_URL replaces.
+const instanceConfig = "database:\n  instances:\n    main:\n      url: set-by-DATABASE_INSTANCES_MAIN_URL\n"
+
+// instanceConfigDir writes [instanceConfig] as application.yaml into a new temporary directory and
+// returns the directory; the caller removes it.
+func instanceConfigDir() (string, error) {
+	dir, err := os.MkdirTemp("", "flowcatalyst-push-gateway-config")
+	if err != nil {
+		return "", fmt.Errorf("the configuration directory: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "application.yaml"), []byte(instanceConfig), 0o600); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", fmt.Errorf("the configuration file: %w", err)
+	}
+	return dir, nil
 }
 
 // RedisClient opens the Redis client of the A2 driver from FC_REDIS_URL (the console reads the log

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,22 +15,34 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWithPoolMaxBoundsTheModulesPool(t *testing.T) {
-	got, err := withPoolMax("postgres://u:p@h:5432/db?sslmode=disable", 0)
+func TestPoolMaxBoundsTheModulesPool(t *testing.T) {
+	got, err := poolMaxOf("postgres://u:p@h:5432/db?sslmode=disable", 0)
 	require.NoError(t, err)
-	assert.Contains(t, got, "pool_max_conns=10")
-	assert.Contains(t, got, "sslmode=disable")
+	assert.Equal(t, 10, got)
 
-	got, err = withPoolMax("postgres://u:p@h/db", 4)
+	got, err = poolMaxOf("postgres://u:p@h/db", 4)
 	require.NoError(t, err)
-	assert.Contains(t, got, "pool_max_conns=4")
+	assert.Equal(t, 4, got)
 
-	got, err = withPoolMax("postgres://u:p@h/db?pool_max_conns=25", 4)
+	got, err = poolMaxOf("postgres://u:p@h/db?pool_max_conns=25", 4)
 	require.NoError(t, err)
-	assert.Equal(t, "postgres://u:p@h/db?pool_max_conns=25", got, "the URL's own setting wins")
+	assert.Equal(t, 25, got, "the URL's own setting wins")
 
-	_, err = withPoolMax("://bad", 1)
+	_, err = poolMaxOf("postgres://u:p@h/db?pool_max_conns=many", 4)
 	assert.Error(t, err)
+	_, err = poolMaxOf("://bad", 1)
+	assert.Error(t, err)
+}
+
+// The configuration file names the database instance main and holds no value of it but a
+// placeholder URL, which the environment replaces.
+func TestInstanceConfigDirNamesTheInstance(t *testing.T) {
+	dir, err := instanceConfigDir()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	raw, err := os.ReadFile(filepath.Join(dir, "application.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, instanceConfig, string(raw))
 }
 
 // fieldScope touches only a field worker's subscribe, removes only the tickets of other

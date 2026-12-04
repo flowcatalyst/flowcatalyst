@@ -282,12 +282,15 @@ func TestConformanceWire(t *testing.T) {
 }
 
 // Replay and reset: the vector's log is loaded into fw_push_log before the gateway starts, which
-// serves every case from the log (push.recent 0).
+// serves every case from the log (push.recent 0). The table is partitioned by day: a first gateway
+// task creates today's partition, and the head row gets the vector's latest id, as the relay's
+// appends would have left it.
 func TestConformanceReplay(t *testing.T) {
 	v := readTestdata(t, "replay.json")
 	w := newWorld(t, "fulfil")
 	w.rule("fulfil", "fulfil:order:{id}", true)
 	w.rule("fulfil", "fulfil:news", true)
+	w.start() // the partitions
 	for _, raw := range v["log"].([]any) {
 		r := raw.(map[string]any)
 		data, _ := json.Marshal(r["data"])
@@ -300,8 +303,10 @@ func TestConformanceReplay(t *testing.T) {
 			int64(r["id"].(float64)), r["topic"], r["type"], client, string(data))
 		require.NoError(t, err)
 	}
-	n := w.start(nodeOpts{env: map[string]string{"PUSH_RECENT": "0"}})
 	latest := int64(v["latest"].(float64))
+	_, err := w.pool.Exec(t.Context(), `UPDATE fw_push_log_head SET last_id = $1`, latest)
+	require.NoError(t, err)
+	n := w.start(nodeOpts{env: map[string]string{"PUSH_RECENT": "0"}})
 	eventually(t, "the hub to follow the log", 5*time.Second, func() bool { return n.gw.Pushes().Cursor() == strconv.FormatInt(latest, 10) })
 
 	for _, raw := range v["cases"].([]any) {

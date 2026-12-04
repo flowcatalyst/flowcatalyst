@@ -145,6 +145,45 @@ func TestReadyAndHealth(t *testing.T) {
 	assert.True(t, rep.IsUp())
 }
 
+// On the postgres driver the gateway registers fw_push_log with the partition manager: the module
+// starts (it refuses otherwise), today's partition and three ahead exist, the health check
+// partitions:fw_push_log is up, and a push is logged under the next id of the head row.
+func TestGatewayStartsOnThePostgresDriverWithThePushLogRegistered(t *testing.T) {
+	w := newWorld(t, "alpha")
+	n := w.start(nodeOpts{env: map[string]string{"PUSH_DRIVER": "postgres"}})
+
+	var check *fw.HealthResult
+	rep := n.gw.Health(t.Context())
+	for i := range rep.Results {
+		if rep.Results[i].Name == "partitions:fw_push_log" {
+			check = &rep.Results[i]
+		}
+	}
+	require.NotNil(t, check, "the partition manager's check of the log's table")
+	assert.Equal(t, fw.Up, check.Status, check.Reason)
+	assert.Equal(t, fw.Critical, check.Criticality)
+
+	var parts int
+	require.NoError(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_inherits i
+		JOIN pg_class p ON p.oid = i.inhparent WHERE p.relname = 'fw_push_log'`).Scan(&parts))
+	assert.GreaterOrEqual(t, parts, 4, "today's partition and three ahead")
+
+	var before int64
+	require.NoError(t, w.pool.QueryRow(t.Context(), `SELECT last_id FROM fw_push_log_head`).Scan(&before))
+	publishTo(t, n, "clt_acme", "alpha:order:1", "order.updated", map[string]any{"v": 1})
+	var rows []LogRow
+	eventually(t, "the relay to log the push", 5*time.Second, func() bool {
+		var err error
+		rows, err = PGLog{Pool: w.pool}.Recent(t.Context(), LogQuery{Application: "alpha"})
+		require.NoError(t, err)
+		return len(rows) == 1
+	})
+	var last int64
+	require.NoError(t, w.pool.QueryRow(t.Context(), `SELECT last_id FROM fw_push_log_head`).Scan(&last))
+	assert.Equal(t, before+1, last)
+	assert.Equal(t, last, rows[0].ID, "the id comes from the head row")
+}
+
 // CORS over the mounted routes, from the platform's allowed-origins table.
 func TestCORSOnThePushRoutes(t *testing.T) {
 	w := newWorld(t, "alpha")
