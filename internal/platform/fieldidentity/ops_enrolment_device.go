@@ -172,16 +172,23 @@ func (o *Ops) endDeviceSessions(
 	if err != nil {
 		return Event{}, repoErr("count_sessions", err)
 	}
+	audience, err := o.revocationAudience(ctx, s, revocationTarget{DeviceID: d.ID})
+	if err != nil {
+		return Event{}, err
+	}
 	d.Status = status
 	d.RevokeSessions(reason)
 	ev := NewEvent(ec, eventType, "field-device", d.ID, deviceData(d, nil))
+	if eventType == DeviceRevokedType {
+		ev = newRevocation(ec, eventType, "field-device", d.ID, deviceData(d, nil), audience)
+	}
 	out, err := usecase.Into(usecasepgx.CommitScoped(ctx, s, d, o.R.Devices, ev, cmd))
 	if err != nil {
 		return Event{}, err
 	}
 	if live > 0 {
 		if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-			sessionsRevokedEvent(ec, d.ClientID, reason, live, "", d.ID, ""), cmd)); err != nil {
+			sessionsRevokedEvent(ec, d.ClientID, reason, live, "", d.ID, "", audience), cmd)); err != nil {
 			return Event{}, err
 		}
 	}

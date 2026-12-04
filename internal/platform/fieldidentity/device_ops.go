@@ -199,6 +199,10 @@ func (o *Ops) ChangeOwnPin() usecaseop.TxOperation[ChangeOwnPinCommand, struct{}
 				return struct{}{}, unconfigured()
 			}
 			ident.SetPIN(hash, false)
+			audience, err := o.revocationAudience(ctx, s, revocationTarget{WorkerID: ident.ID})
+			if err != nil {
+				return struct{}{}, err
+			}
 			ev := NewEvent(ec, WorkerPinChangedType, "field-worker", ident.ID, workerData(ident, map[string]any{"familyId": cmd.FamilyID}))
 			if _, err := usecase.Into(usecasepgx.CommitScoped(ctx, s, ident, o.R.Identities, ev, cmd)); err != nil {
 				return struct{}{}, err
@@ -222,7 +226,7 @@ func (o *Ops) ChangeOwnPin() usecaseop.TxOperation[ChangeOwnPinCommand, struct{}
 			}
 			if revoked > 0 {
 				if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-					sessionsRevokedEvent(ec, ident.ClientID, ReasonPinChanged, int(revoked), ident.ID, "", ""), cmd)); err != nil {
+					sessionsRevokedEvent(ec, ident.ClientID, ReasonPinChanged, int(revoked), ident.ID, "", "", audience), cmd)); err != nil {
 					return struct{}{}, err
 				}
 			}
@@ -274,6 +278,12 @@ func (o *Ops) RevokeSessionFamilyOnReuse() usecaseop.TxOperation[RevokeFamilyCom
 			if err := o.lockWorkers(ctx, s, cmd.WorkerID); err != nil {
 				return 0, err
 			}
+			audience, err := o.revocationAudience(ctx, s, revocationTarget{
+				WorkerID: cmd.WorkerID, DeviceID: cmd.DeviceID, FamilyID: cmd.FamilyID,
+			})
+			if err != nil {
+				return 0, err
+			}
 			var n int64
 			if err := s.WithTx(ctx, func(tx pgx.Tx) error {
 				tag, err := tx.Exec(ctx,
@@ -291,7 +301,7 @@ func (o *Ops) RevokeSessionFamilyOnReuse() usecaseop.TxOperation[RevokeFamilyCom
 			if cmd.DeviceID != "" {
 				data["deviceId"] = cmd.DeviceID
 			}
-			ev := NewEvent(ec, SessionRevokedType, "field-session", cmd.WorkerID, data)
+			ev := newRevocation(ec, SessionRevokedType, "field-session", cmd.WorkerID, data, audience)
 			if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s, ev, cmd)); err != nil {
 				return 0, err
 			}

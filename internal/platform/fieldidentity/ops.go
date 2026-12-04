@@ -229,7 +229,9 @@ func countLive(ctx context.Context, s *usecasepgx.TxScopedUnitOfWork, cond, owne
 	return n, err
 }
 
-func sessionsRevokedEvent(ec usecase.ExecutionContext, clientID, reason string, count int, workerID, deviceID, appID string) Event {
+// sessionsRevokedEvent is field-session:revoked, addressed to the applications
+// in audience (revocationAudience).
+func sessionsRevokedEvent(ec usecase.ExecutionContext, clientID, reason string, count int, workerID, deviceID, appID string, audience []string) Event {
 	data := map[string]any{"clientId": clientID, "reason": reason, "count": count}
 	id := workerID
 	if workerID != "" {
@@ -244,7 +246,7 @@ func sessionsRevokedEvent(ec usecase.ExecutionContext, clientID, reason string, 
 	if appID != "" {
 		data["applicationId"] = appID
 	}
-	return NewEvent(ec, SessionRevokedType, "field-session", id, data)
+	return newRevocation(ec, SessionRevokedType, "field-session", id, data, audience)
 }
 
 func requireClient(ctx context.Context, clients *client.Repository, clientID string) error {

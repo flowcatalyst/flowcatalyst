@@ -452,7 +452,10 @@ func (e *env) q(sql string, args ...any) int {
 }
 
 func (e *env) eventCount(eventType string) int {
-	return e.q(`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND data::text LIKE '%' || $2 || '%'`, eventType, e.clientID)
+	// The record of each event: a field revocation's addressed copies (decision
+	// D11) are not counted.
+	return e.q(`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND data::text LIKE '%' || $2 || '%'
+		AND audience_application_code IS NULL`, eventType, e.clientID)
 }
 
 func (e *env) assertNoLeak(secrets ...string) {

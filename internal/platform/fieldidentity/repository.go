@@ -853,10 +853,11 @@ func (r *PolicyRepo) SetLocks(ctx context.Context, tx pgx.Tx, clientID string, m
 }
 
 // EndUnlockKeySessionsOf ends the live sessions an unlock key of the client
-// signed in to the applications (inside tx), returning how many.
-func (r *PolicyRepo) EndUnlockKeySessionsOf(ctx context.Context, tx pgx.Tx, clientID string, applicationIDs []string, at time.Time) (int64, error) {
+// signed in to the applications (inside tx), returning the application of each
+// session it ended.
+func (r *PolicyRepo) EndUnlockKeySessionsOf(ctx context.Context, tx pgx.Tx, clientID string, applicationIDs []string, at time.Time) ([]string, error) {
 	if len(applicationIDs) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	return r.q.WithTx(tx).FieldSessionEndUnlockKeysOfApplications(ctx, dbq.FieldSessionEndUnlockKeysOfApplicationsParams{
 		At: &at, ApplicationIds: applicationIDs, ClientID: clientID,
@@ -864,8 +865,9 @@ func (r *PolicyRepo) EndUnlockKeySessionsOf(ctx context.Context, tx pgx.Tx, clie
 }
 
 // EndUnlockKeySessionsOutside ends the live sessions an unlock key of the
-// client signed in to any application but the given ones (inside tx).
-func (r *PolicyRepo) EndUnlockKeySessionsOutside(ctx context.Context, tx pgx.Tx, clientID string, applicationIDs []string, at time.Time) (int64, error) {
+// client signed in to any application but the given ones (inside tx),
+// returning the application of each session it ended.
+func (r *PolicyRepo) EndUnlockKeySessionsOutside(ctx context.Context, tx pgx.Tx, clientID string, applicationIDs []string, at time.Time) ([]string, error) {
 	return r.q.WithTx(tx).FieldSessionEndUnlockKeysOutsideApplications(ctx, dbq.FieldSessionEndUnlockKeysOutsideApplicationsParams{
 		At: &at, ApplicationIds: applicationIDs, ClientID: clientID,
 	})

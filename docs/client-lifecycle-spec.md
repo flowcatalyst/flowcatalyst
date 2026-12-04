@@ -1,7 +1,7 @@
 # Client lifecycle: what the platform provides to an application
 
-Status: **specification, written before the code (2026-12-04).** Items 1 to 5 are built, and D9 is closed
-(section 4.5). Section 9 says what is built and what is not; section 9.2 lists the choices the build made.
+Status: **specification, written before the code (2026-12-04).** Items 1 to 5 are built, and D9 and D11 are
+closed (section 4.5). Section 9 says what is built and what is not; section 9.2 lists the choices the build made.
 
 The framework's contract `docs/contracts/tenant-lifecycle.md` (framework repository, approved 2026-12-03,
 plan item N5) gives an application a registry of the clients it serves, a gate, hooks and an offboarding
@@ -171,10 +171,10 @@ receive the events of every client, with names, suspension reasons and note text
 
 1. **The fan-out.** An application's subscription (one with an application code: made by the
    subscription sync or by a function's wiring) receives an event of the platform (type code
-   `platform:…`) only when the event is addressed to that application (section 4.3), or when its type
-   is one of the three field revocations, which are delivered unaddressed. A subscription with no
-   application code (the console's, operators only) and a subscription of the platform's own
-   application (`platform`) receive every platform event as before. An application's own events are
+   `platform:…`) only when the event is addressed to that application (section 4.3); since D11 no
+   platform event reaches an application unaddressed. A subscription with no application code (the
+   console's, operators only) and a subscription of the platform's own application (`platform`)
+   receive every platform event that is not addressed, as before. An application's own events are
    not affected. The rule holds whatever the binding's pattern, so a binding that predates the change or
    a wildcard over the application segment (`*:*:*:*`) gets nothing more.
 2. **The bindings.** The subscription sync, and a function's wiring at promotion, refuse a binding whose
@@ -201,17 +201,34 @@ sync and the wiring), and why each is there:
 | Code | Why | Delivered |
 |---|---|---|
 | `platform:lifecycle:client:changed` | the client lifecycle's announcement (section 4) | addressed |
-| `platform:iam:field-worker:suspended`, `platform:iam:field-device:revoked`, `platform:iam:field-session:revoked` | the framework's `OnFieldRevocation` ends a suspended worker's, a revoked device's or a revoked session's push streams (framework `go/flowcatalyst/field.go`) | unaddressed (see below) |
+| `platform:iam:field-worker:suspended`, `platform:iam:field-device:revoked`, `platform:iam:field-session:revoked` | the framework's `OnFieldRevocation` ends a suspended worker's, a revoked device's or a revoked session's push streams (framework `go/flowcatalyst/field.go`) | addressed (D11, below) |
 | `platform:mail:delivery:sent`, `…:delivered`, `…:bounced`, `…:complained`, `…:dropped`, `platform:mail:type:paused`, `…:resumed` | the outcomes of an application's own mail, which the framework's `OnMailOutcomes` subscribes to (mail contract section 9). The platform does not emit them yet | only addressed: the platform must write each addressed to the application that sent the mail |
 
-**What stays open (decision D11).** The three field revocations are written once per worker, device
-or session and not addressed, so every application that binds them receives every client's
-revocations: the worker, device and session ids, the client id, the worker code and a reason code. That
-is less than the client events carried (no names, notes or free-text reasons), but it is still a path
-across applications. Closing it means addressing each revocation to the applications the worker or
-device is granted (one event per application, as the announcement does), after which they leave the
-unaddressed list. It needs the owner's word, as the framework's handler would then receive one event per
-application rather than one per revocation (the same, for each application).
+**The field revocations are addressed (decision D11, built 2026-12-04, Go and the Java port).** Each
+of the three is written once as the record, unaddressed, which only console subscriptions and the
+platform's own receive, and once more for each application it concerns, addressed to it, in the same
+transaction (the platform's sink, as it writes the announcements). A copy has the record's type, data,
+subject, message group and time, its own id, and the record as its causation, so the framework's
+`OnFieldRevocation` reads it unchanged; an application receives one copy per revocation, as it received
+the one event before, and nothing about a worker or a device of an application it is not. The
+applications a revocation concerns:
+
+| Revocation | Addressed to |
+|---|---|
+| `field-worker:suspended`, and `field-session:revoked` of a suspension, a deletion or a PIN reset or change | the applications the worker is granted, and those of the worker's live sessions (its own, and those it holds open as another worker's actor) |
+| `field-device:revoked`, and `field-session:revoked` of a device's suspension or revocation | the applications the device is enrolled for, and those of its live sessions |
+| `field-session:revoked` of a refresh-token reuse | as for the worker and the device, and the family's application |
+| `field-session:revoked` of an application grant's revocation | that application alone (only its sessions end) |
+| `field-session:revoked` of an unlock key's end (a key, a worker's or a device's keys, the client's keys, a policy that turns keys off) | the applications of the sessions it ended |
+
+The audience is read in the operation's transaction before the sessions are revoked (the live sessions
+are part of it), so a worker deleted or a grant revoked in the same act is still counted. A revocation
+that concerns no application (a worker granted none, with no live session) is written as the record only.
+An application learns of another application's revocations of the same worker only when it is concerned
+itself: a worker granted two applications is suspended in both, and both receive the suspension.
+
+Until D11 the three were written once and unaddressed, and every application that bound them received
+every client's revocations (ids, the worker code and a reason code).
 
 **Who can still see every platform event.** A console subscription needs
 `platform:messaging:subscription:create` and anchor tier for one without a client; the built-in
@@ -462,10 +479,10 @@ Go and the Java port); D12 as proposed, a rule only: do not roll back to the Jav
 offboarding is open or claimed, and mirror offboarding there only if the port must run them; D13 as
 written: a billing system's subscription is made in the console by an operator.
 
-- **D11. Address the field revocations** (section 4.5): write each of
+- **D11. Address the field revocations** (section 4.5; built 2026-12-04, Go and the Java port): write each of
   `platform:iam:field-worker:suspended`, `platform:iam:field-device:revoked` and
   `platform:iam:field-session:revoked` once per application the worker or device is granted, addressed
-  to it, and take them off the unaddressed list. Until then every application that binds them receives
+  to it, and take them off the unaddressed list. Until then every application that binds them received
   every client's revocations (ids, the worker code and a reason code).
 - **D12. The Java platform port has no offboarding.** It does not mirror migration 150 and does not
   refuse a disabling or a client's deletion while an offboarding is open, nor serve the claim and the

@@ -101,6 +101,13 @@ func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 	if err := s.writeEvent(ctx, tx, event); err != nil {
 		return err
 	}
+	if cp, ok := event.(copied); ok {
+		for _, c := range cp.AddressedCopies() {
+			if err := s.writeEvent(ctx, tx, c); err != nil {
+				return err
+			}
+		}
+	}
 	c, ok := event.(clientlifecycle.Concern)
 	if !ok {
 		return nil
@@ -116,6 +123,15 @@ func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 		}
 	}
 	return nil
+}
+
+// copied is an event the platform also writes once per application it
+// concerns, each copy addressed to its application: the field revocations
+// (fieldidentity.Event.AddressedCopies; docs/client-lifecycle-spec.md section
+// 4.5). The event itself is the record, which only console subscriptions and
+// the platform's own receive (platformevents.ApplicationMayReceive).
+type copied interface {
+	AddressedCopies() []usecase.DomainEvent
 }
 
 // addressed is an event delivered only to the subscriptions of one

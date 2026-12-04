@@ -316,6 +316,10 @@ func (o *Ops) DeleteWorker() usecaseop.TxOperation[WorkerRef, Event] {
 			if err != nil {
 				return Event{}, repoErr("count_sessions", err)
 			}
+			audience, err := o.revocationAudience(ctx, s, revocationTarget{WorkerID: ident.ID})
+			if err != nil {
+				return Event{}, err
+			}
 			ev := NewEvent(ec, WorkerDeletedType, "field-worker", ident.ID, workerData(ident, nil))
 			out, err := usecase.Into(usecasepgx.CommitDeleteScoped(ctx, s, ident, o.R.Identities, ev, cmd))
 			if err != nil {
@@ -323,7 +327,7 @@ func (o *Ops) DeleteWorker() usecaseop.TxOperation[WorkerRef, Event] {
 			}
 			if live > 0 {
 				if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-					sessionsRevokedEvent(ec, ident.ClientID, ReasonAdmin, live, ident.ID, "", ""), cmd)); err != nil {
+					sessionsRevokedEvent(ec, ident.ClientID, ReasonAdmin, live, ident.ID, "", "", audience), cmd)); err != nil {
 					return Event{}, err
 				}
 			}
@@ -392,6 +396,10 @@ func (o *Ops) ResetWorkerPin() usecaseop.TxOperation[ResetPinCommand, ResetPinRe
 			if err != nil {
 				return zero, repoErr("count_sessions", err)
 			}
+			audience, err := o.revocationAudience(ctx, s, revocationTarget{WorkerID: ident.ID})
+			if err != nil {
+				return zero, err
+			}
 			ident.SetPIN(hash, true)
 			ident.RevokeSessions(ReasonPinChanged, "")
 			ev := NewEvent(ec, WorkerPinResetType, "field-worker", ident.ID,
@@ -401,7 +409,7 @@ func (o *Ops) ResetWorkerPin() usecaseop.TxOperation[ResetPinCommand, ResetPinRe
 			}
 			if live > 0 {
 				if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-					sessionsRevokedEvent(ec, ident.ClientID, ReasonPinChanged, live, ident.ID, "", ""), cmd)); err != nil {
+					sessionsRevokedEvent(ec, ident.ClientID, ReasonPinChanged, live, ident.ID, "", "", audience), cmd)); err != nil {
 					return zero, err
 				}
 			}
@@ -457,23 +465,27 @@ func (o *Ops) SuspendWorker() usecaseop.TxOperation[WorkerRef, Event] {
 			if err != nil {
 				return Event{}, repoErr("count_sessions", err)
 			}
+			audience, err := o.revocationAudience(ctx, s, revocationTarget{WorkerID: ident.ID})
+			if err != nil {
+				return Event{}, err
+			}
 			ident.Status = StatusDisabled
 			ident.RevokeSessions(ReasonWorkerSuspended, "")
 			ident.RevokeActorSessions(ReasonActorSuspended)
-			ev := NewEvent(ec, WorkerSuspendedType, "field-worker", ident.ID, workerData(ident, nil))
+			ev := newRevocation(ec, WorkerSuspendedType, "field-worker", ident.ID, workerData(ident, nil), audience)
 			out, err := usecase.Into(usecasepgx.CommitScoped(ctx, s, ident, o.R.Identities, ev, cmd))
 			if err != nil {
 				return Event{}, err
 			}
 			if live > 0 {
 				if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-					sessionsRevokedEvent(ec, ident.ClientID, ReasonWorkerSuspended, live, ident.ID, "", ""), cmd)); err != nil {
+					sessionsRevokedEvent(ec, ident.ClientID, ReasonWorkerSuspended, live, ident.ID, "", "", audience), cmd)); err != nil {
 					return Event{}, err
 				}
 			}
 			if actorLive > 0 {
 				if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-					sessionsRevokedEvent(ec, ident.ClientID, ReasonActorSuspended, actorLive, ident.ID, "", ""), cmd)); err != nil {
+					sessionsRevokedEvent(ec, ident.ClientID, ReasonActorSuspended, actorLive, ident.ID, "", "", audience), cmd)); err != nil {
 					return Event{}, err
 				}
 			}

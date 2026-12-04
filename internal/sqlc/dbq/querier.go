@@ -237,14 +237,14 @@ type Querier interface {
 	// Ends every live session signed in by an unlock key of the client, live or
 	// already revoked (unverified_only: only keys registered without a verified
 	// attestation).
-	FieldSessionEndForClientUnlockKeys(ctx context.Context, arg FieldSessionEndForClientUnlockKeysParams) (int64, error)
-	FieldSessionEndForUnlockKeys(ctx context.Context, arg FieldSessionEndForUnlockKeysParams) (int64, error)
+	FieldSessionEndForClientUnlockKeys(ctx context.Context, arg FieldSessionEndForClientUnlockKeysParams) ([]string, error)
+	FieldSessionEndForUnlockKeys(ctx context.Context, arg FieldSessionEndForUnlockKeysParams) ([]string, error)
 	// Ends the live sessions an unlock key of the client signed in to the given
 	// applications (an application whose unlock keys are now off).
-	FieldSessionEndUnlockKeysOfApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOfApplicationsParams) (int64, error)
+	FieldSessionEndUnlockKeysOfApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOfApplicationsParams) ([]string, error)
 	// Ends the live sessions an unlock key of the client signed in to any
 	// application but the given ones (the applications that keep unlock keys on).
-	FieldSessionEndUnlockKeysOutsideApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOutsideApplicationsParams) (int64, error)
+	FieldSessionEndUnlockKeysOutsideApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOutsideApplicationsParams) ([]string, error)
 	// The worker a console sign-in code names, read without a lock so the
 	// redemption can lock the worker before it consumes the code (lock_order.go).
 	FieldSignInCodeWorker(ctx context.Context, codeHash string) ([]string, error)

@@ -241,10 +241,10 @@ func (r *UnlockKeyRepo) RevokeOne(ctx context.Context, tx pgx.Tx, id string, rea
 }
 
 // EndSessions ends the live login families the keys signed in
-// (UNLOCK_KEY_REVOKED), returning how many sessions it ended.
-func (r *UnlockKeyRepo) EndSessions(ctx context.Context, tx pgx.Tx, keyIDs []string, at time.Time) (int64, error) {
+// (UNLOCK_KEY_REVOKED), returning the application of each session it ended.
+func (r *UnlockKeyRepo) EndSessions(ctx context.Context, tx pgx.Tx, keyIDs []string, at time.Time) ([]string, error) {
 	if len(keyIDs) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	return r.q.WithTx(tx).FieldSessionEndForUnlockKeys(ctx, dbq.FieldSessionEndForUnlockKeysParams{
 		At: &at, UnlockKeyIds: keyIDs,
@@ -253,8 +253,9 @@ func (r *UnlockKeyRepo) EndSessions(ctx context.Context, tx pgx.Tx, keyIDs []str
 
 // EndClientSessions ends the live sessions signed in by any unlock key of the
 // client, live or already revoked (unverifiedOnly: only keys registered
-// without a verified attestation), returning how many it ended.
-func (r *UnlockKeyRepo) EndClientSessions(ctx context.Context, tx pgx.Tx, clientID string, unverifiedOnly bool, at time.Time) (int64, error) {
+// without a verified attestation), returning the application of each session
+// it ended.
+func (r *UnlockKeyRepo) EndClientSessions(ctx context.Context, tx pgx.Tx, clientID string, unverifiedOnly bool, at time.Time) ([]string, error) {
 	return r.q.WithTx(tx).FieldSessionEndForClientUnlockKeys(ctx, dbq.FieldSessionEndForClientUnlockKeysParams{
 		At: &at, ClientID: clientID, UnverifiedOnly: unverifiedOnly,
 	})

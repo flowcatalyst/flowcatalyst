@@ -91,9 +91,11 @@ func (o *Ops) RevokeWorkerApp() usecaseop.TxOperation[WorkerAppCommand, Event] {
 			if err != nil {
 				return Event{}, err
 			}
+			// Only the application's sessions end: the revocation is its alone.
 			if live > 0 {
 				if _, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-					sessionsRevokedEvent(ec, ident.ClientID, ReasonAdmin, live, ident.ID, "", apps[0].ID), cmd)); err != nil {
+					sessionsRevokedEvent(ec, ident.ClientID, ReasonAdmin, live, ident.ID, "", apps[0].ID,
+						[]string{apps[0].Code}), cmd)); err != nil {
 					return Event{}, err
 				}
 			}

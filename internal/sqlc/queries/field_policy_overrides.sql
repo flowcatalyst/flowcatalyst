@@ -34,19 +34,21 @@ DELETE FROM field_policy_locks WHERE client_id = $1;
 INSERT INTO field_policy_locks (client_id, member, locked_at, locked_by) VALUES ($1, $2, $3, $4)
 ON CONFLICT (client_id, member) DO NOTHING;
 
--- name: FieldSessionEndUnlockKeysOfApplications :execrows
+-- name: FieldSessionEndUnlockKeysOfApplications :many
 -- Ends the live sessions an unlock key of the client signed in to the given
 -- applications (an application whose unlock keys are now off).
 UPDATE field_sessions SET revoked_at = @at, revoked_reason = 'UNLOCK_KEY_REVOKED'
 WHERE revoked_at IS NULL AND application_id = ANY(@application_ids::text[])
-  AND unlock_key_id IN (SELECT k.id FROM field_unlock_keys k WHERE k.client_id = @client_id);
+  AND unlock_key_id IN (SELECT k.id FROM field_unlock_keys k WHERE k.client_id = @client_id)
+RETURNING application_id;
 
--- name: FieldSessionEndUnlockKeysOutsideApplications :execrows
+-- name: FieldSessionEndUnlockKeysOutsideApplications :many
 -- Ends the live sessions an unlock key of the client signed in to any
 -- application but the given ones (the applications that keep unlock keys on).
 UPDATE field_sessions SET revoked_at = @at, revoked_reason = 'UNLOCK_KEY_REVOKED'
 WHERE revoked_at IS NULL AND NOT (application_id = ANY(@application_ids::text[]))
-  AND unlock_key_id IN (SELECT k.id FROM field_unlock_keys k WHERE k.client_id = @client_id);
+  AND unlock_key_id IN (SELECT k.id FROM field_unlock_keys k WHERE k.client_id = @client_id)
+RETURNING application_id;
 
 -- name: FieldApplicationServesClient :one
 -- Whether an application's override may apply for the client: the application

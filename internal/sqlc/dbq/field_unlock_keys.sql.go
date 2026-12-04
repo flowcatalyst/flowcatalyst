@@ -22,11 +22,12 @@ func (q *Queries) FieldPolicyLock(ctx context.Context, clientID string) error {
 	return err
 }
 
-const fieldSessionEndForClientUnlockKeys = `-- name: FieldSessionEndForClientUnlockKeys :execrows
+const fieldSessionEndForClientUnlockKeys = `-- name: FieldSessionEndForClientUnlockKeys :many
 UPDATE field_sessions SET revoked_at = $1, revoked_reason = 'UNLOCK_KEY_REVOKED'
 WHERE revoked_at IS NULL AND unlock_key_id IN (
     SELECT k.id FROM field_unlock_keys k
     WHERE k.client_id = $2 AND (NOT $3::boolean OR NOT k.attestation_verified))
+RETURNING application_id
 `
 
 type FieldSessionEndForClientUnlockKeysParams struct {
@@ -38,17 +39,30 @@ type FieldSessionEndForClientUnlockKeysParams struct {
 // Ends every live session signed in by an unlock key of the client, live or
 // already revoked (unverified_only: only keys registered without a verified
 // attestation).
-func (q *Queries) FieldSessionEndForClientUnlockKeys(ctx context.Context, arg FieldSessionEndForClientUnlockKeysParams) (int64, error) {
-	result, err := q.db.Exec(ctx, fieldSessionEndForClientUnlockKeys, arg.At, arg.ClientID, arg.UnverifiedOnly)
+func (q *Queries) FieldSessionEndForClientUnlockKeys(ctx context.Context, arg FieldSessionEndForClientUnlockKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, fieldSessionEndForClientUnlockKeys, arg.At, arg.ClientID, arg.UnverifiedOnly)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var application_id string
+		if err := rows.Scan(&application_id); err != nil {
+			return nil, err
+		}
+		items = append(items, application_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const fieldSessionEndForUnlockKeys = `-- name: FieldSessionEndForUnlockKeys :execrows
+const fieldSessionEndForUnlockKeys = `-- name: FieldSessionEndForUnlockKeys :many
 UPDATE field_sessions SET revoked_at = $1, revoked_reason = 'UNLOCK_KEY_REVOKED'
 WHERE unlock_key_id = ANY($2::text[]) AND revoked_at IS NULL
+RETURNING application_id
 `
 
 type FieldSessionEndForUnlockKeysParams struct {
@@ -56,12 +70,24 @@ type FieldSessionEndForUnlockKeysParams struct {
 	UnlockKeyIds []string   `db:"unlock_key_ids"`
 }
 
-func (q *Queries) FieldSessionEndForUnlockKeys(ctx context.Context, arg FieldSessionEndForUnlockKeysParams) (int64, error) {
-	result, err := q.db.Exec(ctx, fieldSessionEndForUnlockKeys, arg.At, arg.UnlockKeyIds)
+func (q *Queries) FieldSessionEndForUnlockKeys(ctx context.Context, arg FieldSessionEndForUnlockKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, fieldSessionEndForUnlockKeys, arg.At, arg.UnlockKeyIds)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var application_id string
+		if err := rows.Scan(&application_id); err != nil {
+			return nil, err
+		}
+		items = append(items, application_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const fieldSignInCodeWorker = `-- name: FieldSignInCodeWorker :many

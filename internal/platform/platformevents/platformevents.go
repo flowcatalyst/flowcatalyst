@@ -6,10 +6,9 @@
 // application: names, suspension reasons, notes, users, roles. An application's
 // subscription (one with an application code: made by the subscription sync or by
 // a function's wiring) receives one only when it is addressed to that application
-// (msg_events.audience_application_code), or when its type is on the short list of
-// types delivered unaddressed. A subscription with no application code is made in
-// the console by an operator and keeps receiving every platform event; so does a
-// subscription of the platform's own application.
+// (msg_events.audience_application_code). A subscription with no application code
+// is made in the console by an operator and keeps receiving every platform event
+// that is not addressed; so does a subscription of the platform's own application.
 //
 // Both rules are here so the fan-out, the subscription sync and the function wiring
 // cannot disagree.
@@ -37,8 +36,10 @@ const NotSubscribableCode = "PLATFORM_EVENT_TYPE_NOT_SUBSCRIBABLE"
 //   - platform:iam:field-worker:suspended, platform:iam:field-device:revoked,
 //     platform:iam:field-session:revoked: the framework's OnFieldRevocation ends
 //     the push streams of a suspended worker, a revoked device or a revoked session
-//     (framework go/flowcatalyst/field.go, contract section 15.7). Delivered
-//     unaddressed today: see [DeliveredUnaddressed].
+//     (framework go/flowcatalyst/field.go, contract section 15.7). Written once
+//     unaddressed, the record, and once more for each application the worker,
+//     device or session concerns, addressed to it (decision D11): an application
+//     receives only its own copy.
 //   - platform:mail:delivery:{sent,delivered,bounced,complained,dropped},
 //     platform:mail:type:{paused,resumed}: the outcomes of an application's own
 //     mail, which the framework's OnMailOutcomes subscribes to (framework
@@ -57,19 +58,6 @@ var Bindable = map[string]bool{
 	"platform:mail:delivery:dropped":      true,
 	"platform:mail:type:paused":           true,
 	"platform:mail:type:resumed":          true,
-}
-
-// DeliveredUnaddressed lists the platform event types an application's
-// subscription receives without an audience: the three field revocations, which
-// the platform writes once per worker, device or session and does not address.
-// Every application that binds them receives every client's revocations (worker,
-// device and session ids, the client id, the worker code, a reason code): a
-// known gap, decision D11 (address them to the applications the worker or device
-// is granted). Every other platform type reaches an application only addressed.
-var DeliveredUnaddressed = map[string]bool{
-	"platform:iam:field-worker:suspended": true,
-	"platform:iam:field-device:revoked":   true,
-	"platform:iam:field-session:revoked":  true,
 }
 
 // IsPlatformPattern reports whether a binding pattern names the platform's
@@ -98,16 +86,14 @@ func CheckBinding(appCode, subscriptionCode, pattern string) error {
 // ApplicationMayReceive is the fan-out's rule for a platform event: a
 // subscription with no application code, or of the platform's own application,
 // receives it as before; an application's subscription receives it only when it
-// is addressed to that application or its type is [DeliveredUnaddressed]. An
-// event that is not the platform's is not affected. The audience rule itself
+// is addressed to that application. No platform event reaches an application
+// unaddressed (the field revocations were, until decision D11). An event that is
+// not the platform's is not affected. The audience rule itself
 // (an addressed event reaches only its application) is the fan-out's
 // matchesAudience, applied as well.
 func ApplicationMayReceive(subscriptionApp *string, eventType string, audience *string) bool {
 	if subscriptionApp == nil || *subscriptionApp == PlatformApplication || !IsPlatformPattern(eventType) {
 		return true
 	}
-	if audience != nil {
-		return *audience == *subscriptionApp
-	}
-	return DeliveredUnaddressed[eventType]
+	return audience != nil && *audience == *subscriptionApp
 }

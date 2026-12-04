@@ -1720,7 +1720,9 @@ suspended | activated | pin-reset | pin-changed | unlocked | app-granted | app-r
 | badge-revoked | impersonated | sign-in-code-created | linked | unlinked`, `field-device:enrolment-code-created
 | enrolled | suspended | activated | revoked | throttled`, `field-session:revoked` (admin, reuse and worker
 revocations, not routine rotation), `field-policy:updated`, `field-unlock-key:registered | revoked`. Payloads never carry a PIN, code or badge
-token. `created | ensured | updated` carry `isTest` (`updated` also `canImpersonate`); `badge-issued`
+token. `field-worker:suspended`, `field-device:revoked` and `field-session:revoked` are written once as the record (unaddressed:
+console subscriptions) and once for each application they concern, addressed to it, with the same data; an application's
+subscription receives only its own copy (`docs/client-lifecycle-spec.md` section 4.5, decision D11). `created | ensured | updated` carry `isTest` (`updated` also `canImpersonate`); `badge-issued`
 `{workerId, clientId, badgeId, revokedBadgeIds[]}`; `badge-revoked {badgeId}`; `linked | unlinked`
 `{workerId, clientId, workerCode, principalId}` (audited as the calling admin; `principalId` of `unlinked` is the
 user that was linked, empty when there was none); `impersonated`

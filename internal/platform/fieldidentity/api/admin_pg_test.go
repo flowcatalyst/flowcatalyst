@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -146,8 +147,25 @@ func (f *fixture) eventCount(eventType, subjectID string) int {
 	f.t.Helper()
 	var n int
 	require.NoError(f.t, testpg.Pool(f.t).QueryRow(context.Background(),
-		`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND subject LIKE '%' || $2`, eventType, subjectID).Scan(&n))
+		`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND subject LIKE '%' || $2
+		   AND audience_application_code IS NULL`, eventType, subjectID).Scan(&n))
 	return n
+}
+
+// copies returns the applications the addressed copies of a field revocation
+// went to (decision D11), in code order; eventCount counts the record.
+func (f *fixture) copies(eventType, subjectID string) []string {
+	f.t.Helper()
+	rows, err := testpg.Pool(f.t).Query(context.Background(),
+		`SELECT audience_application_code FROM msg_events WHERE type = $1 AND subject LIKE '%' || $2
+		   AND audience_application_code IS NOT NULL ORDER BY 1`, eventType, subjectID)
+	require.NoError(f.t, err)
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(f.t, err)
+	if out == nil {
+		out = []string{}
+	}
+	return out
 }
 
 // callerCtx builds a non-anchor caller.
@@ -332,6 +350,10 @@ func TestUnlockSuspendActivate(t *testing.T) {
 	assert.Equal(t, fieldidentity.ReasonWorkerSuspended, reason)
 	assert.Equal(t, 1, f.eventCount(fieldidentity.WorkerSuspendedType, w.ID))
 	assert.Equal(t, 1, f.eventCount(fieldidentity.SessionRevokedType, w.ID))
+	// Addressed to the application the worker is granted, not to the client's
+	// other application (decision D11).
+	assert.Equal(t, []string{f.codeA}, f.copies(fieldidentity.WorkerSuspendedType, w.ID))
+	assert.Equal(t, []string{f.codeA}, f.copies(fieldidentity.SessionRevokedType, w.ID))
 
 	_, err = f.s.activateWorker(f.actx, &apicommon.IDInput{ID: w.ID})
 	require.NoError(t, err)
@@ -525,6 +547,8 @@ func TestDeviceSuspendActivateRevoke(t *testing.T) {
 	assert.True(t, revoked)
 	assert.Equal(t, fieldidentity.ReasonDeviceRevoked, reason)
 	assert.Equal(t, 1, f.eventCount(fieldidentity.DeviceRevokedType, dev.ID))
+	assert.Equal(t, []string{f.codeA}, f.copies(fieldidentity.DeviceRevokedType, dev.ID),
+		"addressed to the application the device is enrolled for")
 
 	_, err = f.s.activateDevice(f.actx, &apicommon.IDInput{ID: dev.ID})
 	requireErr(t, err, usecase.KindConflict, "DEVICE_REVOKED")
@@ -866,4 +890,57 @@ func TestSignInsAndSessionStore(t *testing.T) {
 	gone, _ := repo.FindByRefreshHash(ctx, s.RefreshHash)
 	assert.Nil(t, gone)
 	assert.True(t, strings.HasPrefix(s.ID, "fws_"))
+}
+
+// Decision D11 (docs/client-lifecycle-spec.md section 4.5): a revocation is
+// written once as the record and once for each application the worker, device
+// or session concerns, addressed to it. An application of the client that the
+// worker is not granted gets nothing.
+//
+// Mutants: the sink writes no copies; the grant's revocation is addressed to
+// every application the worker is granted rather than the one revoked.
+func TestFieldRevocationsAreAddressedToTheApplicationsConcerned(t *testing.T) {
+	f := newFixture(t, hasher(t))
+	codeC := fmt.Sprintf("fldappc%d", time.Now().UnixNano()%1_000_000)
+	appC := testpg.EnsureApplication(t, codeC)
+	testpg.EnableApplicationForClient(t, appC, f.clientID)
+
+	w := f.ensure(f.actx, "W-ADDR", "Addressed", f.codeA, f.codeB).Body
+	dev := f.device(fieldidentity.ModePersonal, &w.ID, f.appA, f.appB)
+	f.session(w.ID, dev.ID, f.appA)
+	f.session(w.ID, dev.ID, f.appB)
+
+	// Revoking one grant ends that application's sessions: its revocation is
+	// that application's alone.
+	_, err := f.s.revokeApp(f.actx, &revokeAppInput{ID: w.ID, AppCode: f.codeB})
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.eventCount(fieldidentity.SessionRevokedType, w.ID))
+	assert.Equal(t, []string{f.codeB}, f.copies(fieldidentity.SessionRevokedType, w.ID))
+
+	// The suspension concerns the application the worker is still granted.
+	_, err = f.s.suspendWorker(f.actx, &apicommon.IDInput{ID: w.ID})
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.eventCount(fieldidentity.WorkerSuspendedType, w.ID))
+	assert.Equal(t, []string{f.codeA}, f.copies(fieldidentity.WorkerSuspendedType, w.ID))
+	assert.Equal(t, []string{f.codeA, f.codeB}, f.copies(fieldidentity.SessionRevokedType, w.ID),
+		"one copy for the grant's revocation (B), one for the suspension (A)")
+
+	// The device is enrolled for both applications.
+	_, err = f.s.revokeDevice(f.actx, &apicommon.IDInput{ID: dev.ID})
+	require.NoError(t, err)
+	assert.Equal(t, []string{f.codeA, f.codeB}, f.copies(fieldidentity.DeviceRevokedType, dev.ID))
+
+	// The copies carry the record's data, and the record is their causation.
+	var same, caused int
+	require.NoError(t, testpg.Pool(t).QueryRow(context.Background(),
+		`SELECT COUNT(*) FILTER (WHERE c.data = r.data AND c.subject = r.subject AND c.message_group = r.message_group),
+		        COUNT(*) FILTER (WHERE c.causation_id = r.id)
+		   FROM msg_events r JOIN msg_events c ON c.type = r.type AND c.subject = r.subject
+		    AND c.audience_application_code IS NOT NULL
+		  WHERE r.type = $1 AND r.subject LIKE '%' || $2 AND r.audience_application_code IS NULL`,
+		fieldidentity.WorkerSuspendedType, w.ID).Scan(&same, &caused))
+	assert.Equal(t, 1, same)
+	assert.Equal(t, 1, caused)
+	// codeC, enabled for the client and granted nothing, appears in no
+	// copy above: the equalities are exact.
 }

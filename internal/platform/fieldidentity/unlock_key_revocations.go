@@ -46,15 +46,15 @@ func (o *Ops) endKeySessions(ctx context.Context, s *usecasepgx.TxScopedUnitOfWo
 	if len(keyIDs) == 0 {
 		return 0, nil
 	}
-	var n int64
+	var ended []string
 	if err := s.WithTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		n, err = o.R.UnlockKeys.EndSessions(ctx, tx, keyIDs, at)
+		ended, err = o.R.UnlockKeys.EndSessions(ctx, tx, keyIDs, at)
 		return err
 	}); err != nil {
 		return 0, repoErr("end_unlock_sessions", err)
 	}
-	return n, o.noteKeySessionsEnded(ctx, s, ec, rv, n, cmd)
+	return int64(len(ended)), o.noteKeySessionsEnded(ctx, s, ec, rv, ended, cmd)
 }
 
 // endClientKeySessions ends the live sessions signed in by any key of the
@@ -64,25 +64,31 @@ func (o *Ops) endKeySessions(ctx context.Context, s *usecasepgx.TxScopedUnitOfWo
 func (o *Ops) endClientKeySessions(ctx context.Context, s *usecasepgx.TxScopedUnitOfWork, ec usecase.ExecutionContext,
 	rv UnlockKeyRevocation, at time.Time, cmd any,
 ) error {
-	var n int64
+	var ended []string
 	if err := s.WithTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		n, err = o.R.UnlockKeys.EndClientSessions(ctx, tx, rv.ClientID, rv.Scope == ScopeClientUnverified, at)
+		ended, err = o.R.UnlockKeys.EndClientSessions(ctx, tx, rv.ClientID, rv.Scope == ScopeClientUnverified, at)
 		return err
 	}); err != nil {
 		return repoErr("end_unlock_sessions", err)
 	}
-	return o.noteKeySessionsEnded(ctx, s, ec, rv, n, cmd)
+	return o.noteKeySessionsEnded(ctx, s, ec, rv, ended, cmd)
 }
 
+// ended holds the application of each session ended: the revocation is
+// addressed to those applications (docs/client-lifecycle-spec.md section 4.5).
 func (o *Ops) noteKeySessionsEnded(ctx context.Context, s *usecasepgx.TxScopedUnitOfWork, ec usecase.ExecutionContext,
-	rv UnlockKeyRevocation, n int64, cmd any,
+	rv UnlockKeyRevocation, ended []string, cmd any,
 ) error {
-	if n == 0 {
+	if len(ended) == 0 {
 		return nil
 	}
-	_, err := usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
-		sessionsRevokedEvent(ec, rv.ClientID, ReasonUnlockKeyRevoked, int(n), rv.WorkerID, rv.DeviceID, ""), cmd))
+	audience, err := o.revocationAudience(ctx, s, revocationTarget{ApplicationIDs: ended})
+	if err != nil {
+		return err
+	}
+	_, err = usecase.Into(usecasepgx.EmitEventScoped(ctx, s,
+		sessionsRevokedEvent(ec, rv.ClientID, ReasonUnlockKeyRevoked, len(ended), rv.WorkerID, rv.DeviceID, "", audience), cmd))
 	return err
 }
 

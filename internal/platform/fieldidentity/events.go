@@ -71,6 +71,11 @@ type Event struct {
 	Aggregate string
 	ID        string
 	Data      map[string]any
+
+	// copiesFor are the codes of the applications a revocation is addressed
+	// to (revocation_audience.go); audience is the one application of a copy.
+	copiesFor []string
+	audience  string
 }
 
 // NewEvent builds an event for the aggregate id.

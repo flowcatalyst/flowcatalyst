@@ -99,9 +99,10 @@ SELECT id, label FROM field_devices WHERE id = ANY(@device_ids::text[]);
 -- registration never commits against a policy that changed under it.
 SELECT pg_advisory_xact_lock(hashtext('field-policy:' || @client_id::text));
 
--- name: FieldSessionEndForUnlockKeys :execrows
+-- name: FieldSessionEndForUnlockKeys :many
 UPDATE field_sessions SET revoked_at = @at, revoked_reason = 'UNLOCK_KEY_REVOKED'
-WHERE unlock_key_id = ANY(@unlock_key_ids::text[]) AND revoked_at IS NULL;
+WHERE unlock_key_id = ANY(@unlock_key_ids::text[]) AND revoked_at IS NULL
+RETURNING application_id;
 
 -- name: FieldWorkersLock :many
 -- Row-locks the workers in id order: the first row lock of every transaction
@@ -124,14 +125,15 @@ ORDER BY 1;
 SELECT DISTINCT identity_id FROM field_sessions
 WHERE actor_id = $1 AND actor_type = 'FIELD_WORKER' AND revoked_at IS NULL ORDER BY identity_id;
 
--- name: FieldSessionEndForClientUnlockKeys :execrows
+-- name: FieldSessionEndForClientUnlockKeys :many
 -- Ends every live session signed in by an unlock key of the client, live or
 -- already revoked (unverified_only: only keys registered without a verified
 -- attestation).
 UPDATE field_sessions SET revoked_at = @at, revoked_reason = 'UNLOCK_KEY_REVOKED'
 WHERE revoked_at IS NULL AND unlock_key_id IN (
     SELECT k.id FROM field_unlock_keys k
-    WHERE k.client_id = @client_id AND (NOT @unverified_only::boolean OR NOT k.attestation_verified));
+    WHERE k.client_id = @client_id AND (NOT @unverified_only::boolean OR NOT k.attestation_verified))
+RETURNING application_id;
 
 -- name: FieldUnlockKeyLiveSessionCounts :many
 -- How many unexpired live sessions each key signed in.

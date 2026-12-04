@@ -273,10 +273,11 @@ func (q *Queries) FieldPolicyOverrideUpsert(ctx context.Context, arg FieldPolicy
 	return err
 }
 
-const fieldSessionEndUnlockKeysOfApplications = `-- name: FieldSessionEndUnlockKeysOfApplications :execrows
+const fieldSessionEndUnlockKeysOfApplications = `-- name: FieldSessionEndUnlockKeysOfApplications :many
 UPDATE field_sessions SET revoked_at = $1, revoked_reason = 'UNLOCK_KEY_REVOKED'
 WHERE revoked_at IS NULL AND application_id = ANY($2::text[])
   AND unlock_key_id IN (SELECT k.id FROM field_unlock_keys k WHERE k.client_id = $3)
+RETURNING application_id
 `
 
 type FieldSessionEndUnlockKeysOfApplicationsParams struct {
@@ -287,18 +288,31 @@ type FieldSessionEndUnlockKeysOfApplicationsParams struct {
 
 // Ends the live sessions an unlock key of the client signed in to the given
 // applications (an application whose unlock keys are now off).
-func (q *Queries) FieldSessionEndUnlockKeysOfApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOfApplicationsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, fieldSessionEndUnlockKeysOfApplications, arg.At, arg.ApplicationIds, arg.ClientID)
+func (q *Queries) FieldSessionEndUnlockKeysOfApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOfApplicationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, fieldSessionEndUnlockKeysOfApplications, arg.At, arg.ApplicationIds, arg.ClientID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var application_id string
+		if err := rows.Scan(&application_id); err != nil {
+			return nil, err
+		}
+		items = append(items, application_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const fieldSessionEndUnlockKeysOutsideApplications = `-- name: FieldSessionEndUnlockKeysOutsideApplications :execrows
+const fieldSessionEndUnlockKeysOutsideApplications = `-- name: FieldSessionEndUnlockKeysOutsideApplications :many
 UPDATE field_sessions SET revoked_at = $1, revoked_reason = 'UNLOCK_KEY_REVOKED'
 WHERE revoked_at IS NULL AND NOT (application_id = ANY($2::text[]))
   AND unlock_key_id IN (SELECT k.id FROM field_unlock_keys k WHERE k.client_id = $3)
+RETURNING application_id
 `
 
 type FieldSessionEndUnlockKeysOutsideApplicationsParams struct {
@@ -309,10 +323,22 @@ type FieldSessionEndUnlockKeysOutsideApplicationsParams struct {
 
 // Ends the live sessions an unlock key of the client signed in to any
 // application but the given ones (the applications that keep unlock keys on).
-func (q *Queries) FieldSessionEndUnlockKeysOutsideApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOutsideApplicationsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, fieldSessionEndUnlockKeysOutsideApplications, arg.At, arg.ApplicationIds, arg.ClientID)
+func (q *Queries) FieldSessionEndUnlockKeysOutsideApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOutsideApplicationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, fieldSessionEndUnlockKeysOutsideApplications, arg.At, arg.ApplicationIds, arg.ClientID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var application_id string
+		if err := rows.Scan(&application_id); err != nil {
+			return nil, err
+		}
+		items = append(items, application_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

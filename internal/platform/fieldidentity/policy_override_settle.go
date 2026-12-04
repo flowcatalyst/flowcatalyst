@@ -46,19 +46,19 @@ func (o *Ops) settleUnlockKeys(ctx context.Context, s *usecasepgx.TxScopedUnitOf
 	}
 	on, off := unlockKeyApplications(p, overrides)
 	at := time.Now().UTC()
-	var n int64
+	var ended []string
 	if err := s.WithTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if p.UnlockKeysEnabled {
-			n, err = o.R.Policies.EndUnlockKeySessionsOf(ctx, tx, p.ClientID, off, at)
+			ended, err = o.R.Policies.EndUnlockKeySessionsOf(ctx, tx, p.ClientID, off, at)
 		} else {
-			n, err = o.R.Policies.EndUnlockKeySessionsOutside(ctx, tx, p.ClientID, on, at)
+			ended, err = o.R.Policies.EndUnlockKeySessionsOutside(ctx, tx, p.ClientID, on, at)
 		}
 		return err
 	}); err != nil {
 		return repoErr("end_unlock_sessions", err)
 	}
-	return o.noteKeySessionsEnded(ctx, s, ec, UnlockKeyRevocation{ClientID: p.ClientID, Reason: UnlockRevokedPolicyDisabled}, n, cmd)
+	return o.noteKeySessionsEnded(ctx, s, ec, UnlockKeyRevocation{ClientID: p.ClientID, Reason: UnlockRevokedPolicyDisabled}, ended, cmd)
 }
 
 // lockPolicy takes the client's policy lock (lock_order.go rule 1): every

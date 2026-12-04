@@ -80,10 +80,10 @@ func TestFanOut_AddressedEventReachesOnlyItsApplication(t *testing.T) {
 }
 
 // The platform's own events reach an application's subscription only addressed
-// to it, or when the type is delivered unaddressed (the field revocations)
-// (docs/client-lifecycle-spec.md section 4.5). A subscription with no
-// application code (the console's) and one of the platform's own application
-// still receive every platform event. Bindings that predate migration 139, and
+// to it, the field revocations included (decision D11; docs/client-lifecycle-spec.md
+// section 4.5). A subscription with no application code (the console's) and one
+// of the platform's own application still receive every platform event that is
+// not addressed (a revocation's record). Bindings that predate migration 139, and
 // a wildcard over the application segment, are held back by the fan-out itself.
 //
 // Mutant: drop the platformevents.ApplicationMayReceive check from buildJobs;
@@ -111,8 +111,9 @@ func TestFanOut_PlatformEventsReachAnApplicationOnlyAsAllowed(t *testing.T) {
 	sub("sub_pev_app", "pev-app", "platform:admin:client:*", "platform:iam:field-worker:suspended",
 		"platform:lifecycle:client:changed")
 	sub("sub_pev_wild", "pev-app", "*:*:*:*")
-	sub("sub_pev_console", "", "platform:admin:client:*")
-	sub("sub_pev_platform", "platform", "platform:admin:client:*")
+	sub("sub_pev_oth", "pev-other", "platform:iam:field-worker:suspended")
+	sub("sub_pev_console", "", "platform:admin:client:*", "platform:iam:field-worker:suspended")
+	sub("sub_pev_platform", "platform", "platform:admin:client:*", "platform:iam:field-worker:suspended")
 
 	event := func(id, typ, audience string) {
 		var aud any
@@ -125,7 +126,10 @@ func TestFanOut_PlatformEventsReachAnApplicationOnlyAsAllowed(t *testing.T) {
 		require.NoError(t, err)
 	}
 	event("evt_pev_susp", "platform:admin:client:suspended", "")
+	// A field revocation (decision D11): the record, unaddressed, and one copy
+	// addressed to each application the worker is granted (here pev-app only).
 	event("evt_pev_revk", "platform:iam:field-worker:suspended", "")
+	event("evt_pev_rvka", "platform:iam:field-worker:suspended", "pev-app")
 	event("evt_pev_chng", "platform:lifecycle:client:changed", "pev-app")
 
 	_, err := NewFanOut(pool).step(ctx, 1000)
@@ -148,8 +152,11 @@ func TestFanOut_PlatformEventsReachAnApplicationOnlyAsAllowed(t *testing.T) {
 
 	assert.Equal(t, []string{"sub_pev_console", "sub_pev_platform"}, reached("evt_pev_susp"),
 		"a client's suspension reaches the console's and the platform's subscriptions, no application's")
-	assert.Equal(t, []string{"sub_pev_app", "sub_pev_wild"}, reached("evt_pev_revk"),
-		"a field revocation is delivered unaddressed to the applications that bind it")
+	assert.Equal(t, []string{"sub_pev_console", "sub_pev_platform"}, reached("evt_pev_revk"),
+		"a field revocation's record reaches the console's and the platform's subscriptions, no application's")
+	assert.Equal(t, []string{"sub_pev_app", "sub_pev_wild"}, reached("evt_pev_rvka"),
+		"the copy addressed to the application reaches its subscriptions only: not another application's "+
+			"that binds the type, not the console's")
 	assert.Equal(t, []string{"sub_pev_app", "sub_pev_wild"}, reached("evt_pev_chng"),
 		"the announcement addressed to the application reaches its subscriptions")
 }

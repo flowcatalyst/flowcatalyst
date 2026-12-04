@@ -336,7 +336,14 @@ func TestRefreshReuseKillsFamily(t *testing.T) {
 	assert.Equal(t, 1, e.q(`SELECT COUNT(*) FROM field_sessions WHERE family_id = $1 AND revoked_reason = 'REUSE'`, family))
 	// The legitimate child dies with it.
 	assert.Equal(t, http.StatusUnauthorized, d.refresh(child).Code)
-	assert.Equal(t, 1, e.q(`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND data::text LIKE '%' || $2 || '%'`, fieldidentity.SessionRevokedType, family))
+	assert.Equal(t, 1, e.q(`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND data::text LIKE '%' || $2 || '%'
+		AND audience_application_code IS NULL`, fieldidentity.SessionRevokedType, family))
+	// And one copy addressed to the family's application, the one the worker
+	// is granted (decision D11).
+	assert.Equal(t, 1, e.q(`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND data::text LIKE '%' || $2 || '%'
+		AND audience_application_code = $3`, fieldidentity.SessionRevokedType, family, e.codeA))
+	assert.Equal(t, 2, e.q(`SELECT COUNT(*) FROM msg_events WHERE type = $1 AND data::text LIKE '%' || $2 || '%'`,
+		fieldidentity.SessionRevokedType, family), "the record and one copy")
 }
 
 func TestRefreshRetryGraceWithin60Seconds(t *testing.T) {
