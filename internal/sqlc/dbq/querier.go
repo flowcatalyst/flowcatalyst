@@ -773,11 +773,19 @@ type Querier interface {
 	// absent).
 	SubscriptionNamesByIDs(ctx context.Context, argIds []string) ([]SubscriptionNamesByIDsRow, error)
 	SubscriptionUpsert(ctx context.Context, arg SubscriptionUpsertParams) error
+	UsageAdjustmentInsert(ctx context.Context, arg UsageAdjustmentInsertParams) error
+	UsageAdjustmentList(ctx context.Context, arg UsageAdjustmentListParams) ([]UsageAdjustmentListRow, error)
+	// The clients with usage or an adjustment in the period and no statement yet.
+	UsageClientsToClose(ctx context.Context, period time.Time) ([]string, error)
 	UsageCloseLockExclusive(ctx context.Context) error
 	// Queries for usage_entries and usage_counters (docs/metering-spec.md section 4).
 	// Taken by every ingest transaction; the statement close job takes it exclusively, so when the job
 	// holds it no ingest that could still count into the closing month is in flight.
 	UsageCloseLockShared(ctx context.Context) error
+	// Queries for usage periods, statements and adjustments (docs/metering-spec.md section 6).
+	// A period is the TIMESTAMPTZ of its month's first instant in UTC.
+	// The latest closed period; the zero instant when none is.
+	UsageClosedThrough(ctx context.Context) (time.Time, error)
 	// Adds to the counters, one row per distinct key (the caller sums a request's entries per key and
 	// sends the keys in order, so two requests never wait on each other in opposite orders).
 	UsageCountersAdd(ctx context.Context, arg UsageCountersAddParams) error
@@ -795,6 +803,10 @@ type Querier interface {
 	// Every meter, or the meters of one application code; retired ones included.
 	UsageMeterList(ctx context.Context, applicationCode *string) ([]UsageMeter, error)
 	UsageMeterUpsert(ctx context.Context, arg UsageMeterUpsertParams) error
+	UsagePeriodFind(ctx context.Context, period time.Time) (UsagePeriod, error)
+	UsagePeriodMarkClosed(ctx context.Context, arg UsagePeriodMarkClosedParams) error
+	UsagePeriodMarkComplete(ctx context.Context, period time.Time) error
+	UsagePeriodsIncomplete(ctx context.Context) ([]time.Time, error)
 	UsageQuotaDelete(ctx context.Context, id string) error
 	UsageQuotaFindByClientAndMeter(ctx context.Context, arg UsageQuotaFindByClientAndMeterParams) (UsageQuota, error)
 	// Queries for usage_quotas (docs/metering-spec.md section 5.1).
@@ -802,6 +814,16 @@ type Querier interface {
 	// The quotas with their meter and client, for the operator's list; both filters optional.
 	UsageQuotaList(ctx context.Context, arg UsageQuotaListParams) ([]UsageQuotaListRow, error)
 	UsageQuotaUpsert(ctx context.Context, arg UsageQuotaUpsertParams) error
+	// A client's statement lines of a period, from the month counters and the period's adjustments,
+	// one per meter with either, by meter code.
+	UsageStatementCompute(ctx context.Context, arg UsageStatementComputeParams) ([]UsageStatementComputeRow, error)
+	UsageStatementFind(ctx context.Context, arg UsageStatementFindParams) (UsageStatement, error)
+	UsageStatementInsert(ctx context.Context, arg UsageStatementInsertParams) error
+	UsageStatementLines(ctx context.Context, statementID string) ([]UsageStatementLine, error)
+	// Copies a client's computed lines of a period onto its closed statement.
+	UsageStatementLinesCopy(ctx context.Context, arg UsageStatementLinesCopyParams) (int64, error)
+	// Closed statements with their client and line count, newest first; filters optional.
+	UsageStatementList(ctx context.Context, arg UsageStatementListParams) ([]UsageStatementListRow, error)
 	WebauthnCeremonyConsume(ctx context.Context, id string) (json.RawMessage, error)
 	WebauthnCeremonyPurgeExpired(ctx context.Context, arg WebauthnCeremonyPurgeExpiredParams) (int64, error)
 	// Queries for WebAuthn ceremony state in oauth_oidc_payloads.

@@ -86,6 +86,7 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 		Usage: &pages.UsageConsole{
 			Quotas: usageops.Quotas{Quotas: usage.NewQuotaRepository(pool), Meters: meter.NewRepository(pool), Clients: repos.clientRepo},
 			UoW:    uow,
+			API:    usageState(cfg, pool, uow, repos),
 		},
 		DashboardStats: pages.DashboardCounts{Pool: pool},
 		OpenAPISync: pages.OpenAPISyncOps{

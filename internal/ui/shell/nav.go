@@ -110,6 +110,7 @@ var navigation = []navSection{
 			{label: "Test send", icon: "send", ui: "/ui/push/test", permission: "platform:admin:push:manage", scope: scopeAnchor},
 		}},
 		{label: "Usage", icon: "database", children: []navEntry{
+			{label: "Statements", icon: "list", ui: "/ui/usage/statements", permission: usageViewPerms, scope: scopeAnchor},
 			{label: "Quotas", icon: "shield-check", ui: "/ui/usage/quotas", permission: usageViewPerms, scope: scopeAnchor},
 		}},
 		{label: "Settings", icon: "settings", children: []navEntry{

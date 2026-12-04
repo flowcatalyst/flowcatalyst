@@ -22,9 +22,6 @@ const (
 	permManage = "platform:admin:usage:manage"
 )
 
-//go:fix inline
-func n(v int64) *int64 { return new(v) }
-
 func setQuota(t *testing.T, f *fixture, ac *auth.AuthContext, body SetQuotaRequest) (string, error) {
 	t.Helper()
 	out, err := f.s.setQuota(ctxOf(ac), &apicommon.In[SetQuotaRequest]{Body: body})
@@ -46,11 +43,11 @@ func check(t *testing.T, f *fixture, ac *auth.AuthContext, meter string, qty int
 func TestQuotas_SetListReplaceRemove(t *testing.T) {
 	f := newFixture(t)
 	op := operator(permManage)
-	id, err := setQuota(t, f, op, SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerMonth: n(100)})
+	id, err := setQuota(t, f, op, SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerMonth: new(int64(100))})
 	require.NoError(t, err)
 
 	// set again: the same row, replaced
-	id2, err := setQuota(t, f, op, SetQuotaRequest{ClientID: f.acme, Meter: f.shipped.Code, PerHour: n(5), PerDay: n(50)})
+	id2, err := setQuota(t, f, op, SetQuotaRequest{ClientID: f.acme, Meter: f.shipped.Code, PerHour: new(int64(5)), PerDay: new(int64(50))})
 	require.NoError(t, err)
 	assert.Equal(t, id, id2)
 
@@ -60,7 +57,7 @@ func TestQuotas_SetListReplaceRemove(t *testing.T) {
 	q := list.Body.Quotas[0]
 	assert.Equal(t, f.shipped.Code, q.Meter)
 	assert.Equal(t, "usageacme", q.ClientIdentifier)
-	assert.Equal(t, n(5), q.PerHour)
+	assert.Equal(t, new(int64(5)), q.PerHour)
 	assert.Nil(t, q.PerMonth, "replaced, not merged")
 
 	_, err = f.s.removeQuota(ctxOf(op), &quotaIDInput{ID: id})
@@ -82,15 +79,15 @@ func TestQuotas_Refusals(t *testing.T) {
 		want int
 	}{
 		"no window":      {SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code}, http.StatusBadRequest},
-		"zero":           {SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerDay: n(0)}, http.StatusBadRequest},
-		"no such meter":  {SetQuotaRequest{ClientID: "usageacme", Meter: "usagealpha:a:b:c", PerDay: n(1)}, http.StatusNotFound},
-		"no such client": {SetQuotaRequest{ClientID: "nosuch", Meter: f.shipped.Code, PerDay: n(1)}, http.StatusNotFound},
+		"zero":           {SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerDay: new(int64(0))}, http.StatusBadRequest},
+		"no such meter":  {SetQuotaRequest{ClientID: "usageacme", Meter: "usagealpha:a:b:c", PerDay: new(int64(1))}, http.StatusNotFound},
+		"no such client": {SetQuotaRequest{ClientID: "nosuch", Meter: f.shipped.Code, PerDay: new(int64(1))}, http.StatusNotFound},
 	} {
 		_, err := setQuota(t, f, op, c.body)
 		assert.Equal(t, c.want, httperror.Status(err), name)
 	}
 
-	body := SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerDay: n(1)}
+	body := SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerDay: new(int64(1))}
 	// an operator act: never a service account's, whatever it holds, never below anchor
 	sa := serviceAccount([]string{f.alpha}, permManage)
 	_, err := setQuota(t, f, sa, body)
@@ -118,7 +115,7 @@ func TestCheck_AgainstTheCounters(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, CheckResponse{Outcome: "ALLOWED", Meter: f.shipped.Code, Quantity: 1}, r)
 
-	_, err = setQuota(t, f, operator(permManage), SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerHour: n(10), PerMonth: n(12)})
+	_, err = setQuota(t, f, operator(permManage), SetQuotaRequest{ClientID: "usageacme", Meter: f.shipped.Code, PerHour: new(int64(10)), PerMonth: new(int64(12))})
 	require.NoError(t, err)
 	ingest(t, f, sa, item("k1", f.shipped.Code, "9", f.now, "usageacme"))
 
@@ -126,14 +123,14 @@ func TestCheck_AgainstTheCounters(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ALLOWED", r.Outcome)
 	assert.Equal(t, "HOUR", r.Window)
-	assert.Equal(t, n(0), r.Remaining)
+	assert.Equal(t, new(int64(0)), r.Remaining)
 
 	r, err = check(t, f, sa, f.shipped.Code, 2, "usageacme")
 	require.NoError(t, err)
 	assert.Equal(t, "EXCEEDED", r.Outcome)
 	assert.Equal(t, "HOUR", r.Window, "only the hour is exceeded (9 + 2 > 10, 9 + 2 <= 12)")
-	assert.Equal(t, n(9), r.Used)
-	assert.Equal(t, n(10), r.Quota)
+	assert.Equal(t, new(int64(9)), r.Used)
+	assert.Equal(t, new(int64(10)), r.Quota)
 
 	r, err = check(t, f, sa, f.shipped.Code, 4, "usageacme")
 	require.NoError(t, err)

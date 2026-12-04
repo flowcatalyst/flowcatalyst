@@ -1,6 +1,6 @@
 # Metering and usage statements (N4): platform specification
 
-Status: **written 2026-12-04, before the code.** The platform's half of the framework contract
+Status: **written 2026-12-04, before the code; amended as built (section 11 lists the choices).** The platform's half of the framework contract
 `flowcatalyst-framework/docs/contracts/metering.md` (approved 2026-12-04; its section 12 lists
 what the platform must provide, its section 13 the rulings). Everything here is new. File paths
 are this repository's unless they name the framework. "Build status" (at the end) says what is
@@ -24,7 +24,7 @@ seam it will use.
 | 2. Meters as a synced category | `usage_meters`, `POST /api/applications/{appCode}/meters/sync` | 2 |
 | 3. Ledger and counters | `usage_entries`, `usage_counters` (both partitioned), the recorder | 4, 8 |
 | 4. Quotas and the check | `usage_quotas`, operator API and console, `POST /api/usage/check` | 5 |
-| 5. Statements | `usage_statements`, `usage_statement_lines`, `usage_adjustments`, the close job, the event, JSON and CSV reads, console | 6, 7 |
+| 5. Statements | `usage_periods`, `usage_statements`, `usage_statement_lines`, `usage_adjustments`, the close job, the event, JSON and CSV reads, console | 6, 7 |
 
 Package layout: `internal/platform/meter` (the meter aggregate and its sync, the shape of
 `internal/platform/eventtype`), `internal/platform/usage` (ledger, counters, quotas, adjustments,
@@ -183,21 +183,27 @@ next three months so ingest works before the first pass.
 The ledger needs no dedup table: the occurrence instant is in the key and in the partition key, so
 the duplicate check is the primary key itself.
 
-### 4.4 The close lock
+### 4.4 The close lock and closed periods
 
-The ingest transaction takes `pg_advisory_xact_lock_shared` on one constant key; the close job
-(section 6) takes the exclusive lock on it. When the job holds it, every ingest that might still
-count into the closing month has committed, and every later one sees the period closed and marks
-its entry `LATE`.
+The ingest transaction takes `pg_advisory_xact_lock_shared` on one constant key and then reads the
+latest closed period (`usage_periods`); the close job (section 6) inserts a period into
+`usage_periods` holding the exclusive lock. So when the job holds it, every ingest that might still
+count into the closing month has committed, and every later one reads the period closed and marks
+an entry of it `LATE` (counted at its arrival), whatever its own clock says. An adjustment's write
+takes the same shared lock and refuses (`409 PERIOD_CLOSED`) when the period it lands on closed
+between the decision and the write.
 
 ## 5. Quotas and the check (contract section 5)
 
 ### 5.1 Quotas
 
 Table `usage_quotas`: `id` (`uqt_`), `client_id`, `meter_id`, `per_hour`, `per_day`, `per_month`
-(each a nullable bigint, at least 1), `updated_at`, `updated_by`; unique `(client_id, meter_id)`.
-Quotas are the operator's data: no application endpoint writes them.
+(each a nullable bigint, 1 to 10^15, at least one set), `created_at`, `updated_at`, `updated_by`;
+unique `(client_id, meter_id)`. Quotas are the operator's data: no application endpoint writes
+them, and setting or removing one is a person's act (a service account is refused whatever role
+it holds).
 
+- `GET /api/usage/meters?application=` (`platform:admin:usage:view`, anchor): the synced meters.
 - `GET /api/usage/quotas?clientId=&meter=` (`platform:admin:usage:view`, anchor).
 - `PUT /api/usage/quotas` `{clientId, meter, perHour, perDay, perMonth}` sets the quota of a client
   and meter (at least one window; replaces the row). `platform:admin:usage:manage`, anchor. Event
@@ -242,52 +248,72 @@ adjustments apart.
 - **Open.** While a period is open (its month, then `FC_USAGE_STATEMENT_GRACE_DAYS`, default 3)
   its statement is computed when read, from the month counters and the period's adjustments, with
   `status: OPEN`.
-- **Close job.** A leader-gated loop of the stream processor's partition election
-  (`FC_USAGE_CLOSE_INTERVAL`, default 10 minutes) closes every period whose close instant
-  (`first of the next month + grace`) has passed and that has a client without a closed
-  statement. Per period it takes the close lock (4.4), then per client with month counters or
-  adjustments in the period, in one transaction: the statement row (`ust_`, unique `(client_id,
-  period)`), its lines copied from the counters and adjustments, and the event. A client with no
-  usage and no adjustment gets no statement.
+- **Close job.** A leader-gated loop on the stream processor's election
+  (`FC_USAGE_CLOSE_INTERVAL`, default 10 minutes). Each pass first closes every period from the
+  oldest the ledger holds to the latest whose close instant (`first of the next month + grace`)
+  has passed: it inserts the period into `usage_periods` holding the close lock exclusively (4.4).
+  Then, for every closed period not yet `complete`, per client with month counters or adjustments
+  in it and no statement, in one transaction: the statement row (`ust_`, unique `(client_id,
+  period)`), its lines copied from the counters and adjustments, and the event. When every client
+  of the period is written the period is marked `complete`. A client with no usage and no
+  adjustment gets no statement.
+- **Closing.** Between the period's close and its statement's write, a read computes the lines
+  (they no longer change) with `status: CLOSING`.
 - **Event** `platform:usage:statement:closed`: `statementId`, `clientId`, `clientIdentifier`,
   `period` (`YYYY-MM`), `closedAt`, `lines` (the count). Platform-scoped, like every platform event;
   a billing system subscribes to it and reads the statement.
 - **Closed never changes.** Late entries and later adjustments land on the open period's statement,
   marked.
 
-Tables (not partitioned, kept): `usage_statements` (`id`, `client_id`, `period` date, `status`,
-`closed_at`), `usage_statement_lines` (`statement_id`, `meter_id`, `application_id`,
-`application_code`, `subdomain`, `meter_code`, `meter_name`, `unit`, `quantity`, `entries`,
-`late_quantity`, `late_entries`, `adjustment_quantity`, `adjustments`).
+Tables (not partitioned, kept; a period is the `timestamptz` of its month's first instant in UTC):
+`usage_periods` (`period`, `closed_at`, `complete`), `usage_statements` (`id`, `client_id`,
+`period`, `closed_at`; only closed statements are stored), `usage_statement_lines`
+(`statement_id`, `meter_id`, `application_id`, `application_code`, `subdomain`, `meter_code`,
+`meter_name`, `unit`, `quantity`, `entries`, `late_quantity`, `late_entries`,
+`adjustment_quantity`, `adjustments`).
 
 ### 6.1 Reads
 
 | Route | Who |
 |---|---|
-| `GET /api/usage/statements?clientId=&period=&status=` | operators and billing (`platform:admin:usage:view`, anchor) |
+| `GET /api/usage/statements?clientId=&period=` | the closed statements; operators and billing (`platform:admin:usage:view`, anchor) |
 | `GET /api/usage/statements/{clientId}/{period}` (JSON) | operators and billing; and an application's service account (`platform:application-service:usage:view`) for a client its application serves, **with only its own applications' lines** |
 | `GET /api/usage/statements/{clientId}/{period}/csv` | the same callers and confinement; `text/csv` |
 
 `{clientId}` is the client's id or identifier; `{period}` is `YYYY-MM`. A period that has not
-started is `404`. The CSV columns: `period,status,client_id,application_code,subdomain,meter,unit,quantity,entries,late_quantity,late_entries,adjustment_quantity,adjustments`.
+started, or a closed one in which the client had nothing, is `404 STATEMENT_NOT_FOUND`; an open
+month with nothing yet is `200` with no lines. The answer: `id` (closed only), `clientId`,
+`clientIdentifier`, `period`, `status` (`OPEN`, `CLOSING`, `CLOSED`), `closedAt`, `lines` (per
+meter: `applicationCode`, `subdomain`, `meter`, `meterName`, `unit`, `quantity`, `entries`,
+`lateQuantity`, `lateEntries`, `adjustmentQuantity`, `adjustments`).
+
+An application's read is refused (`403`) unless the service account is bound to applications
+(not all-applications), reaches the client, and at least one of its applications serves the
+client (an enabled enablement); the lines are those of its applications that serve the client.
+
+The CSV columns: `period,status,client_id,application_code,subdomain,meter,unit,quantity,entries,late_quantity,late_entries,adjustment_quantity,adjustments`.
 
 ### 6.2 Adjustments
 
 A correction is a new record, never an edit (contract section 6, ruling 8). Table
-`usage_adjustments`: `id` (`uad_`), `client_id`, `meter_id`, `quantity` (non-zero bigint, at most
-10^12 either way), `reason` (1 to 500 characters), `period` (the statement it lands on),
-`for_period` (the period it corrects, optional), `created_at`, `created_by`. Append-only.
+`usage_adjustments`: `id` (`uad_`), `client_id`, `meter_id`, `application_id`, `quantity`
+(non-zero bigint, at most 10^12 either way), `reason` (1 to 500 characters), `period` (the
+statement it lands on), `for_period` (the period it corrects, optional), `created_at`,
+`created_by`. Append-only.
 
 - `POST /api/usage/adjustments` `{clientId, meter, quantity, reason, forPeriod}`:
-  `platform:admin:usage:adjust`, anchor. Lands on the open statement of `forPeriod` when that is
-  still open, else on the current month's. Event `platform:usage:adjustment:recorded`, audited.
+  `platform:admin:usage:adjust`, anchor, a person. Lands on the open statement of `forPeriod`
+  when that is still open, else on the current month's. Event `platform:usage:adjustment:recorded`
+  (`adjustmentId`, `clientId`, `meterCode`, `quantity`, `period`, `forPeriod`; the reason stays in
+  the record), audited.
 - `GET /api/usage/adjustments?clientId=&period=` (`platform:admin:usage:view`).
 - Adjustments change statements, not counters: a quota check does not see them.
 
 ### 6.3 Console
 
-**Usage > Statements**: pick a client and a period; the lines, open or closed, the CSV download;
-**Usage > Adjustments** on the same page (record one, list them).
+**Usage > Statements**: pick a client and a month; the lines, open, closing or closed, the CSV
+download, the month's adjustments and the form to record one. Without a client: the month's
+closed statements. **Usage > Quotas**: list (by client), set, remove.
 
 ## 7. Permissions and role seeds
 
@@ -308,10 +334,10 @@ seeder never rewrites an existing role).
 
 ## 8. The platform's own features
 
-`usage.Recorder.Record(ctx, tx, entries)` is the one way an entry is written: ingest uses it, and
-a platform feature calls it in its own transaction with meters under the `platform` application
-(`platform:{subdomain}:{aggregate}:{meter}`, seeded in code, not synced). `usage.Counters` reads a
-window for a key. Mail's limits (mail contract section 7, item 6) will read the counters of its
+`usage.Ledger.Record(ctx, tx, now, entries)` is the one way an entry is written: ingest uses it,
+and a platform feature calls it in its own transaction with meters under the `platform`
+application (`platform:{subdomain}:{aggregate}:{meter}`, seeded in code, not synced).
+`usage.Ledger.Current` reads the hour, day and month counters of a client and meter. Mail's limits (mail contract section 7, item 6) will read the counters of its
 own meters; nothing else of mail exists yet, so no platform meter is declared in this version.
 
 ## 9. Security
@@ -358,7 +384,38 @@ own meters; nothing else of mail exists yet, so no platform meter is declared in
     either form.
 12. **No platform meter yet.** Mail will declare the first ones when it is built.
 13. **The close job** runs on the stream processor's leader (the partition manager's election).
+14. **Quotas and adjustments are a person's acts.** Anchor scope and the permission are not
+    enough: a service account is refused even with a custom role that grants
+    `platform:admin:usage:manage` or `:adjust`. A billing system's service account may be given
+    `platform:admin:usage:view` (a custom role) to read every statement.
+15. **An application's statement read** needs a service account bound to applications; an
+    all-applications account is refused on that path (it would read every application's lines).
+16. **`CLOSING`**: the status of a statement whose period is closed and not yet written.
+17. **A closed period is a row** (`usage_periods`), read under the close lock by ingest and
+    adjustments, so closing does not depend on the clocks of the API processes.
+18. **The adjustment event carries no reason** (free text an operator typed); the API and the
+    console show it.
+19. **Partition bounds** follow the partition manager's convention (date strings, read in the
+    database session's time zone, UTC on the platform's databases); counter windows are UTC
+    instants.
 
 ## Build status
 
-Nothing is built yet.
+Built on the branch `platform/metering` (all five items of contract section 12):
+
+1. The `USAGE` outbox item type and `POST /api/usage/batch`: built (`internal/common/outbox.go`,
+   `internal/platform/usage/api/ingest.go`); the Go SDK's builder and both writers (`pkg/fcsdk`).
+2. Meters as a synced category: built (`POST /api/applications/{appCode}/meters/sync`,
+   `internal/platform/meter`).
+3. The ledger and the counters: built (`internal/platform/usage/ledger.go`, migration 142); both
+   tables join the partition manager.
+4. Quotas, the operator's pages and the check: built (`/api/usage/quotas`, `/api/usage/check`,
+   Usage > Quotas).
+5. Statements: built (the close job `usageops.Closer` on the stream leader, the event, the JSON and
+   CSV reads, adjustments, Usage > Statements).
+
+Not built: a `USAGE` builder in the other SDKs (TypeScript, Java, Python, Rust, Laravel). They
+write outbox rows only; none drains an outbox, so none needs upgrading first. The drainer is this
+repository's outbox processor: an older one posts an unknown type to the bare platform URL and
+fails the row, so it must be deployed before an application writes a `USAGE` row. No platform
+meter is declared (mail will be the first); there is no `fcdev` command for meters or statements.

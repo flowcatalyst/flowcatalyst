@@ -185,6 +185,16 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqNullableCount("perHour"), reqNullableCount("perDay"), reqNullableCount("perMonth"),
 	)
 	m["platform:usage:quota:removed"] = obj(reqStr("quotaId"), reqStr("clientId"), reqStr("meterCode"))
+	m["platform:usage:statement:closed"] = obj(
+		reqStr("statementId"), reqStr("clientId"), reqStr("clientIdentifier"), reqStr("period"),
+		prop{name: "closedAt", schema: map[string]any{"type": "string", "format": "date-time"}, required: true},
+		reqU32("lines"),
+	)
+	m["platform:usage:adjustment:recorded"] = obj(
+		reqStr("adjustmentId"), reqStr("clientId"), reqStr("meterCode"),
+		prop{name: "quantity", schema: map[string]any{"type": "integer"}, required: true},
+		reqStr("period"), prop{name: "forPeriod", schema: map[string]any{"type": []string{"string", "null"}}, required: true},
+	)
 
 	// ── platform:usage (docs/metering-spec.md) ──────────────────────────
 	m["platform:usage:meters:synced"] = obj(

@@ -48,6 +48,8 @@ var appOps = idSet(
 	"batchIngestAuditLogs",
 	"ingestUsage", // POST /api/usage/batch: the outbox processor's USAGE rows
 	"checkUsage",  // POST /api/usage/check: a quota check before the work
+	// An application's read of a client's statement (its own lines).
+	"getUsageStatement", "getUsageStatementCsv",
 
 	// Scheduled-job runner: read, completion, log.
 	"listScheduledJobs", "getScheduledJob", "getScheduledJobByCode",

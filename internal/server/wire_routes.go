@@ -526,16 +526,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		})
 
 		// Metering (docs/metering-spec.md): ingest of USAGE rows, the quota check, the reads.
-		usageapi.Register(humaAPI, &usageapi.State{
-			Apps:          repos.applicationRepo,
-			ClientConfigs: repos.applicationClientConfigRepo,
-			Clients:       repos.clientRepo,
-			Meters:        meter.NewRepository(pool),
-			Ledger:        usage.NewLedger(pool, cfg.Usage.WithDefaults().GraceDays),
-			Quotas:        usage.NewQuotaRepository(pool),
-			UoW:           uow,
-			Config:        cfg.Usage,
-		})
+		usageapi.Register(humaAPI, usageState(cfg, pool, uow, repos))
 
 		eventapi.Register(humaAPI, &eventapi.State{Repo: repos.eventRepo, Clients: repos.clientRepo, Apps: repos.applicationRepo})
 		auditapi.Register(humaAPI, &auditapi.State{Repo: repos.auditRepo})
@@ -823,4 +814,20 @@ func readFieldAttestationRoots() *attestation.Roots {
 		return nil
 	}
 	return roots
+}
+
+// usageState is the metering routes' state; the console's Usage pages use the same.
+func usageState(cfg EnvCfg, pool *pgxpool.Pool, uow *usecasepgx.UnitOfWork, repos *repoSet) *usageapi.State {
+	return &usageapi.State{
+		Apps:          repos.applicationRepo,
+		ClientConfigs: repos.applicationClientConfigRepo,
+		Clients:       repos.clientRepo,
+		Meters:        meter.NewRepository(pool),
+		Ledger:        usage.NewLedger(pool, cfg.Usage.WithDefaults().GraceDays),
+		Quotas:        usage.NewQuotaRepository(pool),
+		Statements:    usage.NewStatements(pool),
+		Adjustments:   usage.NewAdjustments(pool),
+		UoW:           uow,
+		Config:        cfg.Usage,
+	}
 }

@@ -32,6 +32,8 @@ type State struct {
 	Meters        *meter.Repository
 	Ledger        *usage.Ledger
 	Quotas        *usage.QuotaRepository
+	Statements    *usage.Statements
+	Adjustments   *usage.Adjustments
 	UoW           *usecasepgx.UnitOfWork
 	Config        usage.Config
 	// Now is the clock; nil is time.Now.
@@ -58,6 +60,15 @@ func Register(api huma.API, s *State) {
 	apiroute.Get(g, "listUsageQuotas", "/api/usage/quotas", "List quotas", s.listQuotas)
 	apiroute.Put(g, "setUsageQuota", "/api/usage/quotas", "Set a client's quota on a meter", http.StatusOK, s.setQuota)
 	apiroute.Delete(g, "removeUsageQuota", "/api/usage/quotas/{id}", "Remove a quota", http.StatusNoContent, s.removeQuota)
+
+	// Statements: operators and billing read every one; an application's service account reads
+	// those of the clients its application serves, with its own lines only.
+	apiroute.Get(g, "listUsageStatements", "/api/usage/statements", "List closed usage statements", s.listStatements)
+	apiroute.Get(g, "getUsageStatement", "/api/usage/statements/{clientId}/{period}",
+		"Get a client's usage statement of a month (open, closing or closed)", s.getStatement)
+	registerStatementCSV(g, s)
+	apiroute.Post(g, "recordUsageAdjustment", "/api/usage/adjustments", "Record a usage adjustment", http.StatusCreated, s.recordAdjustment)
+	apiroute.Get(g, "listUsageAdjustments", "/api/usage/adjustments", "List usage adjustments", s.listAdjustments)
 }
 
 // confinement resolves and checks what an item or a check names, memoised for one request: an

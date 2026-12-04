@@ -149,8 +149,10 @@ admin	GET /api/service-accounts/code/{code}	getServiceAccountByCode
 admin	GET /api/service-accounts/{id}	getServiceAccount
 admin	GET /api/service-accounts/{id}/credential-publication	getServiceAccountCredentialPublication
 admin	GET /api/service-accounts/{id}/roles	listServiceAccountRoles
+admin	GET /api/usage/adjustments	listUsageAdjustments
 admin	GET /api/usage/meters	listUsageMeters
 admin	GET /api/usage/quotas	listUsageQuotas
+admin	GET /api/usage/statements	listUsageStatements
 admin	GET /auth/webauthn/credentials	listWebauthnCredentials
 admin	PATCH /api/field-policies/{clientId}/applications/{appCode}	patchFieldPolicyOverride
 admin	PATCH /api/functions/{id}	updateFunction
@@ -273,6 +275,7 @@ admin	POST /api/service-accounts/{id}/token	mintServiceAccountToken
 admin	POST /api/subscriptions	createSubscription
 admin	POST /api/subscriptions/{id}/pause	pauseSubscription
 admin	POST /api/subscriptions/{id}/resume	resumeSubscription
+admin	POST /api/usage/adjustments	recordUsageAdjustment
 admin	PUT /api/anchor-domains/{id}	updateAnchorDomain
 admin	PUT /api/app-updates/binary-files/{applicationCode}/{sha256}	putAppBinaryFile
 admin	PUT /api/app-updates/files/{applicationCode}/{sha256}	putAppUpdateFile
@@ -372,6 +375,8 @@ app	GET /api/scheduled-jobs/instances/{instanceId}/logs	listScheduledJobInstance
 app	GET /api/scheduled-jobs/{id}	getScheduledJob
 app	GET /api/subscriptions	listSubscriptions
 app	GET /api/subscriptions/{id}	getSubscription
+app	GET /api/usage/statements/{clientId}/{period}	getUsageStatement
+app	GET /api/usage/statements/{clientId}/{period}/csv	getUsageStatementCsv
 app	GET /oauth/userinfo	oauthUserinfo
 app	POST /api/applications/{appCode}/connections/sync	syncConnections
 app	POST /api/applications/{appCode}/dispatch-pools/sync	syncDispatchPools

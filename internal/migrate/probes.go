@@ -149,6 +149,7 @@ var effectProbes = map[int64]string{
 	140: tblExists("usage_meters"),
 	142: tblExists("usage_counters"),
 	143: tblExists("usage_quotas"),
+	144: tblExists("usage_adjustments"),
 }
 
 // impliedBy: a migration with no effect of its own (it only alters columns of

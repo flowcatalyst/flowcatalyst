@@ -186,6 +186,8 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 	push("platform:usage:meters:synced", "Meters Synced")
 	push("platform:usage:quota:set", "Usage Quota Set")
 	push("platform:usage:quota:removed", "Usage Quota Removed")
+	push("platform:usage:statement:closed", "Usage Statement Closed")
+	push("platform:usage:adjustment:recorded", "Usage Adjustment Recorded")
 
 	// ── platform:portal ─────────────────────────────────────────────────
 	groupAs("platform:portal:app", "Portal App", "created", "updated", "deleted")

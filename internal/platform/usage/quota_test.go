@@ -2,12 +2,9 @@ package usage
 
 import "testing"
 
-//go:fix inline
-func ptr(n int64) *int64 { return new(n) }
-
 func TestCheck(t *testing.T) {
 	now := at("2026-12-04T10:30:00Z")
-	q := &Quota{PerHour: ptr(10), PerDay: ptr(100), PerMonth: ptr(1000)}
+	q := &Quota{PerHour: new(int64(10)), PerDay: new(int64(100)), PerMonth: new(int64(1000))}
 
 	d := Check(nil, Usage{}, 5, now)
 	if d.Outcome != Allowed || d.Window != "" {
@@ -34,7 +31,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	// a quota on one window only
-	d = Check(&Quota{PerMonth: ptr(5)}, Usage{WindowHour: 1_000_000}, 5, now)
+	d = Check(&Quota{PerMonth: new(int64(5))}, Usage{WindowHour: 1_000_000}, 5, now)
 	if d.Outcome != Allowed || d.Window != WindowMonth || d.Remaining != 0 {
 		t.Errorf("month only: %+v", d)
 	}

@@ -27,6 +27,7 @@ import (
 	platformauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/bridge"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/payload"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatch"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldidentity"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/loginattempt"
@@ -40,11 +41,15 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/platformsink"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/ratelimit"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
+	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/webauthn"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/router"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/standby"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/stream"
+	"github.com/flowcatalyst/go-sdk/usecasepgx"
 
 	// Queue backend registrations needed by router.
 	_ "github.com/flowcatalyst/flowcatalyst-go/internal/queue/nats"
@@ -409,6 +414,10 @@ func StartStreamProcessorWithHealth(ctx context.Context, pool *pgxpool.Pool, cfg
 			healths.Register(h)
 		}
 		launch("partition_manager", pm.Run)
+	}
+	// The usage statement close job (docs/metering-spec.md section 6), on the same election.
+	if closer := usageCloser(ctx, pool, cfg, streamLeader); closer != nil {
+		launch("usage_statement_close", closer.Run)
 	}
 
 	wg.Wait()
@@ -786,5 +795,23 @@ func StartPurger(ctx context.Context, pool *pgxpool.Pool) {
 				slog.Debug("login-attempts old partitions dropped", "partitions", names)
 			}
 		}
+	}
+}
+
+// usageCloser builds the statement close job. Its events go through the platform sink with the
+// payload store the API uses (FC_PAYLOAD_*), so this process writes them as the API would. Nil
+// when the payload store cannot be opened: the job then does not run here (logged).
+func usageCloser(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg, leader func() bool) *usageops.Closer {
+	payloads, err := payloadstore.New(ctx, cfg.Payload, pool)
+	if err != nil {
+		slog.Error("usage close job: payload store not available, statements will not close here", "err", err)
+		return nil
+	}
+	return &usageops.Closer{
+		Statements: usage.NewStatements(pool),
+		Clients:    client.NewRepository(pool),
+		UoW:        usecasepgx.New(pool, platformsink.New().UsePayloads(payloads)),
+		Config:     cfg.Usage,
+		IsLeader:   leader,
 	}
 }

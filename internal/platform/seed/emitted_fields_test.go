@@ -3,6 +3,7 @@ package seed
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	jsonschema "github.com/google/jsonschema-go/jsonschema"
 	"github.com/stretchr/testify/assert"
@@ -90,6 +91,10 @@ func TestMeteringEventsValidateAgainstTheSeededSchemas(t *testing.T) {
 	for name, e := range map[string]interface{ ToDataJSON() ([]byte, error) }{
 		usageops.QuotaSetType:     usageops.QuotaSet{PerHour: &n},
 		usageops.QuotaRemovedType: usageops.QuotaRemoved{},
+		usageops.StatementClosedType: usageops.StatementClosed{
+			StatementID: "ust_1", ClientIdentifier: "acme", Period: "2026-11", ClosedAt: time.Now(), Lines: 2,
+		},
+		usageops.AdjustmentRecordedType: usageops.AdjustmentRecorded{AdjustmentID: "uad_1", MeterCode: "a:b:c:d", Quantity: -5, Period: "2026-12"},
 	} {
 		data := dataOf(t, e)
 		assert.NoError(t, seededSchema(t, name).Validate(data), "%s: %v", name, data)

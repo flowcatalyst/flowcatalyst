@@ -75,6 +75,8 @@ var wantApp = []string{
 	"GET /api/scheduled-jobs/{id}",
 	"GET /api/subscriptions",
 	"GET /api/subscriptions/{id}",
+	"GET /api/usage/statements/{clientId}/{period}",
+	"GET /api/usage/statements/{clientId}/{period}/csv",
 	"GET /oauth/userinfo",
 	"POST /api/applications/{appCode}/connections/sync",
 	"POST /api/applications/{appCode}/dispatch-pools/sync",

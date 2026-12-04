@@ -158,6 +158,130 @@
         ],
         "type": "object"
       },
+      "AdjustmentRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AdjustmentRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "description": "The client's id or identifier",
+            "type": "string"
+          },
+          "forPeriod": {
+            "description": "The month corrected, YYYY-MM; the adjustment lands on its statement while that is open, else on the current month's",
+            "type": "string"
+          },
+          "meter": {
+            "description": "The meter's code",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Non-zero, at most 1000000000000 either way; negative takes usage off",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "1 to 500 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "meter",
+          "quantity",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AdjustmentResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AdjustmentResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "forPeriod": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "meter": {
+            "type": "string"
+          },
+          "period": {
+            "description": "The statement it lands on, YYYY-MM",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "meter",
+          "quantity",
+          "period"
+        ],
+        "type": "object"
+      },
+      "AdjustmentsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AdjustmentsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "adjustments": {
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "adjustments"
+        ],
+        "type": "object"
+      },
       "AliasResponse": {
         "additionalProperties": false,
         "properties": {
@@ -16253,6 +16377,183 @@
         },
         "required": [
           "value"
+        ],
+        "type": "object"
+      },
+      "StatementLineResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustmentQuantity": {
+            "description": "The sum of the adjustments landed on this statement, apart from quantity",
+            "format": "int64",
+            "type": "integer"
+          },
+          "adjustments": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "entries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lateEntries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lateQuantity": {
+            "description": "The part of quantity that arrived late (it happened in an earlier, closed month, or too far ahead)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "meter": {
+            "type": "string"
+          },
+          "meterName": {
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Counted in the month, late entries included",
+            "format": "int64",
+            "type": "integer"
+          },
+          "subdomain": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applicationCode",
+          "subdomain",
+          "meter",
+          "meterName",
+          "unit",
+          "quantity",
+          "entries",
+          "lateQuantity",
+          "lateEntries",
+          "adjustmentQuantity",
+          "adjustments"
+        ],
+        "type": "object"
+      },
+      "StatementResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/StatementResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "closedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Set when CLOSED",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/StatementLineResponse"
+            },
+            "type": "array"
+          },
+          "period": {
+            "description": "YYYY-MM (UTC)",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "OPEN",
+              "CLOSING",
+              "CLOSED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "clientIdentifier",
+          "period",
+          "status",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "StatementSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "closedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "period": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "clientIdentifier",
+          "clientName",
+          "period",
+          "closedAt",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "StatementsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/StatementsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/StatementSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "statements"
         ],
         "type": "object"
       },
@@ -40712,6 +41013,100 @@
         "x-sdk": "admin"
       }
     },
+    "/api/usage/adjustments": {
+      "get": {
+        "operationId": "listUsageAdjustments",
+        "parameters": [
+          {
+            "description": "Only this client's (its id or identifier)",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "Only this client's (its id or identifier)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those landed on this month's statement, YYYY-MM",
+            "explode": false,
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "description": "Only those landed on this month's statement, YYYY-MM",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List usage adjustments",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      },
+      "post": {
+        "operationId": "recordUsageAdjustment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Record a usage adjustment",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      }
+    },
     "/api/usage/batch": {
       "post": {
         "operationId": "ingestUsage",
@@ -40967,6 +41362,180 @@
           "usage"
         ],
         "x-sdk": "admin"
+      }
+    },
+    "/api/usage/statements": {
+      "get": {
+        "operationId": "listUsageStatements",
+        "parameters": [
+          {
+            "description": "Only this client's (its id or identifier)",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "Only this client's (its id or identifier)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this month's, YYYY-MM",
+            "explode": false,
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "description": "Only this month's, YYYY-MM",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List closed usage statements",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/usage/statements/{clientId}/{period}": {
+      "get": {
+        "operationId": "getUsageStatement",
+        "parameters": [
+          {
+            "description": "The client's id or identifier",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "The client's id or identifier",
+              "type": "string"
+            }
+          },
+          {
+            "description": "YYYY-MM",
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "description": "YYYY-MM",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a client's usage statement of a month (open, closing or closed)",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/usage/statements/{clientId}/{period}/csv": {
+      "get": {
+        "operationId": "getUsageStatementCsv",
+        "parameters": [
+          {
+            "description": "The client's id or identifier",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "The client's id or identifier",
+              "type": "string"
+            }
+          },
+          {
+            "description": "YYYY-MM",
+            "in": "path",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "description": "YYYY-MM",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The statement's lines, one row per meter, under the header period,status,client_id,application_code,subdomain,meter,unit,quantity,entries,late_quantity,late_entries,adjustment_quantity,adjustments",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a client's usage statement of a month as CSV",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "app"
       }
     },
     "/auth/webauthn/authenticate/begin": {

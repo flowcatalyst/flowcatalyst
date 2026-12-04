@@ -65,14 +65,26 @@ func OpenPeriodStart(now time.Time, graceDays int) time.Time {
 }
 
 // CountedAt is the instant whose windows an entry that happened at occurredAt and arrives at now
-// counts in, and whether it is late: occurredAt, unless it is more than MaxFutureSkew ahead or
-// before the open period, when it is now and late.
-func CountedAt(occurredAt, now time.Time, graceDays int) (time.Time, bool) {
+// counts in, and whether it is late: occurredAt, unless it is more than MaxFutureSkew ahead, before
+// the open period, or in a period the close job has closed (closedThrough, the latest closed
+// period; the zero time when none is), when it is now and late.
+func CountedAt(occurredAt, now time.Time, graceDays int, closedThrough time.Time) (time.Time, bool) {
 	occurredAt, now = occurredAt.UTC(), now.UTC()
-	if occurredAt.After(now.Add(MaxFutureSkew)) || occurredAt.Before(OpenPeriodStart(now, graceDays)) {
+	if occurredAt.After(now.Add(MaxFutureSkew)) || occurredAt.Before(OpenPeriodStart(now, graceDays)) ||
+		!MonthStart(occurredAt).After(closedThrough) {
 		return now, true
 	}
 	return occurredAt, false
+}
+
+// ClosablePeriod is the latest period whose statement may close at now: the previous month once
+// its grace has passed, else the one before.
+func ClosablePeriod(now time.Time, graceDays int) time.Time {
+	p := MonthStart(now).AddDate(0, -1, 0)
+	if now.UTC().Before(CloseAt(p, graceDays)) {
+		p = p.AddDate(0, -1, 0)
+	}
+	return p
 }
 
 // Period formats a period (a month start) as YYYY-MM.

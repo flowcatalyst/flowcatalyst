@@ -62,11 +62,15 @@ func (l *Ledger) Record(ctx context.Context, tx pgx.Tx, now time.Time, entries [
 	if err := q.UsageCloseLockShared(ctx); err != nil {
 		return nil, fmt.Errorf("usage close lock: %w", err)
 	}
+	closedThrough, err := q.UsageClosedThrough(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("usage closed periods: %w", err)
+	}
 	now = now.UTC()
 	p := dbq.UsageEntriesInsertParams{}
 	counted := make([]time.Time, len(entries))
 	for i, e := range entries {
-		at, late := CountedAt(e.OccurredAt, now, l.GraceDays)
+		at, late := CountedAt(e.OccurredAt, now, l.GraceDays, closedThrough)
 		counted[i], out[i].Late = at, late
 		p.ApplicationIds = append(p.ApplicationIds, e.ApplicationID)
 		p.Ids = append(p.Ids, e.ID)

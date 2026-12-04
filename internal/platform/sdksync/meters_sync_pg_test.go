@@ -60,8 +60,10 @@ func TestSyncMeters_TheSetRetiresAndRestores(t *testing.T) {
 
 	out, err := s.syncMeters(ctx, metersReq("meteralpha", shipped, bytes))
 	require.NoError(t, err)
-	assert.Equal(t, SyncResultResponse{ApplicationCode: "meteralpha", Created: 2,
-		SyncedCodes: []string{shipped.Code, bytes.Code}}, out.Body)
+	assert.Equal(t, SyncResultResponse{
+		ApplicationCode: "meteralpha", Created: 2,
+		SyncedCodes: []string{shipped.Code, bytes.Code},
+	}, out.Body)
 
 	// unchanged: nothing written
 	out, err = s.syncMeters(ctx, metersReq("meteralpha", shipped, bytes))

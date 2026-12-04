@@ -1,0 +1,178 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/flowcatalyst/framework/go/ui/kit"
+)
+
+templ usageStatementsPage(v usageStatementsView) {
+	@kit.PageHeader(kit.PageHeaderProps{
+		Title:    "Usage statements",
+		Subtitle: "What a client used in a calendar month (UTC), per application and meter. A month closes three days after it ends; a closed statement never changes.",
+	})
+	if v.Error != "" {
+		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Error, Class: "mb-4"})
+	}
+	<form method="get" action={ templ.SafeURL(usageStatementsPath) } class="mb-4 flex flex-wrap items-end gap-2">
+		@kit.Field(kit.FieldProps{Label: "Client", For: "usage-st-client"}) {
+			<div style="width:16rem">
+				@kit.Input(kit.InputProps{ID: "usage-st-client", Name: "client", Value: v.Client, Placeholder: "identifier or id; blank lists the closed ones", Attrs: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
+			</div>
+		}
+		@kit.Field(kit.FieldProps{Label: "Month", For: "usage-st-period"}) {
+			<div style="width:10rem">
+				@kit.Input(kit.InputProps{ID: "usage-st-period", Name: "period", Type: "month", Value: v.Period})
+			</div>
+		}
+		@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Type: "submit"}) {
+			Show
+		}
+	</form>
+	if v.Client == "" {
+		@usageClosedList(v)
+	} else {
+		@usageStatement(v)
+	}
+}
+
+templ usageClosedList(v usageStatementsView) {
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "usage-closed-table", BodyID: "usage-closed-rows",
+			Columns: []kit.DataColumn{{Label: "Client"}, {Label: "Month"}, {Label: "Lines"}, {Label: "Closed"}},
+			Empty:   pushEmptyIf(len(v.Closed), "No closed statements for this month."),
+		}) {
+			for _, s := range v.Closed {
+				@kit.TR(kit.TRProps{}) {
+					@kit.TD(kit.TDProps{}) {
+						<a class="font-medium hover:underline" href={ templ.SafeURL(usageStatementURL(s.ClientIdentifier, s.Period)) }>{ s.ClientName }</a>
+						<code class="ml-2 font-mono text-[13px] text-muted-foreground">{ s.ClientIdentifier }</code>
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ s.Period }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ strconv.FormatInt(s.Lines, 10) }
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm text-muted-foreground"}) {
+						@kit.LocalTime(kit.LocalTimeProps{At: s.ClosedAt})
+					}
+				}
+			}
+		}
+	</div>
+}
+
+templ usageStatement(v usageStatementsView) {
+	if v.Statement == nil {
+		@kit.Alert(kit.AlertProps{Icon: "info", Description: "No usage and no adjustment for " + v.Client + " in " + v.Period + ".", Class: "mb-4"})
+	} else {
+		<div class="mb-3 flex flex-wrap items-center gap-3">
+			switch v.Statement.Status {
+				case "CLOSED":
+					@kit.Tag(kit.TagProps{Severity: kit.TagSuccess, Label: "Closed"})
+				case "CLOSING":
+					@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: "Closing"})
+				default:
+					@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Open"})
+			}
+			<span class="text-sm text-muted-foreground">{ v.Statement.ClientIdentifier } · { v.Statement.Period }</span>
+			<a href={ templ.SafeURL(usageCSVURL(v.Client, v.Period)) } class={ kit.ButtonClasses(kit.ButtonOutline, kit.ButtonSm) }>Download CSV</a>
+		</div>
+		<div class="fc-card-flush">
+			@kit.DataTable(kit.DataTableProps{
+				ID: "usage-lines-table", BodyID: "usage-lines-rows",
+				Columns: []kit.DataColumn{{Label: "Application"}, {Label: "Meter"}, {Label: "Quantity"}, {Label: "Entries"}, {Label: "Late"}, {Label: "Adjustments"}},
+				Empty:   pushEmptyIf(len(v.Statement.Lines), "No lines."),
+			}) {
+				for _, l := range v.Statement.Lines {
+					@kit.TR(kit.TRProps{}) {
+						@kit.TD(kit.TDProps{}) {
+							<code class="font-mono text-[13px]">{ l.ApplicationCode }</code>
+						}
+						@kit.TD(kit.TDProps{}) {
+							<code class="font-mono text-[13px] wrap-anywhere">{ l.Meter }</code>
+							<span class="ml-2 text-sm text-muted-foreground">{ l.MeterName }</span>
+						}
+						@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+							{ strconv.FormatInt(l.Quantity, 10) } { l.Unit }
+						}
+						@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+							{ strconv.FormatInt(l.Entries, 10) }
+						}
+						@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+							{ strconv.FormatInt(l.LateQuantity, 10) }
+						}
+						@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+							{ strconv.FormatInt(l.AdjustmentQuantity, 10) } ({ strconv.FormatInt(l.Adjustments, 10) })
+						}
+					}
+				}
+			}
+		</div>
+	}
+	<div class="mt-4"></div>
+	@kit.FormSection(kit.FormSectionProps{Title: "Adjustments landed on this month", Card: true}) {
+		@kit.DataTable(kit.DataTableProps{
+			ID: "usage-adj-table", BodyID: "usage-adj-rows",
+			Columns: []kit.DataColumn{{Label: "Meter"}, {Label: "Quantity"}, {Label: "Corrects"}, {Label: "Reason"}, {Label: "Recorded"}},
+			Empty:   pushEmptyIf(len(v.Adjustments), "No adjustments."),
+		}) {
+			for _, a := range v.Adjustments {
+				@kit.TR(kit.TRProps{}) {
+					@kit.TD(kit.TDProps{}) {
+						<code class="font-mono text-[13px] wrap-anywhere">{ a.Meter }</code>
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ strconv.FormatInt(a.Quantity, 10) } { a.Unit }
+					}
+					@kit.TD(kit.TDProps{}) {
+						if a.ForPeriod != nil {
+							{ *a.ForPeriod }
+						}
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm"}) {
+						{ a.Reason }
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm text-muted-foreground"}) {
+						@kit.LocalTime(kit.LocalTimeProps{At: a.CreatedAt})
+					}
+				}
+			}
+		}
+	}
+	if v.Adjust {
+		<div class="mt-4"></div>
+		@kit.FormSection(kit.FormSectionProps{Title: "Record an adjustment", Description: "A correction is a new record. It lands on the statement of the month it corrects while that is open, else on the current month's, and never changes a quota's counters.", Card: true}) {
+			<form id="usage-adj-form" method="post" action={ templ.SafeURL(usagePath + "/adjustments") } class="flex flex-col gap-4" style="max-width:40rem">
+				<input type="hidden" name="client" value={ v.Client }/>
+				<input type="hidden" name="period" value={ v.Period }/>
+				if v.Form.Err != "" {
+					@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Form.Err})
+				}
+				@kit.Field(kit.FieldProps{Label: "Meter", For: "usage-adj-meter", Description: "The meter's code."}) {
+					@kit.Input(kit.InputProps{ID: "usage-adj-meter", Name: "meter", Value: v.Form.Meter, Attrs: templ.Attributes{"autocomplete": "off", "spellcheck": "false", "required": true}})
+				}
+				@kit.Field(kit.FieldProps{Label: "Quantity", For: "usage-adj-quantity", Description: "Negative takes usage off."}) {
+					<div style="width:12rem">
+						@kit.Input(kit.InputProps{ID: "usage-adj-quantity", Name: "quantity", Type: "number", Value: v.Form.Quantity, Attrs: templ.Attributes{"step": "1", "required": true}})
+					</div>
+				}
+				@kit.Field(kit.FieldProps{Label: "Corrects the month", For: "usage-adj-for"}) {
+					<div style="width:10rem">
+						@kit.Input(kit.InputProps{ID: "usage-adj-for", Name: "forPeriod", Type: "month", Value: v.Form.ForPeriod})
+					</div>
+				}
+				@kit.Field(kit.FieldProps{Label: "Reason", For: "usage-adj-reason", Description: "1 to 500 characters. No personal data."}) {
+					@kit.Input(kit.InputProps{ID: "usage-adj-reason", Name: "reason", Value: v.Form.Reason, Attrs: templ.Attributes{"maxlength": "500", "required": true}})
+				}
+				<div class="flex justify-end">
+					@kit.Button(kit.ButtonProps{Type: "submit", Icon: "check"}) {
+						Record adjustment
+					}
+				</div>
+			</form>
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
+	usageapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/api"
 	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/shell"
 	"github.com/flowcatalyst/go-sdk/usecase"
@@ -24,8 +25,9 @@ import (
 // the audit record).
 
 const (
-	usagePath       = "/ui/usage"
-	usageQuotasPath = usagePath + "/quotas"
+	usagePath           = "/ui/usage"
+	usageQuotasPath     = usagePath + "/quotas"
+	usageStatementsPath = usagePath + "/statements"
 )
 
 // UsageConsole is the Usage pages (/ui/usage/...). Reading needs anchor scope and
@@ -34,7 +36,10 @@ const (
 type UsageConsole struct {
 	Quotas usageops.Quotas
 	UoW    *usecasepgx.UnitOfWork
-	Shell  *shell.Shell
+	// API is the metering routes' state: the Statements page reads and records through the
+	// routes' own code (usageapi.State's exported methods).
+	API   *usageapi.State
+	Shell *shell.Shell
 }
 
 // Mount registers the pages' routes (POSTs behind parseForm).
@@ -44,6 +49,9 @@ func (h *UsageConsole) Mount(r chi.Router) {
 	post := r.With(parseForm)
 	post.Post("/usage/quotas", h.setQuota)
 	post.Post("/usage/quotas/{id}/remove", h.removeQuota)
+	r.Get("/usage/statements", h.statementsPage)
+	r.Get("/usage/statements/csv", h.statementCSV)
+	post.Post("/usage/adjustments", h.recordAdjustment)
 }
 
 type usageQuotaRow struct {

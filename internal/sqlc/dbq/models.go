@@ -1753,6 +1753,19 @@ type TntEmailDomainMappingGrantedClient struct {
 	ClientID             ids.ClientID `db:"client_id"`
 }
 
+type UsageAdjustment struct {
+	ID            string     `db:"id"`
+	ClientID      string     `db:"client_id"`
+	MeterID       string     `db:"meter_id"`
+	ApplicationID string     `db:"application_id"`
+	Quantity      int64      `db:"quantity"`
+	Reason        string     `db:"reason"`
+	Period        time.Time  `db:"period"`
+	ForPeriod     *time.Time `db:"for_period"`
+	CreatedAt     time.Time  `db:"created_at"`
+	CreatedBy     string     `db:"created_by"`
+}
+
 type UsageCounter struct {
 	ClientID      string    `db:"client_id"`
 	MeterID       string    `db:"meter_id"`
@@ -1796,6 +1809,12 @@ type UsageMeter struct {
 	UpdatedAt       time.Time `db:"updated_at"`
 }
 
+type UsagePeriod struct {
+	Period   time.Time `db:"period"`
+	ClosedAt time.Time `db:"closed_at"`
+	Complete bool      `db:"complete"`
+}
+
 type UsageQuota struct {
 	ID        string    `db:"id"`
 	ClientID  string    `db:"client_id"`
@@ -1806,6 +1825,30 @@ type UsageQuota struct {
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
 	UpdatedBy *string   `db:"updated_by"`
+}
+
+type UsageStatement struct {
+	ID       string    `db:"id"`
+	ClientID string    `db:"client_id"`
+	Period   time.Time `db:"period"`
+	ClosedAt time.Time `db:"closed_at"`
+}
+
+type UsageStatementLine struct {
+	StatementID        string `db:"statement_id"`
+	MeterID            string `db:"meter_id"`
+	ApplicationID      string `db:"application_id"`
+	ApplicationCode    string `db:"application_code"`
+	Subdomain          string `db:"subdomain"`
+	MeterCode          string `db:"meter_code"`
+	MeterName          string `db:"meter_name"`
+	Unit               string `db:"unit"`
+	Quantity           int64  `db:"quantity"`
+	Entries            int64  `db:"entries"`
+	LateQuantity       int64  `db:"late_quantity"`
+	LateEntries        int64  `db:"late_entries"`
+	AdjustmentQuantity int64  `db:"adjustment_quantity"`
+	Adjustments        int64  `db:"adjustments"`
 }
 
 type WebauthnCredential struct {

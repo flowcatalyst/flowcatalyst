@@ -50,7 +50,7 @@ func TestOpenPeriodAndLate(t *testing.T) {
 		"the first instant of the month": {"2026-12-01T00:00:00Z", false},
 		"the closed month":               {"2026-11-30T23:59:59Z", true},
 	} {
-		got, late := CountedAt(at(c.occurred), now, 3)
+		got, late := CountedAt(at(c.occurred), now, 3, time.Time{})
 		if late != c.late {
 			t.Errorf("%s: late = %v, want %v", name, late, c.late)
 		}
@@ -62,8 +62,18 @@ func TestOpenPeriodAndLate(t *testing.T) {
 		}
 	}
 	// during the grace, the previous month still counts as itself
-	if _, late := CountedAt(at("2026-11-30T23:00:00Z"), at("2026-12-02T00:00:00Z"), 3); late {
+	if _, late := CountedAt(at("2026-11-30T23:00:00Z"), at("2026-12-02T00:00:00Z"), 3, time.Time{}); late {
 		t.Error("an entry of November arriving on 2 December is not late")
+	}
+	// ... unless the close job has closed November already
+	if _, late := CountedAt(at("2026-11-30T23:00:00Z"), at("2026-12-02T00:00:00Z"), 3, at("2026-11-01T00:00:00Z")); !late {
+		t.Error("an entry of a closed period is late")
+	}
+	if got := ClosablePeriod(at("2026-12-03T23:59:59Z"), 3); !got.Equal(at("2026-10-01T00:00:00Z")) {
+		t.Errorf("closable on 3 December = %v", got)
+	}
+	if got := ClosablePeriod(at("2026-12-04T00:00:00Z"), 3); !got.Equal(at("2026-11-01T00:00:00Z")) {
+		t.Errorf("closable on 4 December = %v", got)
 	}
 }
 
