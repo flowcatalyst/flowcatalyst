@@ -26,11 +26,13 @@ func PlatformRoles() []role.Role {
 			// exist in the catalogue, so a custom role can hold it.
 			// The metering operator permissions likewise (docs/metering-spec.md section 7), and
 			// permAdminClientOffboard: listed so that it exists in the catalogue; platform:admin
-			// is not given it (docs/client-lifecycle-spec.md decision D6).
+			// is not given it (docs/client-lifecycle-spec.md decision D6). The mail operator
+			// permissions are listed for the same reason (docs/mail-spec.md section 10).
 			[]string{
 				permAdminAll, permPushStreamAllClients, permAdminPushManage, permAdminPushView,
 				permAdminUsageView, permAdminUsageManage, permAdminUsageAdjust,
 				permAdminClientOffboard,
+				permAdminMailView, permAdminMailManage,
 			}),
 
 		// platform:admin

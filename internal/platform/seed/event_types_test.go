@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/platformevents"
 )
 
 func TestPlatformEventTypesCatalogShape(t *testing.T) {
@@ -11,7 +13,7 @@ func TestPlatformEventTypesCatalogShape(t *testing.T) {
 	if len(defs) < 138 {
 		t.Fatalf("expected 138+ event-type definitions, got %d", len(defs))
 	}
-	subdomains := map[string]bool{"iam": true, "admin": true, "messaging": true, "developer": true, "portal": true, "function": true, "ingestion": true, "app-update": true, "lifecycle": true, "usage": true}
+	subdomains := map[string]bool{"iam": true, "admin": true, "messaging": true, "developer": true, "portal": true, "function": true, "ingestion": true, "app-update": true, "lifecycle": true, "usage": true, "mail": true}
 	seen := map[string]bool{}
 	for _, d := range defs {
 		if seen[d.Code] {
@@ -20,7 +22,7 @@ func TestPlatformEventTypesCatalogShape(t *testing.T) {
 		seen[d.Code] = true
 		parts := strings.Split(d.Code, ":")
 		if len(parts) != 4 || parts[0] != "platform" || !subdomains[parts[1]] {
-			t.Fatalf("unexpected code %s — must be platform:{iam|admin|messaging|developer|portal|function|ingestion|app-update|lifecycle|usage}:{aggregate}:{event}", d.Code)
+			t.Fatalf("unexpected code %s — must be platform:{iam|admin|messaging|developer|portal|function|ingestion|app-update|lifecycle|usage|mail}:{aggregate}:{event}", d.Code)
 		}
 		if d.Name == "" {
 			t.Fatalf("%s: empty name", d.Code)
@@ -72,9 +74,16 @@ func TestSchemasAreValidJSONObjects(t *testing.T) {
 	}
 }
 
+// The platform records no event per webhook or dispatch delivery. The mail outcomes
+// (platform:mail:delivery:*) are the exception the framework's mail contract requires (its
+// section 9): each is addressed to the one application that sent the mail (docs/mail-spec.md
+// section 9), and platformevents.Bindable lists them.
 func TestNoWebhookOrDeliveryEvents(t *testing.T) {
 	defs := PlatformEventTypes()
 	for _, d := range defs {
+		if strings.HasPrefix(d.Code, "platform:mail:delivery:") && platformevents.Bindable[d.Code] {
+			continue
+		}
 		if strings.Contains(d.Code, "webhook") || strings.Contains(d.Code, "delivery") {
 			t.Errorf("forbidden event type: %s", d.Code)
 		}

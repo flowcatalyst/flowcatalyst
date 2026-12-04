@@ -553,6 +553,16 @@ type Querier interface {
 	JWTSigningKeysAll(ctx context.Context) ([]JwtSigningKey, error)
 	// JWT signing keyring (migration 132, internal/platform/auth/signingkeys).
 	JWTSigningKeysLive(ctx context.Context) ([]JwtSigningKey, error)
+	MailTypeFindByApplication(ctx context.Context, applicationID string) ([]MailType, error)
+	// Queries for mail_types (docs/mail-spec.md section 2).
+	MailTypeFindByCode(ctx context.Context, code string) (MailType, error)
+	MailTypeFindByID(ctx context.Context, id string) (MailType, error)
+	// Every type, or the types of one application code.
+	MailTypeList(ctx context.Context, applicationCode *string) ([]MailType, error)
+	MailTypeSetSettings(ctx context.Context, arg MailTypeSetSettingsParams) error
+	// The sync writes the declared fields; the operator's settings (repeat_window_seconds, essential)
+	// are written only by MailTypeSetSettings, so a sync never undoes them.
+	MailTypeUpsert(ctx context.Context, arg MailTypeUpsertParams) error
 	OAuthClientDelete(ctx context.Context, id string) error
 	OAuthClientFindAll(ctx context.Context) ([]OauthClient, error)
 	OAuthClientFindByClientID(ctx context.Context, clientID string) (OauthClient, error)

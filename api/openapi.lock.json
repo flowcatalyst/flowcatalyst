@@ -17277,6 +17277,58 @@
         ],
         "type": "object"
       },
+      "SyncMailTypeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "{application}:{subdomain}:{aggregate}:{message}; the first segment is the application of the path",
+            "type": "string"
+          },
+          "description": {
+            "description": "At most 1000 characters",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 100 characters, shown on the operator's pages",
+            "type": "string"
+          },
+          "repeatWindowSeconds": {
+            "description": "The declared repeat window, 0 (off) to 86400; an operator's value overrides it and is kept",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "repeatWindowSeconds"
+        ],
+        "type": "object"
+      },
+      "SyncMailTypesRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SyncMailTypesRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "mailTypes": {
+            "items": {
+              "$ref": "#/components/schemas/SyncMailTypeRequest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mailTypes"
+        ],
+        "type": "object"
+      },
       "SyncMeterRequest": {
         "additionalProperties": false,
         "properties": {
@@ -22241,6 +22293,60 @@
         "summary": "Resend an application user's invitation (replaces the earlier link)",
         "tags": [
           "application-users"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/mail-types/sync": {
+      "post": {
+        "operationId": "syncMailTypes",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncMailTypesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResultResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sync an application's mail types (SDK self-registration; an unlisted type is kept; the operator's repeat window and essential mark are never changed)",
+        "tags": [
+          "sdk-sync"
         ],
         "x-sdk": "app"
       }

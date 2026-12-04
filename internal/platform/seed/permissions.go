@@ -196,6 +196,14 @@ const (
 	permAdminUsageManage     = "platform:admin:usage:manage"
 	permAdminUsageAdjust     = "platform:admin:usage:adjust"
 
+	// Mail (docs/mail-spec.md section 10). Ingest of MAIL rows is the counterpart of events-write;
+	// the mail-type sync is confined by its handler to the caller's own applications. The operator
+	// permissions also require anchor scope, and every write is a person's.
+	permAdminBatchMailWrite = "platform:messaging:batch:mail-write"
+	permAppSvcMailTypesSync = "platform:application-service:mail-types:sync"
+	permAdminMailView       = "platform:admin:mail:view"
+	permAdminMailManage     = "platform:admin:mail:manage"
+
 	// Function (function runner) — docs/function-runner-plan.md §8.2: the
 	// function subdomain, four segments like every platform permission
 	// (platform:function:<resource>:<action>), so platform:*:*:* covers them.
@@ -410,6 +418,10 @@ var permsApplicationService = []string{
 	permAppSvcMetersSync,
 	permAppSvcUsageCheck,
 	permAppSvcUsageView,
+	// Mail: deliver its own MAIL rows and sync its own mail types. Migration 152 grants them to
+	// existing deployments.
+	permAdminBatchMailWrite,
+	permAppSvcMailTypesSync,
 	// Sync its own application's push rules and ticket keys (the gateway's POST
 	// /api/applications/{appCode}/push/sync), confined to its bound applications.
 	"platform:application-service:push:sync",

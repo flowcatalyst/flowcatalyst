@@ -374,3 +374,37 @@ func TestClientOffboardingPermissionsInBuiltInRoles(t *testing.T) {
 		t.Errorf("the claim and the report are held by %v, want platform:application-service only", claims)
 	}
 }
+
+// Mail (docs/mail-spec.md section 10): the application-service role holds the ingest and the
+// mail-type sync and none of the operator permissions, which only super-admin lists.
+func TestMailPermissions(t *testing.T) {
+	app := []string{"platform:messaging:batch:mail-write", "platform:application-service:mail-types:sync"}
+	operator := []string{"platform:admin:mail:view", "platform:admin:mail:manage"}
+	found := 0
+	for _, r := range PlatformRoles() {
+		switch r.Name {
+		case "platform:application-service":
+			found++
+			for _, p := range app {
+				if !slices.Contains(r.Permissions, p) {
+					t.Errorf("application-service role missing %q", p)
+				}
+			}
+			for _, p := range operator {
+				if slices.Contains(r.Permissions, p) {
+					t.Errorf("application-service role must not hold the operator permission %q", p)
+				}
+			}
+		case "platform:super-admin":
+			found++
+			for _, p := range operator {
+				if !slices.Contains(r.Permissions, p) {
+					t.Errorf("super-admin does not list %q (the catalogue would not have it)", p)
+				}
+			}
+		}
+	}
+	if found != 2 {
+		t.Fatal("application-service or super-admin role not found")
+	}
+}

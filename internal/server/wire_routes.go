@@ -57,6 +57,7 @@ import (
 	ingestionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion/api"
 	ingestionruntimeapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion/runtimeapi"
 	loginattemptapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/loginattempt/api"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mailtype"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	passwordresetapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/passwordreset/api"
@@ -528,6 +529,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Push:          pushgw.NewConfigRepo(pool),
 			Audit:         repos.auditRepo,
 			Meters:        meter.NewRepository(pool),
+			MailTypes:     mailtype.NewRepository(pool),
 			UoW:           uow,
 		})
 

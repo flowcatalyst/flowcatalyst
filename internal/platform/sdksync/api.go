@@ -38,6 +38,7 @@ import (
 	dispatchpoolops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype"
 	eventtypeops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype/operations"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mailtype"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	openapiops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs/operations"
@@ -88,7 +89,10 @@ type State struct {
 	// Meters backs meters/sync (docs/metering-spec.md section 2). Optional: nil disables the
 	// endpoint (fail closed).
 	Meters *meter.Repository
-	UoW    *usecasepgx.UnitOfWork
+	// MailTypes backs mail-types/sync (docs/mail-spec.md section 2.2). Optional: nil disables the
+	// endpoint (fail closed).
+	MailTypes *mailtype.Repository
+	UoW       *usecasepgx.UnitOfWork
 }
 
 // SyncResultResponse is the shared result for the list-based sync
@@ -121,6 +125,7 @@ func Register(api huma.API, s *State) {
 	apiroute.Post(g, "syncPrincipals", "/api/applications/{appCode}/principals/sync", "Sync an application's principals (SDK self-registration)", http.StatusOK, s.syncPrincipals)
 	apiroute.Post(g, "syncAppDocs", "/api/applications/{appCode}/docs/sync", "Sync an application's documentation pages (SDK self-registration; declarative full replace)", http.StatusOK, s.syncAppDocs)
 	apiroute.Post(g, "syncMeters", "/api/applications/{appCode}/meters/sync", "Sync an application's meters (SDK self-registration; the payload is the set: an unlisted meter is retired, never deleted)", http.StatusOK, s.syncMeters)
+	apiroute.Post(g, "syncMailTypes", "/api/applications/{appCode}/mail-types/sync", "Sync an application's mail types (SDK self-registration; an unlisted type is kept; the operator's repeat window and essential mark are never changed)", http.StatusOK, s.syncMailTypes)
 	apiroute.Post(g, "syncPush", "/api/applications/{appCode}/push/sync", "Sync an application's push gateway rules and ticket keys (SDK self-registration; declarative full replace)", http.StatusOK, s.syncPush)
 	// the operator's controls (limits and pause) are a console area of their own
 	pg := apiroute.New(api, "push-gateway")

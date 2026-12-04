@@ -210,6 +210,54 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqStrArray("syncedCodes"),
 	)
 
+	// ── platform:mail (docs/mail-spec.md) ───────────────────────────────
+	m["platform:mail:types:synced"] = obj(
+		reqStr("applicationCode"),
+		reqU32("created"), reqU32("updated"),
+		reqStrArray("syncedCodes"),
+	)
+	m["platform:mail:type:updated"] = obj(
+		reqStr("typeId"), reqStr("code"), reqBool("essential"), reqNullableSeconds("repeatWindowSeconds"),
+	)
+	// The outcomes an application receives (addressed to it; the framework's member names, its
+	// contract section 15). reference and clientCode are left out when the mail has none.
+	delivery := func(extra ...prop) json.RawMessage {
+		return obj(append([]prop{
+			reqStr("messageId"), reqStr("type"), optStr("reference"), optStr("clientCode"), reqStr("recipient"),
+		}, extra...)...)
+	}
+	m["platform:mail:delivery:sent"] = delivery()
+	m["platform:mail:delivery:delivered"] = delivery()
+	m["platform:mail:delivery:bounced"] = delivery(reqBool("permanent"))
+	m["platform:mail:delivery:complained"] = delivery()
+	m["platform:mail:delivery:dropped"] = delivery(reqEnum("reason",
+		"REPEAT", "SUPPRESSED", "RECIPIENT_LIMITED", "LIMITED", "SANDBOXED", "EXPIRED"))
+	m["platform:mail:type:paused"] = obj(reqStr("type"), optStr("clientCode"))
+	m["platform:mail:type:resumed"] = obj(reqStr("type"), optStr("clientCode"))
+	// The operator's acts (not addressed: no application receives them).
+	m["platform:mail:limit:set"] = obj(
+		reqStr("limitId"), reqEnum("level", "CLIENT", "APPLICATION", "SUBDOMAIN", "TYPE"),
+		optStr("clientId"), optStr("applicationCode"), optStr("subdomain"), optStr("typeCode"),
+		reqNullableCount("perHour"), reqNullableCount("perDay"), reqNullableCount("perMonth"),
+		reqEnum("action", "DROP", "HOLD"),
+	)
+	m["platform:mail:limit:removed"] = obj(reqStr("limitId"), reqEnum("level", "CLIENT", "APPLICATION", "SUBDOMAIN", "TYPE"))
+	m["platform:mail:application:paused"] = obj(reqStr("pauseId"), reqStr("applicationCode"), optStr("clientId"))
+	m["platform:mail:application:resumed"] = obj(reqStr("pauseId"), reqStr("applicationCode"), optStr("clientId"))
+	m["platform:mail:suppression:removed"] = obj(reqStr("suppressionId"), optStr("clientId"), reqEnum("reason", "BOUNCE", "COMPLAINT"))
+	m["platform:mail:domain:created"] = obj(reqStr("domainId"), reqStr("domain"), optStr("clientId"))
+	m["platform:mail:domain:verified"] = obj(reqStr("domainId"), reqStr("domain"), optStr("clientId"))
+	m["platform:mail:domain:removed"] = obj(reqStr("domainId"), reqStr("domain"), optStr("clientId"))
+	m["platform:mail:sender:set"] = obj(
+		reqStr("senderId"), reqStr("applicationCode"), optStr("clientId"), reqStr("code"), reqStr("address"),
+	)
+	m["platform:mail:sender:removed"] = obj(reqStr("senderId"), reqStr("applicationCode"), optStr("clientId"), reqStr("code"))
+	m["platform:mail:settings:updated"] = obj(
+		reqStr("applicationCode"), reqBool("ingestPaused"),
+		reqNullableCount("ingestRate"), reqNullableCount("ingestBurst"),
+		reqNullableCount("recipientPerHour"), reqNullableCount("recipientPerDay"),
+	)
+
 	// ── platform:admin:connection ───────────────────────────────────────
 	m["platform:admin:connection:created"] = obj(
 		reqStr("connectionId"), reqStr("code"), reqStr("name"),
@@ -679,6 +727,11 @@ func reqU32(name string) prop {
 // reqNullableCount is a positive integer always present, null when unset.
 func reqNullableCount(name string) prop {
 	return prop{name: name, schema: map[string]any{"type": []string{"integer", "null"}, "minimum": 1}, required: true}
+}
+
+// reqNullableSeconds is a number of seconds (0 or more) always present, null when unset.
+func reqNullableSeconds(name string) prop {
+	return prop{name: name, schema: map[string]any{"type": []string{"integer", "null"}, "minimum": 0}, required: true}
 }
 
 func reqStrArray(name string) prop {

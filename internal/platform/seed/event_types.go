@@ -192,6 +192,17 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 	push("platform:usage:statement:closed", "Usage Statement Closed")
 	push("platform:usage:adjustment:recorded", "Usage Adjustment Recorded")
 
+	// ── platform:mail (docs/mail-spec.md) ───────────────────────────────
+	push("platform:mail:types:synced", "Mail Types Synced")
+	groupAs("platform:mail:type", "Mail Type", "updated", "paused", "resumed")
+	groupAs("platform:mail:delivery", "Mail Delivery", "sent", "delivered", "bounced", "complained", "dropped")
+	groupAs("platform:mail:limit", "Mail Limit", "set", "removed")
+	groupAs("platform:mail:application", "Mail Application", "paused", "resumed")
+	push("platform:mail:suppression:removed", "Mail Suppression Removed")
+	groupAs("platform:mail:domain", "Mail Domain", "created", "verified", "removed")
+	groupAs("platform:mail:sender", "Mail Sender", "set", "removed")
+	push("platform:mail:settings:updated", "Mail Settings Updated")
+
 	// ── platform:portal ─────────────────────────────────────────────────
 	groupAs("platform:portal:app", "Portal App", "created", "updated", "deleted")
 	groupAs("platform:portal:identity", "Portal Identity",

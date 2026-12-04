@@ -164,6 +164,9 @@ const (
 	permAppSvcDocsSync                  = "platform:application-service:docs:sync"
 	permAppSvcPushSync                  = "platform:application-service:push:sync"
 	permAppSvcMetersSync                = "platform:application-service:meters:sync"
+	permAppSvcMailTypesSync             = "platform:application-service:mail-types:sync"
+	permAdminMailView                   = "platform:admin:mail:view"
+	permAdminMailManage                 = "platform:admin:mail:manage"
 	permAppSvcUsageCheck                = "platform:application-service:usage:check"
 	permAppSvcUsageView                 = "platform:application-service:usage:view"
 	permAdminUsageView                  = "platform:admin:usage:view"
@@ -1544,6 +1547,25 @@ func requireUsageOperator(a *AuthContext, perm string) error {
 	}
 	return requirePermission(a, perm)
 }
+
+// CanSyncMailTypes guards POST /api/applications/{appCode}/mail-types/sync (docs/mail-spec.md
+// section 2.2). Application service accounts hold the grant and are confined to their own
+// application by requireAppAccess at the handler.
+func CanSyncMailTypes(a *AuthContext) error { return requireAny(a, permAppSvcMailTypesSync) }
+
+// CanViewMail guards the operator's reads of mail (types, limits, pauses, domains, senders,
+// suppressions, deliveries, settings): anchor scope and the view permission, which manage implies.
+// The application-service role holds neither (docs/mail-spec.md section 10).
+func CanViewMail(a *AuthContext) error {
+	if err := RequireAnchor(a); err != nil {
+		return err
+	}
+	return requireAny(a, permAdminMailView, permAdminMailManage)
+}
+
+// CanManageMail guards every operator write of mail: anchor scope, the manage permission, and a
+// person (an operator act, never a service account's, whatever role it is given).
+func CanManageMail(a *AuthContext) error { return requireUsageOperator(a, permAdminMailManage) }
 
 // CanOffboardClients guards an operator's announcement, list and cancel of a
 // client's offboardings (docs/client-lifecycle-spec.md section 5.2): anchor
