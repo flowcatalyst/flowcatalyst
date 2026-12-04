@@ -123,6 +123,8 @@ processor sends each row's payload unchanged:
 | `EVENT` | `POST /api/events/batch` | `specVersion, type, source, subject, data, correlationId, causationId, deduplicationId, messageGroup, clientCode, contextData` |
 | `AUDIT_LOG` | `POST /api/audit-logs/batch` | `entityType, entityId, operation, operationData, principalId, performedAt, source, correlationId, applicationCode, clientCode` |
 | `DISPATCH_JOB` | `POST /api/dispatch-jobs/batch` | the batch item (`id, kind, code, source, targetUrl, payload, ...`) |
+| `PUSH` | `POST /api/push/batch` | `topic, type, data, clientCode, pushId` |
+| `USAGE` | `POST /api/usage/batch` | `id, meter, quantity, occurredAt, clientCode, correlationId, reference` |
 
 - `data` and `operationData` are the JSON value itself, never a string of
   encoded JSON (the other SDKs encode them; the platform unwraps those).
@@ -134,6 +136,14 @@ processor sends each row's payload unchanged:
   a code the credential cannot reach is refused (403, whole batch).
 - An event without `source` gets the platform's default,
   `{application}:{subdomain}` of its type.
+
+A usage record (`outbox.NewUsage(meter, quantity, occurredAt)`, written with
+`WriteUsage` in the transaction of the change that caused it) is counted once
+by the platform: the row id is the entry's id, so a row delivered twice adds
+nothing (`docs/metering-spec.md`). The meter must be synced first; the quantity
+is a whole number from 1 to 10^12; the record always names a client (the
+writer's `ClientCode` or `WithClientCode`, never `_platform`). Its vectors are
+`outbox/testdata/conformance/outbox-usage.json`.
 
 The rows, the `INSERT` statement and the dispatch-job rules are the
 application framework's outbox conformance vector, pinned by
@@ -585,6 +595,14 @@ throwaway repository), and
 this tree through `replace ... => ./pkg/fcsdk`. The SDK imports nothing from
 the platform. Wire references: `docs/wire-contract.md`, the OpenAPI lock
 `api/openapi.lock.json`.
+
+## Unreleased
+
+- **Usage records** (`docs/metering-spec.md`): `outbox.TypeUsage`, `outbox.Usage`
+  (`NewUsage`, `WithID`, `WithClientCode`, `WithCorrelationID`, `WithReference`,
+  `WithMessageGroup`), `UsagePayload`, `UsageRow`, `UsageError` and its codes;
+  `WriteUsage` on `outboxpgx.Sink` and `outboxsql.Writer`. Vectors in
+  `outbox-usage.json`. Needs a platform whose outbox processor knows `USAGE`.
 
 ## v0.6.0
 

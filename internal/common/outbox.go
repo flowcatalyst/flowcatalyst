@@ -85,10 +85,14 @@ const (
 	// gateway's POST /api/push/batch. Drainers must know it before any application writes one: an
 	// older drainer posts an unknown type to the bare platform URL.
 	OutboxItemPush OutboxItemType = "PUSH"
+	// OutboxItemUsage is a usage record (docs/metering-spec.md section 3): POST /api/usage/batch,
+	// which adds it to the platform's ledger and counters once. Drainers must know it before any
+	// application writes one, as for PUSH.
+	OutboxItemUsage OutboxItemType = "USAGE"
 )
 
 // AllOutboxItemTypes is the iterable set for type-aware polling loops.
-var AllOutboxItemTypes = []OutboxItemType{OutboxItemEvent, OutboxItemDispatchJob, OutboxItemAuditLog, OutboxItemPush}
+var AllOutboxItemTypes = []OutboxItemType{OutboxItemEvent, OutboxItemDispatchJob, OutboxItemAuditLog, OutboxItemPush, OutboxItemUsage}
 
 // APIPath returns the platform endpoint that consumes this item type.
 func (t OutboxItemType) APIPath() string {
@@ -101,6 +105,8 @@ func (t OutboxItemType) APIPath() string {
 		return "/api/audit-logs/batch"
 	case OutboxItemPush:
 		return "/api/push/batch"
+	case OutboxItemUsage:
+		return "/api/usage/batch"
 	}
 	return ""
 }
@@ -117,6 +123,8 @@ func ParseOutboxItemType(s string) (OutboxItemType, bool) {
 		return OutboxItemAuditLog, true
 	case "PUSH":
 		return OutboxItemPush, true
+	case "USAGE":
+		return OutboxItemUsage, true
 	}
 	return "", false
 }

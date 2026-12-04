@@ -101,6 +101,17 @@ func (w *Writer) WritePush(ctx context.Context, ex Execer, push outbox.Push) err
 	return err
 }
 
+// WriteUsage validates a usage record and inserts its USAGE row (the platform's outbox processor
+// delivers it to POST /api/usage/batch, which counts it once). Write it in the transaction of the
+// change that caused it: the usage is counted only if the change commits.
+func (w *Writer) WriteUsage(ctx context.Context, ex Execer, usage outbox.Usage) error {
+	row, err := outbox.UsageRow(w.cfg, usage)
+	if err != nil {
+		return err
+	}
+	return w.insert(ctx, ex, row)
+}
+
 func (w *Writer) insert(ctx context.Context, ex Execer, row outbox.Row) error {
 	_, err := ex.ExecContext(ctx, w.stmt, row.Args()...)
 	return err

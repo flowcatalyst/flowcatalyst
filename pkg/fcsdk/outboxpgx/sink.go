@@ -158,3 +158,15 @@ func (s *Sink) WritePush(ctx context.Context, tx pgx.Tx, push outbox.Push) error
 	_, err = tx.Exec(ctx, stmt, row.Args()...)
 	return err
 }
+
+// WriteUsage validates a usage record and inserts its USAGE row in the caller's transaction: the
+// platform's outbox processor delivers it to POST /api/usage/batch, which adds it to the platform's
+// ledger and counters once (the row id is the entry's id). Write it in the transaction of the
+// change that caused it, so the usage is counted only if the change commits.
+func (s *Sink) WriteUsage(ctx context.Context, tx pgx.Tx, usage outbox.Usage) error {
+	row, err := outbox.UsageRow(s.rowConfig(), usage)
+	if err != nil {
+		return err
+	}
+	return s.insert(ctx, tx, row)
+}
