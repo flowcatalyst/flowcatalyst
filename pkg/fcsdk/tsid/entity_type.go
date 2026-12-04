@@ -46,6 +46,10 @@ const (
 	Process
 	PortalUser
 	PortalApp
+	// ClientOffboarding is an operator's announcement that one application
+	// must destroy one client's data by a date (the platform's
+	// tnt_client_offboardings; the claim and the report name it).
+	ClientOffboarding
 )
 
 // Prefix returns the 3-character platform prefix for the entity type.
@@ -127,6 +131,8 @@ func (e EntityType) Prefix() string {
 		return "ptu"
 	case PortalApp:
 		return "pta"
+	case ClientOffboarding:
+		return "cof"
 	}
 	return "unk"
 }

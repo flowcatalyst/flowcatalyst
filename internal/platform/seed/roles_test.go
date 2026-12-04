@@ -350,3 +350,27 @@ func TestMeteringPermissions(t *testing.T) {
 		t.Fatal("application-service or super-admin role not found")
 	}
 }
+
+// docs/client-lifecycle-spec.md decision D6: only super-admin holds the
+// operator's offboarding permission (listed so it exists in the catalogue;
+// platform:admin is not given it); the claim and the report are the
+// application-service role's, and that role never holds the operator's.
+func TestClientOffboardingPermissionsInBuiltInRoles(t *testing.T) {
+	const claim = "platform:application-service:client-offboarding:claim"
+	const report = "platform:application-service:client-offboarding:report"
+	offboard, claims := map[string]bool{}, map[string]bool{}
+	for _, r := range PlatformRoles() {
+		if slices.Contains(r.Permissions, permAdminClientOffboard) {
+			offboard[r.Name] = true
+		}
+		if slices.Contains(r.Permissions, claim) && slices.Contains(r.Permissions, report) {
+			claims[r.Name] = true
+		}
+	}
+	if !offboard["platform:super-admin"] || len(offboard) != 1 {
+		t.Errorf("platform:admin:client:offboard is held by %v, want platform:super-admin only", offboard)
+	}
+	if !claims["platform:application-service"] || len(claims) != 1 {
+		t.Errorf("the claim and the report are held by %v, want platform:application-service only", claims)
+	}
+}

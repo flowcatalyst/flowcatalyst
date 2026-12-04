@@ -11,6 +11,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/repocommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/sqlc/dbq"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
+	"github.com/flowcatalyst/go-sdk/usecase"
 	"github.com/flowcatalyst/go-sdk/usecasepgx"
 )
 
@@ -104,6 +105,23 @@ func (r *ClientConfigRepo) Persist(ctx context.Context, c *ClientConfig, tx *use
 	// serving the client.
 	if err := q.FieldPolicyLock(ctx, string(c.ClientID)); err != nil {
 		return err
+	}
+	// The entitlement lasts until the application reports its offboarding of
+	// the client (docs/client-lifecycle-spec.md section 7): a disabling while
+	// one is open or claimed is 409 OFFBOARDING_OPEN. Read under the lock the
+	// announcement takes, so neither can slip past the other.
+	if !c.Enabled {
+		open, err := q.ClientOffboardingOpenForPair(ctx, dbq.ClientOffboardingOpenForPairParams{
+			ClientID: string(c.ClientID), ApplicationID: string(c.ApplicationID),
+		})
+		if err != nil {
+			return err
+		}
+		if open {
+			return usecase.Conflict("OFFBOARDING_OPEN",
+				"application "+string(c.ApplicationID)+" has an open offboarding of client "+string(c.ClientID)+
+					"; it stays enabled until the application reports")
+		}
 	}
 	if err := q.ClientConfigUpsert(ctx, dbq.ClientConfigUpsertParams{
 		ID:            c.ID,

@@ -464,6 +464,12 @@ See `docs/metering-spec.md`.
 | `FC_USAGE_STATEMENT_GRACE_DAYS` | `3` (`0` to `27`) | — | `internal/server/envcfg.go` | Days after a month before its usage statement closes. Until then usage of that month still counts as itself; after it, as late usage of the current month. |
 | `FC_USAGE_CLOSE_INTERVAL` | `10m` | — | `internal/server/envcfg.go` | How often the statement close job (on the stream leader) looks for a period to close. |
 
+### Client lifecycle
+
+| Variable | Default | Aliases | Read in | Purpose |
+|---|---|---|---|---|
+| `FC_CLIENT_OFFBOARDING_MIN_NOTICE_DAYS` | `0` (default `30`) | — | `internal/server/envcfg.go` | The nearest an operator may set a client's offboard date (`docs/client-lifecycle-spec.md` section 5.2, decision D5); nearer is `400 OFFBOARD_DATE_TOO_NEAR`. |
+
 ### Scheduled-job scheduler
 
 All read in `internal/platform/scheduledjob/scheduler` (`ConfigFromEnv`);

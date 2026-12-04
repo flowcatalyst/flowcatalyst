@@ -1705,6 +1705,27 @@ type TntClientAuthConfig struct {
 	UpdatedAt           time.Time       `db:"updated_at"`
 }
 
+type TntClientOffboarding struct {
+	ID                   string     `db:"id"`
+	ClientID             string     `db:"client_id"`
+	ApplicationID        string     `db:"application_id"`
+	Status               string     `db:"status"`
+	OffboardDate         time.Time  `db:"offboard_date"`
+	AnnouncedAt          time.Time  `db:"announced_at"`
+	AnnouncedBy          *string    `db:"announced_by"`
+	CancelledAt          *time.Time `db:"cancelled_at"`
+	CancelledBy          *string    `db:"cancelled_by"`
+	ClaimedAt            *time.Time `db:"claimed_at"`
+	ReportedAt           *time.Time `db:"reported_at"`
+	PurgeStartedAt       *time.Time `db:"purge_started_at"`
+	KeyDestroyedAt       *time.Time `db:"key_destroyed_at"`
+	PurgedAt             *time.Time `db:"purged_at"`
+	NoCopyAfter          *time.Time `db:"no_copy_after"`
+	EntitlementRemovedAt *time.Time `db:"entitlement_removed_at"`
+	CreatedAt            time.Time  `db:"created_at"`
+	UpdatedAt            time.Time  `db:"updated_at"`
+}
+
 type TntCorsAllowedOrigin struct {
 	ID          string    `db:"id"`
 	Origin      string    `db:"origin"`

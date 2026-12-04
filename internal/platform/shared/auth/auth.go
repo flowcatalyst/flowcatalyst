@@ -1545,6 +1545,44 @@ func requireUsageOperator(a *AuthContext, perm string) error {
 	return requirePermission(a, perm)
 }
 
+// CanOffboardClients guards an operator's announcement, list and cancel of a
+// client's offboardings (docs/client-lifecycle-spec.md section 5.2): anchor
+// tier, access to every application (an application's own service account is
+// confined to its application), a human principal, and
+// platform:admin:client:offboard, which no built-in role but super-admin
+// holds. A service account is refused whatever its roles grant.
+func CanOffboardClients(a *AuthContext) error {
+	if err := anchorWith(a, permAdminClientOffboard); err != nil {
+		return err
+	}
+	if err := RequireAllApplications(a); err != nil {
+		return err
+	}
+	if a.PrincipalType != PrincipalTypeUser {
+		return usecase.Authorization("PRINCIPAL_NOT_HUMAN",
+			"only a human operator may offboard a client")
+	}
+	return nil
+}
+
+// CanClaimClientOffboardings and CanReportClientOffboardings guard an
+// application's claim and report of an offboarding (section 6): its service
+// account holds both through platform:application-service. The handler
+// confines the caller to the applications it reaches.
+func CanClaimClientOffboardings(a *AuthContext) error {
+	return requirePermission(a, permAppSvcClientOffboardingClaim)
+}
+
+func CanReportClientOffboardings(a *AuthContext) error {
+	return requirePermission(a, permAppSvcClientOffboardingReport)
+}
+
+const (
+	permAdminClientOffboard           = "platform:admin:client:offboard"
+	permAppSvcClientOffboardingClaim  = "platform:application-service:client-offboarding:claim"
+	permAppSvcClientOffboardingReport = "platform:application-service:client-offboarding:report"
+)
+
 // CanManagePush guards the operator's edit of an application's push limits and pause: the
 // permission, and anchor scope (the settings are the operator's call, not the application's).
 func CanManagePush(a *AuthContext) error {

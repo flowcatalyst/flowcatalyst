@@ -72,6 +72,7 @@ admin	GET /api/audit-logs/principal/{principalId}	auditLogsByPrincipal
 admin	GET /api/audit-logs/{id}	getAuditLog
 admin	GET /api/auth-configs	listAuthConfigs
 admin	GET /api/clients/{id}/applications	getClientApplications
+admin	GET /api/clients/{id}/offboardings	listClientOffboardings
 admin	GET /api/config/{app}/{section}/{property}/secret	revealPlatformConfigSecret
 admin	GET /api/dispatch-job-descriptors	listDispatchJobDescriptors
 admin	GET /api/dispatch-job-descriptors/{id}	getDispatchJobDescriptor
@@ -180,6 +181,8 @@ admin	POST /api/clients/{id}/applications/{applicationId}/disable	disableClientA
 admin	POST /api/clients/{id}/applications/{applicationId}/enable	enableClientApplication
 admin	POST /api/clients/{id}/deactivate	deactivateClient
 admin	POST /api/clients/{id}/notes	addClientNote
+admin	POST /api/clients/{id}/offboardings	announceClientOffboarding
+admin	POST /api/clients/{id}/offboardings/{offboardingId}/cancel	cancelClientOffboarding
 admin	POST /api/clients/{id}/suspend	suspendClient
 admin	POST /api/connections	createConnection
 admin	POST /api/connections/{id}/activate	activateConnection
@@ -378,6 +381,8 @@ app	GET /api/subscriptions/{id}	getSubscription
 app	GET /api/usage/statements/{clientId}/{period}	getUsageStatement
 app	GET /api/usage/statements/{clientId}/{period}/csv	getUsageStatementCsv
 app	GET /oauth/userinfo	oauthUserinfo
+app	POST /api/applications/{appCode}/client-offboardings/{offboardingId}/claim	claimClientOffboarding
+app	POST /api/applications/{appCode}/client-offboardings/{offboardingId}/report	reportClientOffboarding
 app	POST /api/applications/{appCode}/connections/sync	syncConnections
 app	POST /api/applications/{appCode}/dispatch-pools/sync	syncDispatchPools
 app	POST /api/applications/{appCode}/docs/sync	syncAppDocs

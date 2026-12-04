@@ -24,10 +24,13 @@ func PlatformRoles() []role.Role {
 			"Full access to all platform operations",
 			// permPushStreamAllClients is covered by the wildcard; listing it makes the permission
 			// exist in the catalogue, so a custom role can hold it.
-			// The metering operator permissions likewise (docs/metering-spec.md section 7).
+			// The metering operator permissions likewise (docs/metering-spec.md section 7), and
+			// permAdminClientOffboard: listed so that it exists in the catalogue; platform:admin
+			// is not given it (docs/client-lifecycle-spec.md decision D6).
 			[]string{
 				permAdminAll, permPushStreamAllClients, permAdminPushManage, permAdminPushView,
 				permAdminUsageView, permAdminUsageManage, permAdminUsageAdjust,
+				permAdminClientOffboard,
 			}),
 
 		// platform:admin

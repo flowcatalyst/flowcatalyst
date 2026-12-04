@@ -120,12 +120,13 @@ func TestMigration070_RenamesTheSeededClientEventTypes(t *testing.T) {
 	assert.Contains(t, seeded, "platform:admin:client:deactivated")
 	assert.Contains(t, seeded, "platform:iam:client:applications-updated")
 	assert.Contains(t, seeded, "platform:lifecycle:client:changed")
-	assert.Len(t, seeded, 9, "seven admin client types, applications-updated and the lifecycle announcement, nothing twice: %v", seeded)
+	assert.Contains(t, seeded, "platform:admin:client:offboarding-reported")
+	assert.Len(t, seeded, 13, "seven admin client types, the four offboarding types, applications-updated and the lifecycle announcement, nothing twice: %v", seeded)
 	var versions int
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT COUNT(*) FROM msg_event_type_spec_versions sv JOIN msg_event_types et ON et.id = sv.event_type_id
 		  WHERE et.code LIKE 'platform:admin:client:%'`).Scan(&versions))
-	assert.Equal(t, 7, versions)
+	assert.Equal(t, 11, versions, "one schema each: the seven admin client types and the four offboarding types")
 
 	// Running the migration again changes nothing.
 	_, err = pool.Exec(ctx, up)

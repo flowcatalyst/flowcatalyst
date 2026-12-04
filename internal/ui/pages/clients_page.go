@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -18,6 +19,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
 	clientops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/client/operations"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/shell"
@@ -39,6 +41,12 @@ type ClientConfigReader interface {
 	FindByClient(ctx context.Context, clientID string) ([]application.ClientConfig, error)
 }
 
+// ClientOffboardingReader lists a client's offboardings
+// (GET /api/clients/{id}/offboardings).
+type ClientOffboardingReader interface {
+	ListByClient(ctx context.Context, clientID string) ([]clientlifecycle.Listed, error)
+}
+
 // ClientsPage is the clients page (/ui/clients), mirroring the SPA's
 // ClientListPage, ClientCreateDrawer and ClientDetailDrawer: the list, the
 // drawer with the applications picker, create and edit, activate, suspend
@@ -48,7 +56,10 @@ type ClientsPage struct {
 	Ops     ClientCommands
 	Apps    ApplicationStore
 	Configs ClientConfigReader
-	Shell   *shell.Shell
+	// Offboardings shows the client's offboardings to an operator who may
+	// offboard (docs/client-lifecycle-spec.md section 6); nil hides them.
+	Offboardings ClientOffboardingReader
+	Shell        *shell.Shell
 }
 
 const (
@@ -129,7 +140,7 @@ func (h *ClientsPage) renderPage(w http.ResponseWriter, r *http.Request, status 
 
 // cliPerms are the API's per-operation checks (all anchor-only).
 type cliPerms struct {
-	Create, Update, Activate, Suspend, Deactivate, Applications bool
+	Create, Update, Activate, Suspend, Deactivate, Applications, Offboard bool
 }
 
 func cliPermsFor(ac *auth.AuthContext) cliPerms {
@@ -142,6 +153,9 @@ func cliPermsFor(ac *auth.AuthContext) cliPerms {
 		// PUT /api/clients/{id}/applications: anchor scope, the enable and
 		// disable permissions, and all-applications access.
 		Applications: auth.CanReplaceClientApplications(ac) == nil && auth.RequireAllApplications(ac) == nil,
+		// GET /api/clients/{id}/offboardings: a human operator at anchor tier
+		// with all-applications access and platform:admin:client:offboard.
+		Offboard: auth.CanOffboardClients(ac) == nil,
 	}
 }
 
@@ -260,6 +274,42 @@ type cliDetail struct {
 	AppsAvailable        int
 	EditHref, ActionBase string
 	Perms                cliPerms
+	Offboardings         []cliOffboarding
+}
+
+// cliOffboarding is one row of the client's offboardings: each application's
+// status and instants (which have claimed, which reported).
+type cliOffboarding struct {
+	Application   string
+	Status        string
+	StatusVariant kit.BadgeVariant
+	OffboardDate  string
+	Announced     string
+	Claimed       string
+	Reported      string
+	Removed       string
+}
+
+func cliOffboardingVariant(s clientlifecycle.OffboardingStatus) kit.BadgeVariant {
+	switch s {
+	case clientlifecycle.OffboardingStatusOpen:
+		return kit.BadgeWarn
+	case clientlifecycle.OffboardingStatusClaimed:
+		return kit.BadgeInfo
+	case clientlifecycle.OffboardingStatusReported:
+		return kit.BadgeSuccess
+	case clientlifecycle.OffboardingStatusCancelled:
+		return kit.BadgeSecondary
+	default:
+		return kit.BadgeSecondary
+	}
+}
+
+func cliInstant(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format("2006-01-02 15:04 UTC")
 }
 
 func (d cliDetail) drawerProps() kit.DrawerProps {
@@ -285,6 +335,23 @@ func (h *ClientsPage) detailOf(ctx context.Context, ac *auth.AuthContext, c *cli
 		Status: string(c.Status), RawStatus: c.Status, StatusVariant: cliStatusVariant(c.Status), StatusReason: deref(c.StatusReason),
 		Created: c.CreatedAt.UTC().Format("2006-01-02 15:04:05 UTC"), Updated: c.UpdatedAt.UTC().Format("2006-01-02 15:04:05 UTC"),
 		EditHref: cliURL(string(c.ID)) + "/edit", ActionBase: cliURL(string(c.ID)), Perms: cliPermsFor(ac),
+	}
+	if h.Offboardings != nil && d.Perms.Offboard {
+		listed, err := h.Offboardings.ListByClient(ctx, string(c.ID))
+		if err != nil {
+			return cliDetail{}, usecase.Internal("REPO", "list offboardings failed", err)
+		}
+		for _, o := range listed {
+			app := o.ApplicationCode
+			if app == "" {
+				app = o.ApplicationID
+			}
+			d.Offboardings = append(d.Offboardings, cliOffboarding{
+				Application: app, Status: string(o.Status), StatusVariant: cliOffboardingVariant(o.Status),
+				OffboardDate: cliInstant(&o.OffboardDate), Announced: cliInstant(&o.AnnouncedAt),
+				Claimed: cliInstant(o.ClaimedAt), Reported: cliInstant(o.ReportedAt), Removed: cliInstant(o.EntitlementRemovedAt),
+			})
+		}
 	}
 	if h.Apps == nil {
 		return d, nil

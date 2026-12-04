@@ -167,6 +167,12 @@ templ cliDrawerBody(d cliDetail) {
 			</ul>
 		}
 	}
+	if d.Perms.Offboard && len(d.Offboardings) > 0 {
+		@kit.FormSection(kit.FormSectionProps{Title: "Offboardings"}) {
+			@cliOffboardingsTable(d.Offboardings)
+			<p class="mt-2 text-sm text-muted-foreground">Each application claims its offboarding, purges the client's data and reports; the platform then removes the application's entitlement.</p>
+		}
+	}
 	@kit.FormSection(kit.FormSectionProps{Title: "Login Branding"}) {
 		@poolActionItem("Login Branding", "Customize the sign-in, forgot-password and reset-password pages for this client.") {
 			@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyOutline, Icon: "palette", Href: themeClientPath(d.ID)}) {
@@ -199,6 +205,59 @@ templ cliDrawerBody(d cliDetail) {
 					}
 				}
 			</div>
+		}
+	}
+}
+
+// cliOffboardingsTable is the client's offboardings, newest first: each
+// application's status and instants (docs/client-lifecycle-spec.md section 6).
+templ cliOffboardingsTable(rows []cliOffboarding) {
+	@kit.Table(kit.TableProps{ID: "cli-offboardings", Dense: true}) {
+		@kit.THead(kit.THeadProps{Caps: true}) {
+			@kit.TR(kit.TRProps{Static: true}) {
+				@kit.TH(kit.THProps{}) {
+					Application
+				}
+				@kit.TH(kit.THProps{}) {
+					Status
+				}
+				@kit.TH(kit.THProps{}) {
+					Offboard by
+				}
+				@kit.TH(kit.THProps{}) {
+					Announced
+				}
+				@kit.TH(kit.THProps{}) {
+					Claimed
+				}
+				@kit.TH(kit.THProps{}) {
+					Reported
+				}
+			}
+		}
+		@kit.TBody(kit.TBodyProps{}) {
+			for _, o := range rows {
+				@kit.TR(kit.TRProps{Static: true}) {
+					@kit.TD(kit.TDProps{}) {
+						<code>{ o.Application }</code>
+					}
+					@kit.TD(kit.TDProps{}) {
+						@poolStatusBadge(o.Status, o.StatusVariant)
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ o.OffboardDate }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ o.Announced }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ o.Claimed }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ o.Reported }
+					}
+				}
+			}
 		}
 	}
 }

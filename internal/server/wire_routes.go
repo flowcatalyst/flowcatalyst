@@ -190,9 +190,15 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 
 		// The clients an application has an entitlement row for, with their
 		// state, for its service account (docs/client-lifecycle-spec.md).
+		// The offboardings: an operator's announce, list and cancel, and the
+		// application's claim and report (sections 5 to 7).
 		clientlifecycleapi.Register(humaAPI, &clientlifecycleapi.State{
-			Apps:   repos.applicationRepo,
-			States: clientlifecycle.NewReader(pool),
+			Apps:         repos.applicationRepo,
+			States:       clientlifecycle.NewReader(pool),
+			Clients:      repos.clientRepo,
+			Offboardings: clientlifecycle.NewOffboardingRepository(pool),
+			UoW:          uow,
+			MinNotice:    time.Duration(cfg.ClientOffboardingMinNoticeDays) * 24 * time.Hour,
 		})
 
 		principalapi.Register(humaAPI, principalAPIState(cfg, repos, svcs, uow))

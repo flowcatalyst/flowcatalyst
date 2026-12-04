@@ -13,6 +13,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
 	clientops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/client/operations"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
@@ -176,4 +177,45 @@ func TestClientsActions(t *testing.T) {
 	if u := h.ops.updated[0]; u.ID != "clt_1" || *u.Name != "Acme 2" {
 		t.Errorf("update = %+v", u)
 	}
+}
+
+type fakeOffboardings []clientlifecycle.Listed
+
+func (f fakeOffboardings) ListByClient(_ context.Context, clientID string) ([]clientlifecycle.Listed, error) {
+	var out []clientlifecycle.Listed
+	for _, o := range f {
+		if o.ClientID == clientID {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// docs/client-lifecycle-spec.md section 6: an operator who may offboard sees
+// each application's offboarding with its status and instants; nobody else.
+func TestClientsOffboardingsSection(t *testing.T) {
+	h := newCliHarness()
+	claimed := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	o := clientlifecycle.Listed{ApplicationCode: "orders"}
+	o.ID, o.ClientID, o.ApplicationID, o.Status = "cof_1", "clt_1", "app_1", clientlifecycle.OffboardingStatusClaimed
+	o.OffboardDate = time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
+	o.AnnouncedAt = time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	o.ClaimedAt = &claimed
+	offs := fakeOffboardings{o}
+	page := func() *ClientsPage {
+		return &ClientsPage{Clients: h.store, Ops: h.ops, Apps: newAppHarness().store, Configs: fakeConfigs{}, Offboardings: offs, Shell: shellForTest()}
+	}
+	operator := &auth.AuthContext{
+		PrincipalID: "prn_op", Scope: auth.ScopeAnchor, AllApplications: true,
+		Permissions: []string{"platform:*:*:*"}, PrincipalType: auth.PrincipalTypeUser,
+	}
+	body := serveMounted(t, operator, req{target: "/ui/clients/clt_1", datastar: true}, page()).Body.String()
+	mustContain(t, body, "Offboardings", `id="cli-offboardings"`, "<code>orders</code>", "CLAIMED", "2027-01-31 00:00 UTC", "2026-12-05 10:00 UTC")
+
+	service := &auth.AuthContext{
+		PrincipalID: "prn_svc", Scope: auth.ScopeAnchor, AllApplications: true,
+		Permissions: []string{"platform:*:*:*"}, PrincipalType: auth.PrincipalTypeService,
+	}
+	mustNotContain(t, serveMounted(t, service, req{target: "/ui/clients/clt_1", datastar: true}, page()).Body.String(), `id="cli-offboardings"`)
+	mustNotContain(t, serveMounted(t, anchorAdmin(), req{target: "/ui/clients/clt_2", datastar: true}, page()).Body.String(), `id="cli-offboardings"`)
 }

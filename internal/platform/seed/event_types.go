@@ -92,7 +92,10 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 
 	// ── platform:admin ──────────────────────────────────────────────────
 	group("platform:admin:client",
-		"created", "updated", "activated", "suspended", "deactivated", "deleted", "note-added")
+		"created", "updated", "activated", "suspended", "deactivated", "deleted", "note-added",
+		// A client's offboarding (docs/client-lifecycle-spec.md section 5.3):
+		// ids and dates only.
+		"offboarding-announced", "offboarding-cancelled", "offboarding-claimed", "offboarding-reported")
 
 	group("platform:admin:cors", "origin-added", "origin-deleted")
 

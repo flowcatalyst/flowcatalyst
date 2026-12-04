@@ -73,6 +73,28 @@ type Querier interface {
 	// the new value, so two changes to one pair get increasing values in commit order; the rows are
 	// taken in application id order, so two changes never lock them in opposite orders.
 	ClientLifecycleRaiseRevisions(ctx context.Context, arg ClientLifecycleRaiseRevisionsParams) ([]ClientLifecycleRaiseRevisionsRow, error)
+	// The client of an offboarding, read without a lock (it never changes).
+	ClientOffboardingClientOf(ctx context.Context, id string) ([]string, error)
+	// The applications enabled for the client, by id; read under the client's field-policy lock.
+	ClientOffboardingEnabledApplications(ctx context.Context, clientID ids.ClientID) ([]ids.ApplicationID, error)
+	// One offboarding, its row locked for the transaction (cancel, claim, report).
+	ClientOffboardingFindForUpdate(ctx context.Context, id string) ([]TntClientOffboarding, error)
+	// Every offboarding of a client, newest first, with its application's code and name (absent when
+	// the application no longer exists).
+	ClientOffboardingListByClient(ctx context.Context, clientID string) ([]ClientOffboardingListByClientRow, error)
+	// Whether the client has any offboarding that is open or claimed.
+	ClientOffboardingOpenForClient(ctx context.Context, clientID string) (bool, error)
+	// Whether the pair has an offboarding that is open or claimed.
+	ClientOffboardingOpenForPair(ctx context.Context, arg ClientOffboardingOpenForPairParams) (bool, error)
+	// The report removes the pair's entitlement row (section 7). The caller holds the client's
+	// field-policy lock and removes the application's override of the client's field policy with it.
+	ClientOffboardingRemoveEntitlement(ctx context.Context, arg ClientOffboardingRemoveEntitlementParams) (int64, error)
+	// The report removes the application's per-client platform-config values and secrets (section 7).
+	// A secret held as a reference (aws-ps://, aws-sm://) loses its reference here; the target is the
+	// operator's.
+	ClientOffboardingRemovePlatformConfigs(ctx context.Context, arg ClientOffboardingRemovePlatformConfigsParams) (int64, error)
+	// Client lifecycle, offboarding (docs/client-lifecycle-spec.md sections 5 to 7).
+	ClientOffboardingUpsert(ctx context.Context, arg ClientOffboardingUpsertParams) error
 	ClientSearch(ctx context.Context, pattern string) ([]TntClient, error)
 	// One client's answer to the application; no row when it has no entitlement row or no longer
 	// exists.

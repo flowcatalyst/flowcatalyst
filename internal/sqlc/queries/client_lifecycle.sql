@@ -9,11 +9,19 @@ SELECT c.id AS client_id,
        c.status,
        cc.enabled,
        cc.created_at AS entitled_at,
-       COALESCE(r.revision, 0)::bigint AS revision
+       COALESCE(r.revision, 0)::bigint AS revision,
+       o.id AS offboarding_id,
+       o.announced_at AS offboarding_announced_at,
+       o.offboard_date AS offboarding_date,
+       o.claimed_at AS offboarding_claimed_at
   FROM app_client_configs cc
   JOIN tnt_clients c ON c.id = cc.client_id
   LEFT JOIN app_client_lifecycle_revisions r
          ON r.application_id = cc.application_id AND r.client_id = cc.client_id
+  -- The open or claimed offboarding of the pair (at most one: the partial unique index).
+  LEFT JOIN tnt_client_offboardings o
+         ON o.application_id = cc.application_id AND o.client_id = cc.client_id
+        AND o.status IN ('OPEN', 'CLAIMED')
  WHERE cc.application_id = @application_id
  ORDER BY c.id;
 
@@ -25,11 +33,19 @@ SELECT c.id AS client_id,
        c.status,
        cc.enabled,
        cc.created_at AS entitled_at,
-       COALESCE(r.revision, 0)::bigint AS revision
+       COALESCE(r.revision, 0)::bigint AS revision,
+       o.id AS offboarding_id,
+       o.announced_at AS offboarding_announced_at,
+       o.offboard_date AS offboarding_date,
+       o.claimed_at AS offboarding_claimed_at
   FROM app_client_configs cc
   JOIN tnt_clients c ON c.id = cc.client_id
   LEFT JOIN app_client_lifecycle_revisions r
          ON r.application_id = cc.application_id AND r.client_id = cc.client_id
+  -- The open or claimed offboarding of the pair (at most one: the partial unique index).
+  LEFT JOIN tnt_client_offboardings o
+         ON o.application_id = cc.application_id AND o.client_id = cc.client_id
+        AND o.status IN ('OPEN', 'CLAIMED')
  WHERE cc.application_id = @application_id
    AND cc.client_id = @client_id;
 

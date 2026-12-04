@@ -84,7 +84,7 @@ func TestUniquenessConcurrent(t *testing.T) {
 }
 
 func TestPrefixCoverage(t *testing.T) {
-	for et := tsid.Client; et <= tsid.Process; et++ {
+	for et := tsid.Client; et <= tsid.ClientOffboarding; et++ {
 		p := et.Prefix()
 		assert.Len(t, p, 3, "entity %d has bad-length prefix %q", et, p)
 		assert.NotEqual(t, "unk", p, "entity %d returned the unknown fallback", et)

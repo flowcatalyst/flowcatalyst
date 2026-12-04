@@ -11,18 +11,27 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/go-sdk/usecase"
+	"github.com/flowcatalyst/go-sdk/usecasepgx"
 )
 
 // State bundles the routes' dependencies.
 type State struct {
 	Apps   *application.Repository
 	States *clientlifecycle.Reader
+	// The offboarding routes' (section 5 and 6).
+	Clients      *client.Repository
+	Offboardings *clientlifecycle.OffboardingRepository
+	UoW          *usecasepgx.UnitOfWork
+	// MinNotice is the minimum notice of an offboarding
+	// (FC_CLIENT_OFFBOARDING_MIN_NOTICE_DAYS); 0 is 30 days.
+	MinNotice time.Duration
 }
 
 const tag = "client-lifecycle"
@@ -34,6 +43,7 @@ func Register(api huma.API, s *State) {
 		"List the clients an application has an entitlement row for, with their state and revision (its service account)", s.list)
 	apiroute.Get(g, "getClientState", "/api/applications/{appCode}/client-states/{clientId}",
 		"Read one client's state for an application (its service account)", s.get)
+	registerOffboardings(api, s)
 }
 
 // ClientStateResponse is what the platform says about one client to one
@@ -44,7 +54,19 @@ type ClientStateResponse struct {
 	Status     string    `json:"status" enum:"ACTIVE,SUSPENDED,INACTIVE" doc:"The client's status"`
 	Enabled    bool      `json:"enabled" doc:"The application is enabled for the client"`
 	EntitledAt time.Time `json:"entitledAt" doc:"When the entitlement row was created"`
-	Revision   int64     `json:"revision" doc:"Rises with every change to any member of this answer; 0 when it has not changed since revisions began"`
+	// Offboarding is absent when there is none, or once it is cancelled or
+	// reported.
+	Offboarding *ClientStateOffboarding `json:"offboarding,omitempty" doc:"The open offboarding of this client for this application; absent when there is none, or once it is cancelled or reported"`
+	Revision    int64                   `json:"revision" doc:"Rises with every change to any member of this answer; 0 when it has not changed since revisions began"`
+}
+
+// ClientStateOffboarding is the open offboarding of a client for the
+// application (docs/client-lifecycle-spec.md section 3.1).
+type ClientStateOffboarding struct {
+	ID           string     `json:"id" doc:"The offboarding's id (cof_...)"`
+	AnnouncedAt  time.Time  `json:"announcedAt" doc:"When the operator announced it"`
+	OffboardDate time.Time  `json:"offboardDate" doc:"By when the application must have destroyed the client's data and key"`
+	ClaimedAt    *time.Time `json:"claimedAt,omitempty" doc:"When the application claimed it; absent before a claim"`
 }
 
 // ClientStateListResponse is the list.
@@ -128,7 +150,7 @@ func notFound(clientID string) error {
 }
 
 func responseOf(st clientlifecycle.State) ClientStateResponse {
-	return ClientStateResponse{
+	r := ClientStateResponse{
 		ClientID:   string(st.ClientID),
 		Identifier: st.Identifier,
 		Status:     string(st.Status),
@@ -136,4 +158,8 @@ func responseOf(st clientlifecycle.State) ClientStateResponse {
 		EntitledAt: st.EntitledAt,
 		Revision:   st.Revision,
 	}
+	if o := st.Offboarding; o != nil {
+		r.Offboarding = &ClientStateOffboarding{ID: o.ID, AnnouncedAt: o.AnnouncedAt, OffboardDate: o.OffboardDate, ClaimedAt: o.ClaimedAt}
+	}
+	return r
 }

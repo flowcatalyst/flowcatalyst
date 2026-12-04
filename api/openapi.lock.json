@@ -402,6 +402,40 @@
         ],
         "type": "object"
       },
+      "AnnounceOffboardingRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AnnounceOffboardingRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "allApplications": {
+            "description": "Every application enabled for the client now, one offboarding each",
+            "type": "boolean"
+          },
+          "applicationIds": {
+            "description": "The applications to offboard the client from; each must be enabled for it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "offboardDate": {
+            "description": "By when the applications must have destroyed the client's data; at least the minimum notice ahead",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offboardDate"
+        ],
+        "type": "object"
+      },
       "AppBinaryCheckResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2792,6 +2826,38 @@
         ],
         "type": "object"
       },
+      "ClaimOffboardingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ClaimOffboardingResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "claimedAt": {
+            "description": "With ACCEPTED: when it was first claimed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "result": {
+            "description": "ACCEPTED: purge; CANCELLED: the operator cancelled it, do not purge; UNKNOWN: no such offboarding of this application",
+            "enum": [
+              "ACCEPTED",
+              "CANCELLED",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      },
       "ClientAccessGrantListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3120,6 +3186,36 @@
         ],
         "type": "object"
       },
+      "ClientStateOffboarding": {
+        "additionalProperties": false,
+        "properties": {
+          "announcedAt": {
+            "description": "When the operator announced it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "claimedAt": {
+            "description": "When the application claimed it; absent before a claim",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The offboarding's id (cof_...)",
+            "type": "string"
+          },
+          "offboardDate": {
+            "description": "By when the application must have destroyed the client's data and key",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "announcedAt",
+          "offboardDate"
+        ],
+        "type": "object"
+      },
       "ClientStateResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3148,6 +3244,10 @@
           "identifier": {
             "description": "The client's identifier; it cannot be changed",
             "type": "string"
+          },
+          "offboarding": {
+            "$ref": "#/components/schemas/ClientStateOffboarding",
+            "description": "The open offboarding of this client for this application; absent when there is none, or once it is cancelled or reported"
           },
           "revision": {
             "description": "Rises with every change to any member of this answer; 0 when it has not changed since revisions began",
@@ -11789,6 +11889,125 @@
         ],
         "type": "object"
       },
+      "OffboardingListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/OffboardingListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OffboardingResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "OffboardingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/OffboardingResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "announcedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "announcedBy": {
+            "description": "The operator who announced it",
+            "type": "string"
+          },
+          "applicationCode": {
+            "description": "The application's code; absent when the application no longer exists",
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "cancelledAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cancelledBy": {
+            "type": "string"
+          },
+          "claimedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "entitlementRemovedAt": {
+            "description": "When the platform removed the entitlement and the application's values for the client",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The offboarding's id (cof_...)",
+            "type": "string"
+          },
+          "keyDestroyedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "noCopyAfter": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "offboardDate": {
+            "description": "By when the application must have destroyed the client's data and key",
+            "format": "date-time",
+            "type": "string"
+          },
+          "purgeStartedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "purgedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reportedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "OPEN",
+              "CLAIMED",
+              "CANCELLED",
+              "REPORTED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "applicationId",
+          "status",
+          "offboardDate",
+          "announcedAt"
+        ],
+        "type": "object"
+      },
       "OffsetPageAppBinaryResponse": {
         "additionalProperties": false,
         "properties": {
@@ -14122,6 +14341,69 @@
         },
         "required": [
           "released"
+        ],
+        "type": "object"
+      },
+      "ReportOffboardingRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ReportOffboardingRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "keyDestroyedAt": {
+            "description": "When the client's data key was destroyed; absent when the application held none",
+            "format": "date-time",
+            "type": "string"
+          },
+          "noCopyAfter": {
+            "description": "After this no copy of the data remains (backups included)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "purgeStartedAt": {
+            "description": "When the purge began",
+            "format": "date-time",
+            "type": "string"
+          },
+          "purgedAt": {
+            "description": "When the last of the client's rows was removed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purgeStartedAt",
+          "purgedAt",
+          "noCopyAfter"
+        ],
+        "type": "object"
+      },
+      "ReportOffboardingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ReportOffboardingResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "reportedAt": {
+            "description": "When the platform recorded the report; a repeat answers the first",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reportedAt"
         ],
         "type": "object"
       },
@@ -21316,6 +21598,124 @@
         "x-sdk": "app"
       }
     },
+    "/api/applications/{appCode}/client-offboardings/{offboardingId}/claim": {
+      "post": {
+        "operationId": "claimClientOffboarding",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The offboarding's id (cof_...)",
+            "in": "path",
+            "name": "offboardingId",
+            "required": true,
+            "schema": {
+              "description": "The offboarding's id (cof_...)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimOffboardingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Claim an offboarding of a client: the answer whether to purge (its service account)",
+        "tags": [
+          "client-lifecycle"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/client-offboardings/{offboardingId}/report": {
+      "post": {
+        "operationId": "reportClientOffboarding",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The offboarding's id (cof_...)",
+            "in": "path",
+            "name": "offboardingId",
+            "required": true,
+            "schema": {
+              "description": "The offboarding's id (cof_...)",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportOffboardingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOffboardingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Report the purge of a claimed offboarding (its service account)",
+        "tags": [
+          "client-lifecycle"
+        ],
+        "x-sdk": "app"
+      }
+    },
     "/api/applications/{appCode}/client-states": {
       "get": {
         "operationId": "listClientStates",
@@ -24503,6 +24903,154 @@
           }
         },
         "summary": "Add a note to a client",
+        "tags": [
+          "clients"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/clients/{id}/offboardings": {
+      "get": {
+        "operationId": "listClientOffboardings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a client's offboardings, newest first, with each application's progress (operator only)",
+        "tags": [
+          "clients"
+        ],
+        "x-sdk": "admin"
+      },
+      "post": {
+        "operationId": "announceClientOffboarding",
+        "parameters": [
+          {
+            "description": "The client's id (clt_...)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The client's id (clt_...)",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnounceOffboardingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingListResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Announce a client's offboarding for some or all of its applications (operator only)",
+        "tags": [
+          "clients"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/clients/{id}/offboardings/{offboardingId}/cancel": {
+      "post": {
+        "operationId": "cancelClientOffboarding",
+        "parameters": [
+          {
+            "description": "The client's id (clt_...)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The client's id (clt_...)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The offboarding's id (cof_...)",
+            "in": "path",
+            "name": "offboardingId",
+            "required": true,
+            "schema": {
+              "description": "The offboarding's id (cof_...)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel an offboarding the application has not claimed (operator only)",
         "tags": [
           "clients"
         ],

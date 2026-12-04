@@ -121,6 +121,13 @@ func platformEventSchemas() map[string]json.RawMessage {
 	m["platform:admin:client:deactivated"] = obj(reqStr("clientId"), optStr("reason"))
 	m["platform:admin:client:deleted"] = obj(reqStr("clientId"), reqStr("identifier"))
 	m["platform:admin:client:note-added"] = obj(reqStr("clientId"), reqStr("category"), reqStr("text"))
+	// A client's offboarding (docs/client-lifecycle-spec.md section 5.3):
+	// ids and dates only.
+	m["platform:admin:client:offboarding-announced"] = obj(reqStr("clientId"),
+		reqObjArray("offboardings", reqStr("offboardingId"), reqStr("applicationId"), reqDateTime("offboardDate")))
+	for _, t := range []string{"cancelled", "claimed", "reported"} {
+		m["platform:admin:client:offboarding-"+t] = obj(reqStr("clientId"), reqStr("offboardingId"), reqStr("applicationId"))
+	}
 
 	// ── platform:lifecycle:client ───────────────────────────────────────
 	// The announcement names the client's id and nothing else.
@@ -702,6 +709,21 @@ func reqNullableStrArray(name string) prop {
 		schema:   map[string]any{"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}},
 		required: true,
 	}
+}
+
+// reqDateTime is an RFC 3339 timestamp always present.
+func reqDateTime(name string) prop {
+	return prop{name: name, schema: map[string]any{"type": "string", "format": "date-time"}, required: true}
+}
+
+// reqObjArray is an array, always present, of objects with these members.
+func reqObjArray(name string, props ...prop) prop {
+	var item map[string]any
+	if err := json.Unmarshal(obj(props...), &item); err != nil {
+		panic("seed: object array item: " + err.Error())
+	}
+	delete(item, "$schema")
+	return prop{name: name, schema: map[string]any{"type": "array", "items": item}, required: true}
 }
 
 // optDateTime is an RFC 3339 timestamp the producer leaves out when unset.

@@ -139,9 +139,79 @@ type ClientStateResponse struct {
 	Enabled bool   `json:"enabled"`
 	// EntitledAt is when the entitlement row was created (RFC 3339).
 	EntitledAt string `json:"entitledAt"`
+	// Offboarding is the open offboarding of the client for the application;
+	// nil when there is none, or once it is cancelled or reported.
+	Offboarding *ClientStateOffboarding `json:"offboarding,omitempty"`
 	// Revision rises with every change to this answer; 0 when it has not
 	// changed since the platform began counting.
 	Revision int64 `json:"revision"`
+}
+
+// ClientStateOffboarding is the open offboarding of a client for the
+// application: an operator's decision that the application must have destroyed
+// the client's data by OffboardDate.
+type ClientStateOffboarding struct {
+	// ID is the offboarding's id (cof_...), named by the claim and the report.
+	ID string `json:"id"`
+	// AnnouncedAt and OffboardDate are RFC 3339 instants.
+	AnnouncedAt  string `json:"announcedAt"`
+	OffboardDate string `json:"offboardDate"`
+	// ClaimedAt is set once the application has claimed it.
+	ClaimedAt *string `json:"claimedAt,omitempty"`
+}
+
+// ClaimClientOffboardingResponse is the claim's answer: Result is ACCEPTED
+// (purge; ClaimedAt is the first claim's instant), CANCELLED (the operator
+// cancelled it: do not purge) or UNKNOWN (no such offboarding of this
+// application).
+type ClaimClientOffboardingResponse struct {
+	Result    string  `json:"result"`
+	ClaimedAt *string `json:"claimedAt,omitempty"`
+}
+
+// ClaimClientOffboarding — POST
+// /api/applications/{appCode}/client-offboardings/{offboardingId}/claim: the
+// application's answer whether to purge. A second claim answers ACCEPTED with
+// the first claimedAt. For the application's own service account (permission
+// platform:application-service:client-offboarding:claim).
+func (r *ApplicationsResource) ClaimClientOffboarding(ctx context.Context, appCode, offboardingID string) (*ClaimClientOffboardingResponse, error) {
+	var out ClaimClientOffboardingResponse
+	path := fmt.Sprintf("/api/applications/%s/client-offboardings/%s/claim", url.PathEscape(appCode), url.PathEscape(offboardingID))
+	if err := r.c.Post(ctx, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReportClientOffboardingRequest is the report of a claimed offboarding:
+// RFC 3339 instants only. KeyDestroyedAt is nil when the application held no
+// data key for the client.
+type ReportClientOffboardingRequest struct {
+	PurgeStartedAt string  `json:"purgeStartedAt"`
+	KeyDestroyedAt *string `json:"keyDestroyedAt,omitempty"`
+	PurgedAt       string  `json:"purgedAt"`
+	NoCopyAfter    string  `json:"noCopyAfter"`
+}
+
+// ReportClientOffboardingResponse is the report's answer.
+type ReportClientOffboardingResponse struct {
+	ReportedAt string `json:"reportedAt"`
+}
+
+// ReportClientOffboarding — POST
+// /api/applications/{appCode}/client-offboardings/{offboardingId}/report:
+// records the purge; the platform then removes the application's entitlement
+// for the client and its per-client values, and the client-state read answers
+// 404. A repeat answers the first reportedAt; before a claim it is a 409
+// (OFFBOARDING_NOT_CLAIMED). Permission
+// platform:application-service:client-offboarding:report.
+func (r *ApplicationsResource) ReportClientOffboarding(ctx context.Context, appCode, offboardingID string, req ReportClientOffboardingRequest) (*ReportClientOffboardingResponse, error) {
+	var out ReportClientOffboardingResponse
+	path := fmt.Sprintf("/api/applications/%s/client-offboardings/%s/report", url.PathEscape(appCode), url.PathEscape(offboardingID))
+	if err := r.c.Post(ctx, path, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ClientStatesResponse — GET /api/applications/{appCode}/client-states.

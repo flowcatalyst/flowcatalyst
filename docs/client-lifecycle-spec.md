@@ -1,7 +1,7 @@
 # Client lifecycle: what the platform provides to an application
 
-Status: **specification, written before the code (2026-12-04).** Items 1 and 2 are built on the branch
-`platform/client-lifecycle`; section 9 says what is built and what is not.
+Status: **specification, written before the code (2026-12-04).** Items 1 to 5 are built, and D9 is closed
+(section 4.5). Section 9 says what is built and what is not; section 9.2 lists the choices the build made.
 
 The framework's contract `docs/contracts/tenant-lifecycle.md` (framework repository, approved 2026-12-03,
 plan item N5) gives an application a registry of the clients it serves, a gate, hooks and an offboarding
@@ -59,7 +59,7 @@ Both are read-only and are keyed by the application's **code**, like the SDK syn
 | `status` | `ACTIVE`, `SUSPENDED` or `INACTIVE` | the client's status |
 | `enabled` | boolean | the application is enabled for the client |
 | `entitledAt` | RFC 3339 instant | when the entitlement row was created (a row removed by a report and made again later is a new row; contract section 5, `PURGED` to `ONBOARDING`) |
-| `offboarding` | object or absent | the open offboarding of this client for this application: `id` (`cof_…`), `announcedAt`, `offboardDate`, and `claimedAt` once the application has claimed it. Absent when there is none, or once it is cancelled or reported. **Not in the answer yet: it comes with item 3** (section 9) |
+| `offboarding` | object or absent | the open offboarding of this client for this application: `id` (`cof_…`), `announcedAt`, `offboardDate`, and `claimedAt` once the application has claimed it. Absent when there is none, or once it is cancelled or reported |
 | `revision` | integer | rises with every change to any member above (section 3.2) |
 
 Nothing else is in the answer: no name, no status reason, no note, no other application.
@@ -326,7 +326,7 @@ What the platform does today, from its source:
 |---|---|
 | 1 | built: section 3 (routes, revision table, permission, migration, SDK calls, tests) |
 | 2 | built: section 4 (event type, audience column, fan-out rule, the sink's announcements, tests) |
-| 3 to 5 | specified here (sections 5 to 7), not built. What remains, in order: the migration for `tnt_client_offboardings` (with the partial unique index, the `cof_` id prefix in `internal/tsid` and `pkg/fcsdk/tsid`) and the three permissions; the offboarding aggregate and repository; the use cases announce, cancel, claim and report, each with its event (section 5.3) implementing `clientlifecycle.Concern`, catalogued with schemas; the operator routes (section 5.2) behind anchor, `RequireAllApplications`, a human principal and `platform:admin:client:offboard`; the application routes (section 6) and their SDK calls; the `offboarding` member of `ClientState`; the refusals in disable-for-client, the bulk route and client deletion; the removal in the report's transaction (entitlement row, `app_platform_configs` of that application and client, flag overrides once the platform has them); the console's view on the client page; tests for each refusal and for a service account being refused every operator act |
+| 3 to 5 | built: migration 150 (`tnt_client_offboardings` with the partial unique index, the grants of claim and report to the existing `platform:application-service` role); the `cof_` prefix in `internal/tsid` and `pkg/fcsdk/tsid`; the three permissions (`platform:admin:client:offboard` listed on super-admin only); the aggregate and repository (`internal/platform/clientlifecycle/offboarding.go`); the use cases announce, cancel, claim and report (`clientlifecycle/operations`), each event a `clientlifecycle.Concern`, catalogued with its schema; the operator routes and the application routes (`clientlifecycle/api/offboardings.go`); the SDK calls `ClaimClientOffboarding` and `ReportClientOffboarding`; the `offboarding` member of the answer; the refusals in disable-for-client, the bulk route and client deletion; the removal in the report's transaction; a read-only view on the console's client drawer; `FC_CLIENT_OFFBOARDING_MIN_NOTICE_DAYS`. Not built: flag overrides (no flag store on main), the console's announce and cancel (API only), D8's override. Tests: `clientlifecycle/api/offboardings_pg_test.go`, `migrate/client_offboardings_pg_test.go`, `seed/roles_test.go`, `ui/pages/clients_page_test.go`; the refusals, the removal and the three operator gates mutation-checked |
 | 6 | reported in section 8; nothing changed |
 | 7 to 9 | not built (wanted, not blocking) |
 
@@ -350,6 +350,44 @@ the schema step is the same whichever platform deploys first.
 (section 4.2): a change made through the Java platform (a suspension, an enabling) raises no revision
 and announces nothing, and an application sees it only when it next reads the answer from Go. Mirroring
 those, and items 3 to 5, is further Java work.
+
+### 9.2 Items 3 to 5 as built: the choices made
+
+The spec left these open; each is the build's choice, listed for the owner.
+
+- **One lock orders the acts on a client.** The announcement, a disabling (single route, bulk route and
+  console, all through `ClientConfigRepo.Persist`), a client's deletion (`client.Repository.Delete`) and
+  the report all take the client's field-policy advisory lock first (the lock `fieldidentity` already
+  orders by) and read the offboardings under it, so a refusal read stays true until commit. The report
+  takes the client's lock before the offboarding's row, so it cannot deadlock with an announcement. The
+  refusals live in the repositories, so no route that disables or deletes can miss them.
+- **Announcement.** Neither or both of `applicationIds` and `allApplications` is `400
+  APPLICATIONS_REQUIRED`; a missing date `400 OFFBOARD_DATE_REQUIRED`; an application named twice counts
+  once; an application never entitled is `409 APPLICATION_NOT_ENABLED`, like a disabled one; an unknown
+  client `404`. A suspended or inactive client may be offboarded (D7 says nothing against it). The
+  response's offboardings do not carry `applicationCode`; the list does.
+- **Cancel** of an offboarding that is not the client's (wrong client in the path, or none) is `404
+  OFFBOARDING_NOT_FOUND`.
+- **Report.** `purgeStartedAt`, `purgedAt` and `noCopyAfter` are required (`400
+  REPORT_INSTANT_REQUIRED`); their order is not checked. A report of another application's offboarding,
+  or of none, is `404 OFFBOARDING_NOT_FOUND` (the claim answers `UNKNOWN`, D10; the report has no such
+  answer, and a 404 tells nothing more). A report of a cancelled offboarding is `409 OFFBOARDING_CLOSED`.
+  A caller below anchor tier is treated as the application only for the clients it may act for.
+- **The list** (`GET /api/clients/{id}/offboardings`) has the operator's gate, as the other two
+  operator routes do.
+- **The removal** deletes the entitlement row, the application's field-policy override of the client,
+  and its `app_platform_configs` rows for the client. A secret held as a reference (`aws-ps://`,
+  `aws-sm://`) loses its reference; the secret it points at is the operator's and is not deleted.
+- **Events.** The four offboarding events use the client's message group (`platform:client:{id}`), like
+  the client's other events; the announcements keep theirs (section 4.4). Each announces to the
+  applications it names. They are `platform:admin:client:*` types, so no application receives them
+  (D9, section 4.5); an application learns of its offboarding from the announcement and the answer.
+- **An application with an open offboarding cannot be deleted**: its entitlement stays enabled, and an
+  enabled entitlement already blocks an application's deletion.
+- **The console** shows a client's offboardings (application, status, offboard date, announced,
+  claimed, reported) in the client drawer to an operator who passes the operator's gate. Announce and
+  cancel are API only.
+- **The Java port does not mirror migration 150** (decision D12): it neither reads nor writes the table.
 
 ## 10. Answers to the contract's open questions about the platform (its section 20)
 
@@ -418,3 +456,8 @@ audience rule (the Rust port is not in use).
   `platform:iam:field-session:revoked` once per application the worker or device is granted, addressed
   to it, and take them off the unaddressed list. Until then every application that binds them receives
   every client's revocations (ids, the worker code and a reason code).
+- **D12. The Java platform port has no offboarding.** It does not mirror migration 150 and does not
+  refuse a disabling or a client's deletion while an offboarding is open, nor serve the claim and the
+  report. While the Java port is the running platform, those refusals do not hold and no application can
+  report. Proposed: do not roll back to the Java port while an offboarding is open or claimed; mirror it
+  (V52 and the three refusals) only if the port must run offboardings.

@@ -28,6 +28,8 @@ var wantApp = []string{
 	"GET /api/applications/by-code/{code}",
 	"GET /api/applications/{appCode}/client-states",
 	"GET /api/applications/{appCode}/client-states/{clientId}",
+	"POST /api/applications/{appCode}/client-offboardings/{offboardingId}/claim",
+	"POST /api/applications/{appCode}/client-offboardings/{offboardingId}/report",
 	"GET /api/applications/{appCode}/invitations",
 	"GET /api/applications/{appCode}/users",
 	"GET /api/applications/{appCode}/users/{id}",

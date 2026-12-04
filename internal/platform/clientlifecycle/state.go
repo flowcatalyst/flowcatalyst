@@ -27,9 +27,28 @@ type State struct {
 	Enabled bool
 	// EntitledAt is when the entitlement row was created.
 	EntitledAt time.Time
+	// Offboarding is the pair's offboarding that is open or claimed; nil when
+	// there is none (or it is cancelled or reported).
+	Offboarding *StateOffboarding
 	// Revision rises with every change to any member above (section 3.2); 0
 	// for a pair whose answer has not changed since the revisions began.
 	Revision int64
+}
+
+// StateOffboarding is the open offboarding of a pair, as the answer gives it.
+type StateOffboarding struct {
+	ID           string
+	AnnouncedAt  time.Time
+	OffboardDate time.Time
+	// ClaimedAt is set once the application has claimed it.
+	ClaimedAt *time.Time
+}
+
+func offboardingOfState(id *string, announcedAt, offboardDate, claimedAt *time.Time) *StateOffboarding {
+	if id == nil || announcedAt == nil || offboardDate == nil {
+		return nil
+	}
+	return &StateOffboarding{ID: *id, AnnouncedAt: announcedAt.UTC(), OffboardDate: offboardDate.UTC(), ClaimedAt: utcPtr(claimedAt)}
 }
 
 // Reader reads the answer.
@@ -51,6 +70,7 @@ func (r *Reader) List(ctx context.Context, applicationID ids.ApplicationID) ([]S
 		if err != nil {
 			return nil, err
 		}
+		s.Offboarding = offboardingOfState(row.OffboardingID, row.OffboardingAnnouncedAt, row.OffboardingDate, row.OffboardingClaimedAt)
 		out = append(out, s)
 	}
 	return out, nil
@@ -73,6 +93,7 @@ func (r *Reader) One(ctx context.Context, applicationID ids.ApplicationID, clien
 	if err != nil {
 		return nil, err
 	}
+	s.Offboarding = offboardingOfState(row.OffboardingID, row.OffboardingAnnouncedAt, row.OffboardingDate, row.OffboardingClaimedAt)
 	return &s, nil
 }
 

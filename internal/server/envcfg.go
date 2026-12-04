@@ -136,6 +136,10 @@ type EnvCfg struct {
 	// 0 = use the package default (3 / 90 / 24h).
 	StreamPartitionMonthsForward int
 	StreamPartitionRetentionDays int
+	// ClientOffboardingMinNoticeDays is the minimum notice of a client's
+	// offboarding (FC_CLIENT_OFFBOARDING_MIN_NOTICE_DAYS; 0 = the default 30,
+	// docs/client-lifecycle-spec.md decision D5).
+	ClientOffboardingMinNoticeDays int
 	// StreamPartitionScheduledJobRetentionDays is the shorter retention for
 	// the scheduled-job history tables (0 → the manager's 30-day default).
 	StreamPartitionScheduledJobRetentionDays int
@@ -535,6 +539,7 @@ func LoadEnv() EnvCfg {
 		StreamFanOutSubsRefreshSecs:              envInt("FC_STREAM_FAN_OUT_SUBS_REFRESH_SECS", 0),
 		StreamPartitionMonthsForward:             envInt("FC_STREAM_PARTITION_MONTHS_FORWARD", 0),
 		StreamPartitionRetentionDays:             envInt("FC_STREAM_PARTITION_RETENTION_DAYS", 0),
+		ClientOffboardingMinNoticeDays:           envInt("FC_CLIENT_OFFBOARDING_MIN_NOTICE_DAYS", 0),
 		StreamPartitionScheduledJobRetentionDays: envInt("FC_STREAM_PARTITION_RETENTION_DAYS_SCHEDULED_JOBS", 0),
 		StreamPartitionTickHours:                 envInt("FC_STREAM_PARTITION_TICK_HOURS", 0),
 		Usage:                                    loadUsageConfig(),

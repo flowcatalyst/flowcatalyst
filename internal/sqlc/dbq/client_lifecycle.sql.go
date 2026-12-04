@@ -81,11 +81,19 @@ SELECT c.id AS client_id,
        c.status,
        cc.enabled,
        cc.created_at AS entitled_at,
-       COALESCE(r.revision, 0)::bigint AS revision
+       COALESCE(r.revision, 0)::bigint AS revision,
+       o.id AS offboarding_id,
+       o.announced_at AS offboarding_announced_at,
+       o.offboard_date AS offboarding_date,
+       o.claimed_at AS offboarding_claimed_at
   FROM app_client_configs cc
   JOIN tnt_clients c ON c.id = cc.client_id
   LEFT JOIN app_client_lifecycle_revisions r
          ON r.application_id = cc.application_id AND r.client_id = cc.client_id
+  -- The open or claimed offboarding of the pair (at most one: the partial unique index).
+  LEFT JOIN tnt_client_offboardings o
+         ON o.application_id = cc.application_id AND o.client_id = cc.client_id
+        AND o.status IN ('OPEN', 'CLAIMED')
  WHERE cc.application_id = $1
    AND cc.client_id = $2
 `
@@ -96,12 +104,16 @@ type ClientStateForApplicationParams struct {
 }
 
 type ClientStateForApplicationRow struct {
-	ClientID   ids.ClientID `db:"client_id"`
-	Identifier string       `db:"identifier"`
-	Status     string       `db:"status"`
-	Enabled    bool         `db:"enabled"`
-	EntitledAt time.Time    `db:"entitled_at"`
-	Revision   int64        `db:"revision"`
+	ClientID               ids.ClientID `db:"client_id"`
+	Identifier             string       `db:"identifier"`
+	Status                 string       `db:"status"`
+	Enabled                bool         `db:"enabled"`
+	EntitledAt             time.Time    `db:"entitled_at"`
+	Revision               int64        `db:"revision"`
+	OffboardingID          *string      `db:"offboarding_id"`
+	OffboardingAnnouncedAt *time.Time   `db:"offboarding_announced_at"`
+	OffboardingDate        *time.Time   `db:"offboarding_date"`
+	OffboardingClaimedAt   *time.Time   `db:"offboarding_claimed_at"`
 }
 
 // One client's answer to the application; no row when it has no entitlement row or no longer
@@ -122,6 +134,10 @@ func (q *Queries) ClientStateForApplication(ctx context.Context, arg ClientState
 			&i.Enabled,
 			&i.EntitledAt,
 			&i.Revision,
+			&i.OffboardingID,
+			&i.OffboardingAnnouncedAt,
+			&i.OffboardingDate,
+			&i.OffboardingClaimedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -140,22 +156,34 @@ SELECT c.id AS client_id,
        c.status,
        cc.enabled,
        cc.created_at AS entitled_at,
-       COALESCE(r.revision, 0)::bigint AS revision
+       COALESCE(r.revision, 0)::bigint AS revision,
+       o.id AS offboarding_id,
+       o.announced_at AS offboarding_announced_at,
+       o.offboard_date AS offboarding_date,
+       o.claimed_at AS offboarding_claimed_at
   FROM app_client_configs cc
   JOIN tnt_clients c ON c.id = cc.client_id
   LEFT JOIN app_client_lifecycle_revisions r
          ON r.application_id = cc.application_id AND r.client_id = cc.client_id
+  -- The open or claimed offboarding of the pair (at most one: the partial unique index).
+  LEFT JOIN tnt_client_offboardings o
+         ON o.application_id = cc.application_id AND o.client_id = cc.client_id
+        AND o.status IN ('OPEN', 'CLAIMED')
  WHERE cc.application_id = $1
  ORDER BY c.id
 `
 
 type ClientStatesForApplicationRow struct {
-	ClientID   ids.ClientID `db:"client_id"`
-	Identifier string       `db:"identifier"`
-	Status     string       `db:"status"`
-	Enabled    bool         `db:"enabled"`
-	EntitledAt time.Time    `db:"entitled_at"`
-	Revision   int64        `db:"revision"`
+	ClientID               ids.ClientID `db:"client_id"`
+	Identifier             string       `db:"identifier"`
+	Status                 string       `db:"status"`
+	Enabled                bool         `db:"enabled"`
+	EntitledAt             time.Time    `db:"entitled_at"`
+	Revision               int64        `db:"revision"`
+	OffboardingID          *string      `db:"offboarding_id"`
+	OffboardingAnnouncedAt *time.Time   `db:"offboarding_announced_at"`
+	OffboardingDate        *time.Time   `db:"offboarding_date"`
+	OffboardingClaimedAt   *time.Time   `db:"offboarding_claimed_at"`
 }
 
 // Client lifecycle (docs/client-lifecycle-spec.md): the answer an application reads about the
@@ -178,6 +206,10 @@ func (q *Queries) ClientStatesForApplication(ctx context.Context, applicationID 
 			&i.Enabled,
 			&i.EntitledAt,
 			&i.Revision,
+			&i.OffboardingID,
+			&i.OffboardingAnnouncedAt,
+			&i.OffboardingDate,
+			&i.OffboardingClaimedAt,
 		); err != nil {
 			return nil, err
 		}

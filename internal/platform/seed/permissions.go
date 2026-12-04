@@ -18,6 +18,11 @@ const (
 	permAdminClientActivate   = "platform:admin:client:activate"
 	permAdminClientSuspend    = "platform:admin:client:suspend"
 	permAdminClientDeactivate = "platform:admin:client:deactivate"
+	// permAdminClientOffboard announces and cancels a client's offboarding
+	// (docs/client-lifecycle-spec.md section 5.2). Held by no built-in role
+	// but super-admin, through its wildcard (decision D6); never by a service
+	// account.
+	permAdminClientOffboard = "platform:admin:client:offboard"
 
 	// Anchor domain
 	permAdminAnchorDomainRead   = "platform:admin:anchor-domain:view"
@@ -412,6 +417,11 @@ var permsApplicationService = []string{
 	// their state and revision (docs/client-lifecycle-spec.md section 3),
 	// confined to its bound applications.
 	"platform:application-service:client-state:view",
+	// Claim and report its own application's offboardings of a client
+	// (docs/client-lifecycle-spec.md section 6), confined to its bound
+	// applications.
+	"platform:application-service:client-offboarding:claim",
+	"platform:application-service:client-offboarding:report",
 	// An application's own admin pages call the platform as its service
 	// account (F20). Reads of its own events and dispatch jobs, and the users
 	// and invitations of its own enabled clients: each confined by the

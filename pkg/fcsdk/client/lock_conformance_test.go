@@ -203,6 +203,14 @@ func lockCases() []lockCase {
 		{name: "Applications.GetClientState", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.Applications().GetClientState(ctx, "app-a", "clt_1")
 		}},
+		{name: "Applications.ClaimClientOffboarding", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.Applications().ClaimClientOffboarding(ctx, "app-a", "cof_1")
+		}},
+		{name: "Applications.ReportClientOffboarding", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.Applications().ReportClientOffboarding(ctx, "app-a", "cof_1", client.ReportClientOffboardingRequest{
+				PurgeStartedAt: "2027-01-01T00:00:00Z", PurgedAt: "2027-01-02T00:00:00Z", NoCopyAfter: "2027-02-01T00:00:00Z",
+			})
+		}},
 		{name: "Applications.EnableForClient", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return nil, c.Applications().EnableForClient(ctx, "app_1", "clt_1")
 		}},

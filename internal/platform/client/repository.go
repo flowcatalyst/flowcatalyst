@@ -90,8 +90,25 @@ func (r *Repository) Persist(ctx context.Context, c *Client, tx *usecasepgx.DbTx
 }
 
 // Delete removes the row.
+//
+// A client with an offboarding open or claimed is not deleted (409
+// CLIENT_OFFBOARDING_OPEN, docs/client-lifecycle-spec.md section 7, decision
+// D8): read under the client's field-policy lock, which an announcement holds
+// while it checks the client.
 func (r *Repository) Delete(ctx context.Context, c *Client, tx *usecasepgx.DbTx) error {
-	return r.q.WithTx(tx.Inner()).ClientDelete(ctx, c.ID)
+	q := r.q.WithTx(tx.Inner())
+	if err := q.FieldPolicyLock(ctx, string(c.ID)); err != nil {
+		return err
+	}
+	open, err := q.ClientOffboardingOpenForClient(ctx, string(c.ID))
+	if err != nil {
+		return err
+	}
+	if open {
+		return usecase.Conflict("CLIENT_OFFBOARDING_OPEN",
+			"client "+string(c.ID)+" has an offboarding that is open or claimed; it cannot be deleted until every application has reported")
+	}
+	return q.ClientDelete(ctx, c.ID)
 }
 
 // rowToClient projects a sqlc-generated row onto the aggregate's Client. A

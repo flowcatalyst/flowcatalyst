@@ -176,6 +176,7 @@ func TestPrefixCatalogStable(t *testing.T) {
 		tsid.FunctionRunner:          "fnr",
 		tsid.FunctionDomain:          "fdm",
 		tsid.FunctionRoute:           "frt",
+		tsid.ClientOffboarding:       "cof",
 	}
 	for et, want := range cases {
 		assert.Equal(t, want, et.Prefix(), "entity %v", et)

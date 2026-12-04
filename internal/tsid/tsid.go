@@ -132,6 +132,10 @@ const (
 	UsageQuota
 	UsageStatement
 	UsageAdjustment
+	// ClientOffboarding backs tnt_client_offboardings: an operator's
+	// announcement that one application must destroy one client's data by a
+	// date - docs/client-lifecycle-spec.md section 5.
+	ClientOffboarding
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -284,6 +288,8 @@ func (e EntityType) Prefix() string {
 		return "ust"
 	case UsageAdjustment:
 		return "uad"
+	case ClientOffboarding:
+		return "cof"
 	default:
 		return "unk"
 	}
