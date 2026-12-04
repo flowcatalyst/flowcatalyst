@@ -455,7 +455,12 @@ audience rule (the Rust port is not in use).
   rule, the refusal of the bindings and migration 139, in Go and in the Java platform.
 - **D10. An offboarding of another application answers `UNKNOWN`**, not `403`, to the claim.
 
-## 12. Decisions for the owner to confirm
+## 12. Decisions, answered by the owner
+
+The owner answered all three on 2026-12-04: D11 approved, the revocations to be addressed (to build, in
+Go and the Java port); D12 as proposed, a rule only: do not roll back to the Java port while an
+offboarding is open or claimed, and mirror offboarding there only if the port must run them; D13 as
+written: a billing system's subscription is made in the console by an operator.
 
 - **D11. Address the field revocations** (section 4.5): write each of
   `platform:iam:field-worker:suspended`, `platform:iam:field-device:revoked` and
