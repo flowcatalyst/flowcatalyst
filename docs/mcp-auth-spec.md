@@ -1,6 +1,7 @@
 # Authorization for applications' MCP endpoints: platform specification
 
-Status: **written 2026-12-04, before the code; amended as built (section 11 lists the choices).**
+Status: **written 2026-12-04, before the code; amended as built; every decision of section 11
+confirmed by the owner 2026-12-04.**
 The platform's half of the framework contract `flowcatalyst-framework/docs/contracts/mcp.md`,
 section 12, items 1 to 3. Everything here is new. File paths are this repository's unless they name
 the framework. "Build status" (at the end) says what is built.
@@ -373,6 +374,8 @@ release; whether to have it is decision 10.
 7. A refusal before the `redirect_uri` is validated never redirects.
 
 ## 11. Decisions for the owner
+
+Confirmed by the owner, 2026-12-04: every decision of this section as written.
 
 1. **Resources are declared by the application and synced**, like meters; an operator can list them
    but not add one. (Alternative: an operator registers them in the console.)
