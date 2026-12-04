@@ -426,7 +426,8 @@ platform's own), `ownership_token`, `ownership_verified_at`, `status` (`PENDING`
   it verified.
 - `DELETE /api/mail/domains/{id}` refuses (`409 MAIL_DOMAIN_IN_USE`) while a sender names it.
 - `GET /api/mail/domains?clientId=` (`platform:admin:mail:view`).
-- Events `platform:mail:domain:created`, `:verified`, `:removed`, audited.
+- Events `platform:mail:domain:created`, `:checked` (a check that did not verify it, with the
+  domain's `status`), `:verified`, `:removed`, audited.
 
 ### 7.2 Senders
 
@@ -628,8 +629,27 @@ Each is the specification's choice where the contract leaves one open.
 18. **Domain verification** needs the platform's ownership TXT record and at least one provider's
     verification; SMTP counts as verified for any domain.
 19. **Ingest rate** default 50 messages a second, burst 500, per application and per process.
-20. **The sender's maintenance pass** (hourly on the leader) prunes `mail_ingest_keys` after 7 days,
-    removes bodies, checks unverified domains and releases expired leases.
+20. **The sender's maintenance pass** (hourly on the leader) prunes `mail_ingest_keys` after 7 days
+    (in batches of 5,000), removes bodies (batches of 1,000) and checks unverified domains. Expired
+    leases are released on **every pass**, not hourly (amended while building: a delivery whose
+    process died should not wait up to an hour more than its lease).
+21. **The surge pause applies to client mail only**: the comparison is per client, and a mail with
+    no client has no counter to compare (decision 4). A platform-wide flood of client-less mail is
+    bounded by the ingest rate and the per-recipient cap.
+22. **A domain check that does not verify it is an event of its own**,
+    `platform:mail:domain:checked` (with `status`), so a manual check is audited whether or not it
+    succeeds; `:verified` is written once, when the domain becomes `VERIFIED`.
+23. **`POST /api/mail/batch` is an application operation** in the SDK classification (the
+    framework calls it with the application's service account), and the operator routes are admin
+    operations under the tag `mail`.
+24. **An SES rejection that quotes the sender** (`MessageRejected` naming the `From` address or its
+    identity) is not a refusal of the recipient: the provider is unusable for the copy
+    (`SES_SENDER_REJECTED`), the next provider is tried, and nothing is suppressed.
+25. **A copy the MIME builder refuses** (a header that would not be safe) makes the provider unusable
+    for it (`MAIL_MIME_INVALID`); ingest's checks make it unreachable in practice.
+26. **The SMTP provider's message id** is the copy's `Message-ID` header without its angle
+    brackets; an SMTP server sends no callbacks, so an SMTP delivery ends at `SENT`.
+27. **The pause routes answer the pause's id** (`{id}`), which the resume route takes.
 
 ## 16. The Java platform
 
@@ -647,4 +667,16 @@ The Java port (`flowcatalyst-javalin`) runs beside Go on the shared database (ow
 
 ## Build status
 
-Written before the code. Updated as each step is built.
+Written before the code; built on branch `platform/mail` (2026-12-04).
+
+| Part | State |
+|---|---|
+| The `MAIL` item type (`internal/common/outbox.go`) | built |
+| Migrations 151 to 155 (`mail_types`, the application-service grants, `mail_domains` and `mail_senders`, the record, the controls) | built |
+| The mail-type sync and the platform meter per type | built |
+| Providers: SendGrid, SES (v2, the role's credentials), SMTP (TLS required), log; failover | built |
+| Ingest, the controls, the sender loop, callbacks (SendGrid signed webhook, SES through SNS) | built |
+| Outcome and pause events addressed to the application, for the mail's client | built |
+| Operator routes, console pages, metrics, retention through the partition manager | built |
+| Java mirror of the migrations (`flowcatalyst-javalin` V52 to V56) | built, branch `platform/mail` there |
+| Not built: section 14 | |
