@@ -570,6 +570,52 @@ func TestRetryKeepsEachGroupInOrder(t *testing.T) {
 	}
 }
 
+// A row of a group that fails retryably stops its group's drain, with BlockOnError on and off: the
+// claim's later rows of the group go back to PENDING unsent. The hold does not keep them back: it
+// can pass before the next row's turn (here at once, a nanosecond; on a busy two-core runner, a
+// few milliseconds), and a row sent then overtakes the one put back.
+func TestARetryableFailureStopsItsGroupsDrain(t *testing.T) {
+	for _, blockOnError := range []bool{true, false} {
+		t.Run(fmt.Sprintf("BlockOnError=%v", blockOnError), func(t *testing.T) {
+			rows := rowsFor("g", "shop:g", 3, time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC))
+			repo := newMemRepo(rows...)
+			var mu sync.Mutex
+			var sent []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ids := pushIDs(r)
+				mu.Lock()
+				sent = append(sent, ids...)
+				mu.Unlock()
+				writeResults(w, "INTERNAL_ERROR")
+			}))
+			defer srv.Close()
+			cfg := DefaultConfig()
+			cfg.PlatformURL = srv.URL
+			cfg.BlockOnError = blockOnError
+			cfg.RetryBackoffBase = time.Nanosecond
+			cfg.RetryBackoffMax = time.Nanosecond
+			p := NewProcessor(cfg, repo)
+
+			p.tick(context.Background())
+			waitFor(t, 5*time.Second, "the claim's rows settled", func() bool { return p.InFlight() == 0 })
+
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(sent, []string{"g-01"}) {
+				t.Fatalf("sent %v: only the first row, the one that failed", sent)
+			}
+			for _, r := range rows {
+				if row, _ := repo.row(r.ID); row.status != common.OutboxPending {
+					t.Fatalf("%s is %s, want PENDING", r.ID, row.status)
+				}
+			}
+			if row, _ := repo.row("g-02"); row.retries != 0 {
+				t.Fatal("a row put back unsent spends no attempt")
+			}
+		})
+	}
+}
+
 // Start-up: the rows an older version left in a retryable failure status go back to PENDING, and
 // the stored non-retryable failures block their groups; nothing is claimed before that worked.
 func TestPrepareSweepsAndRebuildsBlockedGroups(t *testing.T) {

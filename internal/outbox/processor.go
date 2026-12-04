@@ -621,16 +621,16 @@ func (p *Processor) tick(ctx context.Context) {
 			}
 			p.inFlight.Add(1)
 			p.distributor.Submit(item,
-				func() bool {
+				func() groupStep {
 					defer p.inFlight.Add(-1)
 					// The group may have been held (or paused) since the claim, by an earlier row
 					// failing: never send a later row ahead of it, whatever BlockOnError says. And a
 					// row whose turn comes after the leadership went is put back unsent.
 					if !p.leading() || p.held(item) || !p.groups.IsActive(*item.MessageGroup) {
 						p.release(ctx, item)
-						return false
+						return stepUndelivered
 					}
-					return p.dispatch(ctx, item)
+					return p.send(ctx, item)
 				},
 				func() {
 					defer p.inFlight.Add(-1)
@@ -782,40 +782,49 @@ func (p *Processor) releaseIDs(ctx context.Context, ids []string) {
 }
 
 // dispatch sends one grouped item and records its outcome. Returns true on
-// success, false otherwise — the distributor then releases the group's later
-// rows to re-run behind this one.
+// success, false otherwise.
 func (p *Processor) dispatch(ctx context.Context, item Item) bool {
+	return p.send(ctx, item) == stepDelivered
+}
+
+// send sends one grouped item, records its outcome and says what it means for
+// the group's drain (groupStep): the distributor releases the group's later
+// rows to re-run behind this one when the row is still to be delivered, and,
+// with BlockOnError, when the platform refused it.
+func (p *Processor) send(ctx context.Context, item Item) groupStep {
 	out := p.dispatcher.Send(ctx, item)
 	if out.NotSent {
 		p.release(ctx, item) // the leadership went before it was sent
-		return false
+		return stepUndelivered
 	}
 	if out.RetryAfter > 0 {
 		// the platform asked to wait: hold the group, put the row back untouched, and stop the
 		// group for this drain (its other claimed rows are released behind it)
 		p.hold(item, out.RetryAfter)
 		p.release(ctx, item)
-		return false
+		return stepUndelivered
 	}
 	if out.Status == common.OutboxSuccess {
 		mctx, cancel := p.dbCtx(ctx)
 		err := p.repo.MarkSuccess(mctx, []string{item.ID})
 		cancel()
 		if err != nil {
+			// delivered, but left in progress: crash recovery returns it later
 			slog.Warn("outbox mark success failed", "id", item.ID, "err", err)
-			return false
+			return stepFailed
 		}
 		p.totalSucceed.Add(1)
 		p.recovered(holdKey(item))
-		return true
+		return stepDelivered
 	}
 	if out.Status.IsRetryable() {
 		// Never terminal: hold the group with a growing backoff (before the row is PENDING again,
-		// so no poll claims it ahead of the hold), put the row back, and stop the group's drain.
-		// retry_count and error_message still record the attempt.
+		// so no poll claims it ahead of the hold), put the row back, and stop the group's drain
+		// whatever BlockOnError says: the hold alone does not keep the later rows back, as it can
+		// pass before the next row's turn. retry_count and error_message still record the attempt.
 		p.backoff(holdKey(item), item, out)
 		p.requeue(ctx, item, out)
-		return false
+		return stepUndelivered
 	}
 	// Non-retryable: the platform refused the row. It keeps its failure status
 	// and, with BlockOnError, blocks its group until an operator unblocks
@@ -825,7 +834,7 @@ func (p *Processor) dispatch(ctx context.Context, item Item) bool {
 		p.groups.Block(*item.MessageGroup, item.ID, out.Message)
 		slog.Warn("outbox message group blocked", "group", *item.MessageGroup, "id", item.ID, "error", out.Message)
 	}
-	return false
+	return stepFailed
 }
 
 // ── Operational state machine controls ──

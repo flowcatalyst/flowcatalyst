@@ -2,13 +2,15 @@ package outbox
 
 import "sync"
 
-// GroupDistributor enforces FIFO ordering within a message group. When
-// blockOnError is set it also stops advancing a group as soon as one of its
-// items fails — releasing the rest of that group's already-claimed items so
-// they re-run in order behind the failed one, rather than being delivered
-// ahead of a not-yet-succeeded item (the OB4 block-on-error guarantee). Items
-// without a message_group dispatch in parallel (no ordering). The number of
-// groups draining concurrently is capped by maxConcurrentGroups (OB7).
+// GroupDistributor enforces FIFO ordering within a message group. It stops
+// advancing a group as soon as one of its items is still to be delivered (a
+// retryable failure, a 429, an item put back unsent) — releasing the rest of
+// that group's already-claimed items so they re-run in order behind it, rather
+// than being delivered ahead of a not-yet-succeeded item. When blockOnError is
+// set it also stops at an item the platform refused for good (the OB4
+// block-on-error guarantee); without it the group carries on past such an
+// item. Items without a message_group dispatch in parallel (no ordering). The
+// number of groups draining concurrently is capped by maxConcurrentGroups (OB7).
 //
 // Architecturally this is an in-memory per-group queue + block-on-error
 // semantics, driven by the DB-claim poll loop rather than a long-lived
@@ -21,11 +23,27 @@ type GroupDistributor struct {
 	sem          chan struct{} // group-concurrency semaphore; nil = unbounded
 }
 
+// groupStep is what one item's dispatch means for the rest of its group's drain.
+type groupStep int
+
+const (
+	// stepDelivered: the item is delivered; the group goes on.
+	stepDelivered groupStep = iota
+	// stepFailed: the item is not to be sent again in order (the platform
+	// refused it for good, or it was delivered and the delivery not recorded,
+	// which crash recovery returns); the group stops with blockOnError and goes
+	// on past it without.
+	stepFailed
+	// stepUndelivered: the item is still to be delivered (a retryable failure,
+	// a 429, put back unsent); the group stops whatever blockOnError says, so
+	// that no later item is sent ahead of it.
+	stepUndelivered
+)
+
 // groupWork is one item's dispatch + its release-on-block hook.
 type groupWork struct {
-	// dispatch runs the item and returns true on success (the group continues),
-	// false on failure (with blockOnError, the group blocks).
-	dispatch func() bool
+	// dispatch runs the item and says whether the group goes on (groupStep).
+	dispatch func() groupStep
 	// onAbort releases an undispatched item back to PENDING when the group
 	// blocks before reaching it.
 	onAbort func()
@@ -37,8 +55,8 @@ type groupQueue struct {
 }
 
 // NewGroupDistributor builds a distributor. maxConcurrentGroups <= 0 leaves
-// group concurrency unbounded; blockOnError stops a group on its first failing
-// item (the rest are released to re-run behind it).
+// group concurrency unbounded; blockOnError also stops a group on an item that
+// failed for good (stepFailed), not only on one still to be delivered.
 func NewGroupDistributor(maxConcurrentGroups int, blockOnError bool) *GroupDistributor {
 	d := &GroupDistributor{groups: make(map[string]*groupQueue), blockOnError: blockOnError}
 	if maxConcurrentGroups > 0 {
@@ -48,11 +66,11 @@ func NewGroupDistributor(maxConcurrentGroups int, blockOnError bool) *GroupDistr
 }
 
 // Submit dispatches work for an item, respecting FIFO order within its
-// message_group. dispatch returns true on success (the group continues) and
-// false on failure (with blockOnError, the group's remaining items are released
-// via onAbort and the group stops for this drain). Ungrouped items run
-// immediately in parallel and ignore both signals.
-func (d *GroupDistributor) Submit(item Item, dispatch func() bool, onAbort func()) {
+// message_group. When dispatch answers that the group stops (stepUndelivered,
+// or stepFailed with blockOnError), the group's remaining items are released
+// via onAbort and the group stops for this drain. Ungrouped items run
+// immediately in parallel and ignore the answer.
+func (d *GroupDistributor) Submit(item Item, dispatch func() groupStep, onAbort func()) {
 	if item.MessageGroup == nil || *item.MessageGroup == "" {
 		go dispatch()
 		return
@@ -99,12 +117,13 @@ func (d *GroupDistributor) drain(group string) {
 		q.pending = q.pending[1:]
 		d.mu.Unlock()
 
-		if work.dispatch() || !d.blockOnError {
+		if step := work.dispatch(); step == stepDelivered || (step == stepFailed && !d.blockOnError) {
 			continue
 		}
-		// Block-on-error: this item failed. Release the rest of the group's
-		// claimed-but-undispatched items so they re-run in order on the next
-		// poll, behind the failed item, and stop draining this group. The
+		// This item is still to be delivered, or failed with block-on-error.
+		// Release the rest of the group's claimed-but-undispatched items so they
+		// re-run in order on the next poll, behind it, and stop draining this
+		// group. The
 		// entry is dropped (not just flagged idle) for the same GC reason as
 		// the empty exit above; items Submitted to it before the delete are
 		// in `remaining` and released via onAbort.
