@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
@@ -98,12 +100,12 @@ var _ usecasepgx.Sink = (*Sink)(nil)
 // platform:lifecycle:client:changed is written per application, addressed to
 // it (docs/client-lifecycle-spec.md section 4.2).
 func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecase.DomainEvent) error {
-	if err := s.writeEvent(ctx, tx, event); err != nil {
+	if err := s.writeEvent(ctx, tx.Inner(), event); err != nil {
 		return err
 	}
 	if cp, ok := event.(copied); ok {
 		for _, c := range cp.AddressedCopies() {
-			if err := s.writeEvent(ctx, tx, c); err != nil {
+			if err := s.writeEvent(ctx, tx.Inner(), c); err != nil {
 				return err
 			}
 		}
@@ -118,11 +120,35 @@ func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 		return fmt.Errorf("client lifecycle announcement: %w", err)
 	}
 	for _, a := range announcements {
-		if err := s.writeEvent(ctx, tx, a); err != nil {
+		if err := s.writeEvent(ctx, tx.Inner(), a); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// WriteEventTx writes an event that is not a use case's (a mail delivery's outcome,
+// docs/mail-spec.md section 9) in the caller's transaction: the event and its addressed copies,
+// no audit row (the record is the caller's own row).
+func (s *Sink) WriteEventTx(ctx context.Context, tx pgx.Tx, event usecase.DomainEvent) error {
+	if err := s.writeEvent(ctx, tx, event); err != nil {
+		return err
+	}
+	if cp, ok := event.(copied); ok {
+		for _, c := range cp.AddressedCopies() {
+			if err := s.writeEvent(ctx, tx, c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// clientScoped is an event written for one client (msg_events.client_id): its dispatch jobs carry
+// the client (X-FlowCatalyst-Client), so the receiving application handles it in that client's
+// context. The mail outcomes (docs/mail-spec.md section 9). Every other platform event has none.
+type clientScoped interface {
+	EventClientID() string
 }
 
 // copied is an event the platform also writes once per application it
@@ -149,7 +175,7 @@ type addressed interface {
 // holds the bytes (payloadstore.Service.PrepareInline), and data larger than
 // the database takes (FC_PAYLOAD_INLINE_MAX_BYTES) fails the write, and with
 // it the use case.
-func (s *Sink) writeEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecase.DomainEvent) error {
+func (s *Sink) writeEvent(ctx context.Context, tx pgx.Tx, event usecase.DomainEvent) error {
 	data, err := event.ToDataJSON()
 	if err != nil {
 		return fmt.Errorf("marshal data: %w", err)
@@ -171,16 +197,20 @@ func (s *Sink) writeEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 	if a, ok := event.(addressed); ok {
 		audience = nullIfEmpty(a.AudienceApplicationCode())
 	}
+	var clientID any
+	if c, ok := event.(clientScoped); ok {
+		clientID = nullIfEmpty(c.EventClientID())
+	}
 
 	now := time.Now().UTC()
 	if s.payloads.TableWrites() {
-		err = s.writeNewShape(ctx, tx, event, data, contextData, dedupID, audience, now)
+		err = s.writeNewShape(ctx, tx, event, data, contextData, dedupID, clientID, audience, now)
 	} else {
 		// No ON CONFLICT here — msg_events is partitioned by created_at and
 		// the dedup unique index is composite (deduplication_id, created_at),
 		// which Postgres can't infer from a column list. Plain INSERT:
 		// dedup duplicate errors bubble up as TX failures.
-		_, err = tx.Inner().Exec(ctx,
+		_, err = tx.Exec(ctx,
 			`INSERT INTO msg_events
 			     (id, spec_version, type, source, subject,
 			      time, data, correlation_id, causation_id,
@@ -190,7 +220,7 @@ func (s *Sink) writeEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 			event.EventID(), event.SpecVersion(), event.EventType(),
 			event.Source(), event.Subject(),
 			eventTime(event), data, nullIfEmpty(event.CorrelationID()), nullIfEmpty(event.CausationID()),
-			dedupID, nullIfEmpty(event.MessageGroup()), nil,
+			dedupID, nullIfEmpty(event.MessageGroup()), clientID,
 			contextData, now, audience,
 		)
 	}
@@ -208,8 +238,8 @@ func (s *Sink) writeEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 
 // writeNewShape inserts the event with payload_id and its payload row, both
 // under createdAt, in one statement on the use case's transaction.
-func (s *Sink) writeNewShape(ctx context.Context, tx *usecasepgx.DbTx, event usecase.DomainEvent,
-	data, contextData []byte, dedupID string, audience any, createdAt time.Time,
+func (s *Sink) writeNewShape(ctx context.Context, tx pgx.Tx, event usecase.DomainEvent,
+	data, contextData []byte, dedupID string, clientID, audience any, createdAt time.Time,
 ) error {
 	p := s.payloads.PrepareInline([]payloadstore.Item{{CreatedAt: createdAt, Data: data}})[0]
 	if p.Err != nil {
@@ -219,11 +249,11 @@ func (s *Sink) writeNewShape(ctx context.Context, tx *usecasepgx.DbTx, event use
 		event.EventID(), event.SpecVersion(), event.EventType(),
 		event.Source(), event.Subject(),
 		eventTime(event), nullIfEmpty(event.CorrelationID()), nullIfEmpty(event.CausationID()),
-		dedupID, nullIfEmpty(event.MessageGroup()), nil,
+		dedupID, nullIfEmpty(event.MessageGroup()), clientID,
 		contextData, createdAt,
 	}, p.Row.InsertArgs()...)
 	args = append(args, audience)
-	_, err := tx.Inner().Exec(ctx,
+	_, err := tx.Exec(ctx,
 		`WITH p AS (
 		     INSERT INTO msg_payloads (id, created_at, data, ref, size)
 		     VALUES ($14, $15, $16, $17, $18)
