@@ -170,7 +170,7 @@ must serve needs it, so **dynamic registration is not built** (decision 9).
 client everywhere, the discovery documents say `client_id_metadata_document_supported: false`, and
 the refresh tokens already issued to metadata clients stop working at their next use (the client can
 no longer be resolved). `FC_OAUTH_CLIENT_METADATA_HOSTS` optionally restricts the hosts a document
-may come from (comma-separated host patterns, `*` matching within a label as in `path.Match`, such
+may come from (comma-separated host patterns, `*` matching within one label (patterns and hosts are compared label by label with `path.Match`), such
 as `claude.ai,*.example.com`); empty allows any public host.
 
 `FC_OAUTH_CLIENT_METADATA_ALLOW_LOOPBACK` (development only, off by default) lets a document be
@@ -213,12 +213,14 @@ URLs are compared as strings, never normalised (draft section 3).
   to 5 minutes at least and 24 hours at most (10 minutes when the header gives none; `no-store` and
   `no-cache` count as the minimum). At most 5,000 entries; the oldest is dropped first. An error is
   never cached, but a URL that failed is not fetched again for 30 seconds (the draft allows
-  rate-limiting fetches): requests in that window are answered as unavailable.
+  rate-limiting fetches): requests in that window get the same answer as the failure (invalid stays
+  invalid, unavailable stays unavailable). An invalid document also drops any cached copy.
 - **Failures:** a document that breaks a rule (4.5) or a `4xx` is *invalid*: `invalid_client`
   (at `/oauth/authorize` a `400` page, never a redirect to the client). A timeout, a network error, a
-  `5xx`, the concurrency limit or the retry window is *unavailable*: `/oauth/authorize` answers `503`
+  `5xx`, the concurrency limit or a pause after such a failure is *unavailable*: `/oauth/authorize` answers `503`
   `temporarily_unavailable`, `/oauth/token` the same. A transient failure does not discard a document
-  still cached.
+  still cached: the expired copy is used until a fetch succeeds or finds the document invalid. A
+  host that resolves to a refused address is *invalid*.
 
 ### 4.5 The document
 
@@ -227,7 +229,7 @@ The body is one JSON object (draft sections 4 and 5; MCP's requirements):
 | Member | Rule |
 |---|---|
 | `client_id` | Required; equal to the URL fetched, character for character |
-| `client_name` | Required; 1 to 100 characters after trimming; no control characters |
+| `client_name` | Required; 1 to 100 characters after trimming; no control or formatting characters (Unicode `Cc` and `Cf`, so no right-to-left override that would disguise the name) |
 | `redirect_uris` | Required; 1 to 10 strings; each `https` with a host, or `http` on `127.0.0.1`, `[::1]` or `localhost`; no fragment; at most 500 characters |
 | `grant_types` | Optional, default `["authorization_code"]`; must contain `authorization_code`; only `authorization_code` and `refresh_token` are used, others ignored |
 | `response_types` | Optional, default `["code"]`; must contain `code` |

@@ -114,6 +114,7 @@ func (r *PendingAuthRepository) FindAndConsume(ctx context.Context, stateParam s
 		CodeChallenge:       p.CodeChallenge,
 		CodeChallengeMethod: p.CodeChallengeMethod,
 		Nonce:               p.Nonce,
+		Resource:            p.Resource,
 		CreatedAt:           createdAt,
 	}, nil
 }

@@ -106,6 +106,11 @@ type OAuthClient struct {
 	// ApplicationIDs) instead of identity-only tokens. Trusted first-party
 	// clients only; mutually exclusive with PortalClientID.
 	APIAccess bool `json:"apiAccess"`
+	// MetadataDocument marks a client resolved from a Client ID Metadata
+	// Document (docs/mcp-auth-spec.md section 4): ClientID is its URL, it is
+	// public, its redirect URIs are compared exactly (a loopback one on any
+	// port), and it is never stored. Never set on a stored client.
+	MetadataDocument bool `json:"-"`
 	// IDTokenSignedResponseAlg is the algorithm that signs this client's ID tokens
 	// (oauth_clients.id_token_signed_response_alg). "" means RS256.
 	IDTokenSignedResponseAlg string    `json:"idTokenSignedResponseAlg,omitempty"`

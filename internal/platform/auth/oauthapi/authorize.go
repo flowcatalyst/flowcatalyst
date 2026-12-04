@@ -15,17 +15,21 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/clientmetadata"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/grantstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/ratelimit"
 )
 
-// RegisterAuthorizeRoutes mounts GET /oauth/authorize. It MUST be mounted
+// RegisterAuthorizeRoutes mounts GET /oauth/authorize and the consent page of
+// metadata clients (GET and POST /oauth/consent). It MUST be mounted
 // OUTSIDE the session-auth middleware: an absent/expired session is a
 // redirect-to-login case here, not a 401.
 func (s *State) RegisterAuthorizeRoutes(r chi.Router) {
 	r.Get("/oauth/authorize", s.Authorize)
+	r.Get("/oauth/consent", s.ConsentPage)
+	r.Post("/oauth/consent", s.ConsentAnswer)
 }
 
 // Authorize is GET /oauth/authorize (OAuth2 authorization-code flow with
@@ -65,10 +69,12 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 	// is unregistered, we MUST NOT auto-redirect the user-agent to that URI
 	// (open-redirect / phishing vector). Until redirect_uri is matched against
 	// the client's registered set, every failure is a direct 4xx, not a bounce.
-	client, err := s.OAuthClients.FindByClientID(r.Context(), clientID)
+	client, err := s.findClient(r.Context(), clientID)
 	switch {
 	case err != nil:
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "Internal error")
+		// A metadata client whose document is unacceptable is a 400 page,
+		// never a redirect: its redirect_uris are not to be trusted.
+		clientLookupError(err, http.StatusBadRequest).write(w)
 		return
 	case client == nil:
 		writeOAuthError(w, http.StatusBadRequest, "unauthorized_client", "Unknown client")
@@ -117,7 +123,9 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 		s.errorRedirect(w, r, redirectURI, "invalid_request", "Only the S256 code_challenge_method is supported", stateParam)
 		return
 	}
-	if scope != "" {
+	// A metadata client registers no scopes: what it asks for is intersected
+	// with the person's permissions and shown on the consent page.
+	if scope != "" && !client.MetadataDocument {
 		if invalid := invalidScopes(scope, client.Scopes); len(invalid) > 0 {
 			s.errorRedirect(w, r, redirectURI, "invalid_scope", "Invalid scope(s): "+strings.Join(invalid, ", "), stateParam)
 			return
@@ -130,6 +138,10 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 	resource, rerr := s.requestedResource(r.Context(), q["resource"])
 	if rerr != nil {
 		s.errorRedirect(w, r, redirectURI, rerr.Code, derefOr(rerr.Description, ""), stateParam)
+		return
+	}
+	if resource == nil && client.MetadataDocument {
+		s.errorRedirect(w, r, redirectURI, "invalid_target", "A client identified by a metadata document must name the resource it wants a token for", stateParam)
 		return
 	}
 	if resource != nil && !resourceAllowedFor(client, resource) {
@@ -164,6 +176,20 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 
 	// Authenticated, fresh session → issue the code immediately.
 	if !forceLogin && sessOK && !sessionStale {
+		if client.MetadataDocument {
+			// Never a code without the person's consent, given each time
+			// (docs/mcp-auth-spec.md section 4.6).
+			if prompt == "none" {
+				s.errorRedirect(w, r, redirectURI, "consent_required", "This client needs the person's consent each time", stateParam)
+				return
+			}
+			s.startConsent(w, r, consentRequest{
+				client: client, subject: sessSubject, authTime: sessIssuedAt, resource: resource,
+				scope: scope, redirectURI: redirectURI, state: stateParam, nonce: nonce,
+				codeChallenge: codeChallenge, codeChallengeMethod: codeChallengeMethod,
+			})
+			return
+		}
 		code := grantstore.NewAuthorizationCode(randomString(64), ids.OAuthClientID(clientID), sessSubject, redirectURI)
 		code.Scope = strPtrOrNil(scope)
 		code.Nonce = strPtrOrNil(nonce)
@@ -313,6 +339,9 @@ func (s *State) refuseEmptyResourceGrant(w http.ResponseWriter, r *http.Request,
 // built-in fcdev client ONLY (keyed on its fixed client_id, so no other
 // client, however it is registered in the console, can use it).
 func redirectAllowed(client *auth.OAuthClient, redirectURI string) bool {
+	if client.MetadataDocument {
+		return clientmetadata.RedirectAllowed(redirectURI, client.RedirectURIs)
+	}
 	if MatchRedirectURI(redirectURI, client.RedirectURIs) {
 		return true
 	}

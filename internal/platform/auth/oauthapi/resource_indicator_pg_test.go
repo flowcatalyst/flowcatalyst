@@ -59,14 +59,15 @@ func newResourceFixture(t *testing.T, client *auth.OAuthClient) *resourceFixture
 	roles := roledomain.NewRepository(pool)
 	uow := testpg.NewUoW(t)
 	testpg.EnsureApplication(t, "resind")
+	uniq := t.Name() + "-" + randomSuffix(t)[:8]
 	shopEv, err := usecaseop.Run(testpg.AnchorCtx(), uow, roleops.CreateRole(roles),
-		roleops.CreateCommand{ApplicationCode: "resind", RoleName: "shop-" + t.Name(), DisplayName: "Shop"}, testpg.TestEC())
+		roleops.CreateCommand{ApplicationCode: "resind", RoleName: "shop-" + uniq, DisplayName: "Shop"}, testpg.TestEC())
 	require.NoError(t, err)
 	otherEv, err := usecaseop.Run(testpg.AnchorCtx(), uow, roleops.CreateRole(roles),
-		roleops.CreateCommand{ApplicationCode: "resind", RoleName: "platform-" + t.Name(), DisplayName: "Platform"}, testpg.TestEC())
+		roleops.CreateCommand{ApplicationCode: "resind", RoleName: "platform-" + uniq, DisplayName: "Platform"}, testpg.TestEC())
 	require.NoError(t, err)
 	userEv, err := usecaseop.Run(testpg.AnchorCtx(), uow, principalops.CreateUser(principals),
-		principalops.CreateCommand{Email: "res-" + t.Name() + "@token.test", Scope: "ANCHOR"}, testpg.TestEC())
+		principalops.CreateCommand{Email: "res-" + uniq + "@token.test", Scope: "ANCHOR"}, testpg.TestEC())
 	require.NoError(t, err)
 	_, err = usecaseop.Run(testpg.AnchorCtx(), uow, principalops.AssignRoles(principals, roles),
 		principalops.AssignRolesCommand{UserID: userEv.UserID, Roles: []string{shopEv.Name, otherEv.Name}}, testpg.TestEC())

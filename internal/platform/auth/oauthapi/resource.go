@@ -117,10 +117,14 @@ func checkBoundResource(s *State, bound *string, requested []string) *oauthError
 	return nil
 }
 
-// resourceAllowedFor is the rule of spec section 3.2 for a registered client
-// in a person's name: only a client flagged apiAccess, and only for an
-// application among its applicationIds when it has any.
+// resourceAllowedFor is the rule of spec section 3.2 in a person's name: a
+// metadata client always (the person consents), a registered client only
+// when flagged apiAccess, and only for an application among its
+// applicationIds when it has any.
 func resourceAllowedFor(client *auth.OAuthClient, res *oauthresource.Resource) bool {
+	if client != nil && client.MetadataDocument {
+		return true // after the person's consent (section 4.6)
+	}
 	if client == nil || !client.APIAccess {
 		return false
 	}

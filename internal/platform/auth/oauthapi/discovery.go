@@ -156,7 +156,3 @@ func (s *State) JWKS(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, JWKSResponse{Keys: keys})
 }
-
-// clientMetadataEnabled reports whether a client_id may be the URL of a Client
-// ID Metadata Document. Not built yet.
-func (s *State) clientMetadataEnabled() bool { return false }

@@ -31,6 +31,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/clientmetadata"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/grantstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/identityprovider"
@@ -152,6 +153,13 @@ type State struct {
 	// Optional: nil answers every resource other than the platform's own with
 	// invalid_target.
 	Resources ResourceFinder
+	// ClientMetadata resolves clients identified by a Client ID Metadata
+	// Document (docs/mcp-auth-spec.md section 4). Nil, or switched off, and a
+	// URL client_id is an unknown client.
+	ClientMetadata *clientmetadata.Resolver
+	// Consents holds the pending consents of metadata clients between
+	// /oauth/authorize and /oauth/consent. Required when ClientMetadata is on.
+	Consents ConsentStore
 	// BaseURL is the external issuer/base URL the discovery document
 	// advertises its endpoint URLs from (e.g. https://flowcatalyst.example).
 	BaseURL string
@@ -405,7 +413,7 @@ func (s *State) Token(w http.ResponseWriter, r *http.Request) {
 // clientExists reports whether clientID resolves to a client. A lookup error
 // counts as "no": the later authentication step surfaces it exactly as before.
 func (s *State) clientExists(ctx context.Context, clientID string) bool {
-	c, err := s.OAuthClients.FindByClientID(ctx, clientID)
+	c, err := s.findClient(ctx, clientID)
 	return err == nil && c != nil
 }
 
@@ -423,9 +431,9 @@ func (s *State) authenticateClient(r *http.Request, clientIDBody, clientSecretBo
 		clientSecret = clientSecretBody
 	}
 
-	client, err := s.OAuthClients.FindByClientID(r.Context(), clientID)
+	client, err := s.findClient(r.Context(), clientID)
 	if err != nil {
-		return nil, newOAuthError(http.StatusInternalServerError, "server_error", "")
+		return nil, clientLookupError(err, http.StatusUnauthorized)
 	}
 	if client == nil {
 		return nil, newOAuthError(http.StatusUnauthorized, "invalid_client", "Unknown client")
@@ -1095,7 +1103,7 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 	// from the CURRENT principal, so role changes take effect on refresh.
 	refreshClient := authenticatedClient
 	if refreshClient == nil && stored.OAuthClientID != nil {
-		if c, cerr := s.OAuthClients.FindByClientID(r.Context(), *stored.OAuthClientID); cerr == nil {
+		if c, cerr := s.findClient(r.Context(), *stored.OAuthClientID); cerr == nil {
 			refreshClient = c
 		}
 	}

@@ -113,7 +113,7 @@ func (s *State) userinfoClient(r *http.Request, azp *string) *auth.OAuthClient {
 	if azp == nil || *azp == "" || s.OAuthClients == nil {
 		return nil
 	}
-	c, err := s.OAuthClients.FindByClientID(r.Context(), *azp)
+	c, err := s.findClient(r.Context(), *azp)
 	if err != nil {
 		return nil
 	}

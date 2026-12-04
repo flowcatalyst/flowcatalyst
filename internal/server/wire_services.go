@@ -22,6 +22,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/appupdate"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/clientmetadata"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/grantstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/login"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/loginbackoff"
@@ -201,26 +202,36 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 			return repos.principalRepo.LookupVersion(ctx, ids.PrincipalID(principalID))
 		},
 	)
+	if cfg.OAuthClientMetadataDocuments && cfg.OAuthClientMetadataAllowLoopback {
+		slog.Warn("FC_OAUTH_CLIENT_METADATA_ALLOW_LOOPBACK is on: client metadata documents may be fetched over http from this machine; development only")
+	}
 	svcs.oauthTokenEP = &oauthapi.State{
 		// Records rotation-overlap secret use for the client drawer's status line.
 		OAuthClientWrites: repos.authRepo.OAuthClients,
 		// Persists the lazy migration of a verified client secret to its
 		// hashed:v1: form.
-		SecretRewrites:               repos.authRepo.OAuthClients,
-		OAuthClients:                 repos.authRepo.OAuthClients,
-		Principals:                   repos.principalRepo,
-		RevokeAnyClient:              !cfg.OAuthRevokeEnforceClient,
-		IntrospectClientAuthOnly:     cfg.OAuthIntrospectClientAuthOnly,
-		PortalIdentities:             repos.portalIdentityRepo,
-		PortalApps:                   repos.portalAppRepo,
-		Auth:                         svcs.authSvc,
-		FcdevRefreshTTL:              time.Duration(cfg.FcdevLoginRefreshTTLSecs) * time.Second,
-		AuthCodes:                    grantstore.NewAuthorizationCodeRepository(pool),
-		RefreshTokens:                grantstore.NewRefreshTokenRepository(pool),
-		PendingAuth:                  grantstore.NewPendingAuthRepository(pool),
-		Encryption:                   svcs.encSvc,
-		BaseURL:                      cfg.JWTIssuer,
-		Resources:                    oauthresource.NewRepository(pool),
+		SecretRewrites:           repos.authRepo.OAuthClients,
+		OAuthClients:             repos.authRepo.OAuthClients,
+		Principals:               repos.principalRepo,
+		RevokeAnyClient:          !cfg.OAuthRevokeEnforceClient,
+		IntrospectClientAuthOnly: cfg.OAuthIntrospectClientAuthOnly,
+		PortalIdentities:         repos.portalIdentityRepo,
+		PortalApps:               repos.portalAppRepo,
+		Auth:                     svcs.authSvc,
+		FcdevRefreshTTL:          time.Duration(cfg.FcdevLoginRefreshTTLSecs) * time.Second,
+		AuthCodes:                grantstore.NewAuthorizationCodeRepository(pool),
+		RefreshTokens:            grantstore.NewRefreshTokenRepository(pool),
+		PendingAuth:              grantstore.NewPendingAuthRepository(pool),
+		Encryption:               svcs.encSvc,
+		BaseURL:                  cfg.JWTIssuer,
+		Resources:                oauthresource.NewRepository(pool),
+		ClientMetadata: clientmetadata.New(clientmetadata.Config{
+			Enabled:        cfg.OAuthClientMetadataDocuments,
+			Hosts:          cfg.OAuthClientMetadataHosts,
+			AllowLoopback:  cfg.OAuthClientMetadataAllowLoopback,
+			PlatformOrigin: issuerOrigin(cfg.JWTIssuer),
+		}),
+		Consents:                     grantstore.NewConsentRepository(pool),
 		LoginAttempts:                repos.loginAttemptRepo,
 		Mappings:                     repos.edmRepo,
 		IdentityProviders:            repos.idpRepo,

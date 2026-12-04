@@ -323,6 +323,18 @@ type EnvCfg struct {
 	// default false): /oauth/introspect refuses Bearer authentication.
 	OAuthIntrospectClientAuthOnly bool
 
+	// OAuthClientMetadataDocuments (FC_OAUTH_CLIENT_METADATA_DOCUMENTS, default
+	// off): a client_id that is an https URL names a Client ID Metadata
+	// Document (docs/mcp-auth-spec.md section 4). Off, such a client is unknown.
+	OAuthClientMetadataDocuments bool
+	// OAuthClientMetadataHosts (FC_OAUTH_CLIENT_METADATA_HOSTS, comma-separated
+	// host patterns; empty = any public host): the hosts a document may come from.
+	OAuthClientMetadataHosts []string
+	// OAuthClientMetadataAllowLoopback (FC_OAUTH_CLIENT_METADATA_ALLOW_LOOPBACK,
+	// default off, development only): a document may be fetched over http from
+	// a loopback host.
+	OAuthClientMetadataAllowLoopback bool
+
 	// OIDCRejectUnverifiedEmail (FC_OIDC_REJECT_UNVERIFIED_EMAIL, default
 	// false): refuse an SSO login when the IdP sends email_verified=false.
 	OIDCRejectUnverifiedEmail bool
@@ -612,6 +624,10 @@ func LoadEnv() EnvCfg {
 
 		OAuthRevokeEnforceClient:      envBool("FC_OAUTH_REVOKE_ENFORCE_CLIENT", true),
 		OAuthIntrospectClientAuthOnly: envBool("FC_OAUTH_INTROSPECT_CLIENT_AUTH_ONLY", false),
+
+		OAuthClientMetadataDocuments:     envBool("FC_OAUTH_CLIENT_METADATA_DOCUMENTS", false),
+		OAuthClientMetadataHosts:         envHostList("FC_OAUTH_CLIENT_METADATA_HOSTS"),
+		OAuthClientMetadataAllowLoopback: envBool("FC_OAUTH_CLIENT_METADATA_ALLOW_LOOPBACK", false),
 
 		OIDCRejectUnverifiedEmail: envBool("FC_OIDC_REJECT_UNVERIFIED_EMAIL", false),
 		OIDCIssuerPatternStrict:   envBool("FC_OIDC_ISSUER_PATTERN_STRICT", false),
@@ -940,6 +956,18 @@ func envBool(key string, def bool) bool {
 		}
 	}
 	return def
+}
+
+// envHostList reads a comma-separated list of host patterns, lower-cased, the
+// empty ones dropped.
+func envHostList(key string) []string {
+	var out []string
+	for h := range strings.SplitSeq(os.Getenv(key), ",") {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func envBoolAlias(key, alias string, def bool) bool {
