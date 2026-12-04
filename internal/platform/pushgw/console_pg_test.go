@@ -9,6 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flowcatalyst/framework/go/database"
+	"github.com/flowcatalyst/framework/go/push"
+
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 )
 
@@ -154,6 +157,25 @@ func TestPGLogRecent(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, beta, 1)
 	assert.Equal(t, "thing.moved", beta[0].Type)
+
+	// retention moves the edge and deletes nothing: the rows at or below it stay in the table
+	// until their partition is dropped, and the console shows them no more. Prune keeps the
+	// newest push (beta's), so every alpha push is behind the edge.
+	db, err := database.Open(t.Context(), "main", w.url)
+	require.NoError(t, err)
+	t.Cleanup(db.Close)
+	removed, err := push.NewPostgresLog(db).Prune(t.Context(), time.Now().Add(48*time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), removed)
+	var kept int
+	require.NoError(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM fw_push_log`).Scan(&kept))
+	assert.Equal(t, 4, kept, "nothing was deleted")
+	gone, err := log.Recent(t.Context(), LogQuery{Application: "alpha"})
+	require.NoError(t, err)
+	assert.Empty(t, gone, "a row at or below the retention edge is not shown")
+	beta, err = log.Recent(t.Context(), LogQuery{Application: "beta"})
+	require.NoError(t, err)
+	assert.Len(t, beta, 1, "the newest push is kept")
 }
 
 func TestTraceWindows(t *testing.T) {

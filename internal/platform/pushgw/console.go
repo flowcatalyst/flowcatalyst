@@ -165,13 +165,16 @@ func (q LogQuery) limit() int {
 	return q.Limit
 }
 
-// PGLog reads fw_push_log (the A1 driver) by SQL.
+// PGLog reads fw_push_log (the A1 driver) by SQL. The table is partitioned by day and retention
+// deletes nothing: it moves the edge fw_push_log_head.trimmed_id, and a row at or below the edge
+// is no longer kept, so it is not shown (push contract amendment 18). The rows go when the
+// partition manager drops their day.
 type PGLog struct{ Pool *pgxpool.Pool }
 
 // Recent implements LogReader.
 func (l PGLog) Recent(ctx context.Context, q LogQuery) ([]LogRow, error) {
 	args := []any{q.Application + ":%"}
-	where := []string{`topic LIKE $1`}
+	where := []string{`topic LIKE $1`, `id > coalesce((SELECT trimmed_id FROM fw_push_log_head), 0)`}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(cond, len(args)))
