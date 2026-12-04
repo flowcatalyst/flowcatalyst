@@ -291,9 +291,26 @@ What the platform does today, from its source:
 | 6 | reported in section 8; nothing changed |
 | 7 to 9 | not built (wanted, not blocking) |
 
-The Java and Rust platform ports mirror the migrations (`docs/large-table-schema-changes.md` rule 6) and
-the fan-out rule; until they do, a port's fan-out would deliver an addressed event to every matching
-subscription.
+### 9.1 The Java platform, and how the two ship together
+
+The Java platform (`flowcatalyst-javalin`, in use beside Go; the owner, 2026-12-04) mirrors migrations
+137 and 138 as its Flyway `V49` and `V50`, statement for statement and idempotent, so either platform
+may run them first on the shared database (`docs/large-table-schema-changes.md` rule 6). Its fan-out
+has the same audience rule (`Subscription#matchesAudience` in `io.flowcatalyst.stream.FanOut`), with a
+test and a mutation check; its ledger is `docs/go-mirror/2026-12-04-client-lifecycle-audience.md` there.
+The Rust port is not in use and mirrors nothing.
+
+**Order of release.** The Java build with the audience rule is released **before, or with,** the Go
+release that writes addressed events (item 2). A Java build without the rule, run against a database
+where Go has written addressed events (a rollback from Go to Java), would deliver each announcement to
+every subscription to `platform:lifecycle:client:changed`, whatever its application: another
+application would learn which clients changed. Migration 138 and V50 add the same nullable column, so
+the schema step is the same whichever platform deploys first.
+
+**What Java does not do.** It does not serve the read (section 3) and does not write the announcement
+(section 4.2): a change made through the Java platform (a suspension, an enabling) raises no revision
+and announces nothing, and an application sees it only when it next reads the answer from Go. Mirroring
+those, and items 3 to 5, is further Java work.
 
 ## 10. Answers to the contract's open questions about the platform (its section 20)
 
