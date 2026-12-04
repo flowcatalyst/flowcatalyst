@@ -58,6 +58,12 @@ import (
 //     the account's webhook credentials (SIGNING_SECRET, WEBHOOK_AUTH_TOKEN)
 //     and APP_KEY, in place for existing keys, appended otherwise.
 //
+// With --framework (an application on the FlowCatalyst framework,
+// docs/fcdev-apps-spec.md) step 6 writes the framework's keys to
+// <root>/config/secrets.local.yaml instead, after provisioning a login client
+// and the application's database (init_framework.go); an existing application
+// is then brought up to date rather than refused.
+//
 // An application that already exists is refused, as before; with
 // --regenerate-signing-secret its service account's signing secret is
 // replaced instead and only that is written.
@@ -94,14 +100,31 @@ writes nothing. For an application that exists without its signing secret in
 .env, --regenerate-signing-secret replaces the service account's signing
 secret and writes the new one: any running copy of the application that
 verifies with the old secret refuses every delivery until it is restarted
-with the new one.`,
+with the new one.
+
+--framework is for an application built on the FlowCatalyst framework, which
+reads no .env. Run from (or --root at) the application's repository; init
+refuses, before creating anything, unless git ignores
+config/secrets.local.yaml. It writes, instead of .env, into that file (merged,
+secrets never printed): flowcatalyst.base-url, flowcatalyst.application,
+flowcatalyst.client-id, flowcatalyst.client-secret,
+flowcatalyst.receivers.signing-secret, flowcatalyst.receivers.bearer-token,
+auth.issuer, auth.client-id, auth.public-base-url and, unless --no-app-db,
+database.instances.main.url, .username and .password. It provisions a PUBLIC
+login client with the redirect URI {--app-url}/auth/callback and creates a
+role and database named after the code ('-' as '_') on the server the
+platform's database is on (never in the platform's own database). For an
+application that exists it reuses the login client and the database, keeps a
+password that still logs in, and names the service-account secrets the file
+lacks; --regenerate-signing-secret writes a new signing secret.
+flowcatalyst.enabled is not written.`,
 		RunE: runInit,
 	}
 	cmd.Flags().String("database-url", envStrDefault("FC_DATABASE_URL", ""), "Postgres URL (defaults to local embedded)")
 	cmd.Flags().String("embedded-db-path", envStrDefault("FC_EMBEDDED_DB_PATH", defaultEmbeddedPath()), "embedded Postgres data directory (the app key is read from / persisted beside it, as `fcdev start` does)")
 	addEmbeddedDBPasswordFlag(cmd)
 	cmd.Flags().Bool("yes", false, "non-interactive — fail if any required value is missing from flags")
-	cmd.Flags().String("root", ".", "project root for the .env write")
+	cmd.Flags().String("root", ".", "project root for the .env write (with --framework: the application's repository, holding config/secrets.local.yaml)")
 
 	// admin
 	cmd.Flags().String("admin-email", envStrDefault("FC_BOOTSTRAP_ADMIN_EMAIL", ""), "anchor admin email")
@@ -113,14 +136,19 @@ with the new one.`,
 	cmd.Flags().String("app-type", "APPLICATION", "application type: APPLICATION or INTEGRATION")
 	cmd.Flags().String("description", "", "application description (optional)")
 	cmd.Flags().String("default-base-url", "", "application's deployed base URL (optional)")
-	cmd.Flags().Bool("regenerate-signing-secret", false, "for an application --code that already exists: replace its service account's signing secret and write the new one to .env (a running copy of the application verifying with the old secret refuses deliveries until restarted with the new one)")
+	cmd.Flags().Bool("regenerate-signing-secret", false, "for an application --code that already exists: replace its service account's signing secret and write the new one to .env (with --framework: to flowcatalyst.receivers.signing-secret) (a running copy of the application verifying with the old secret refuses deliveries until restarted with the new one)")
 
 	// default client
 	cmd.Flags().String("client-identifier", "default", "default client identifier")
 	cmd.Flags().String("client-name", "Default Client", "default client display name")
 
 	// .env target
-	cmd.Flags().String("api-base-url", "http://localhost:8080", "API base URL written to FLOWCATALYST_BASE_URL")
+	cmd.Flags().String("api-base-url", "http://localhost:8080", "API base URL written to FLOWCATALYST_BASE_URL (with --framework: flowcatalyst.base-url and auth.issuer)")
+
+	// an application on the FlowCatalyst framework (docs/fcdev-apps-spec.md)
+	cmd.Flags().Bool("framework", false, "the application is built on the FlowCatalyst framework: write the framework's keys to <root>/"+secretsLocalRel+" instead of .env, provision a login client for --app-url and create the application's database (refused unless git ignores the file)")
+	cmd.Flags().String("app-url", "", "with --framework: the application's local origin, e.g. http://localhost:8091 (auth.public-base-url; the login client's redirect URI is {app-url}"+frameworkLoginCallbackPath+")")
+	cmd.Flags().Bool("no-app-db", false, "with --framework: do not create the application's database and role on fcdev's PostgreSQL, and write no database.* key")
 	return cmd
 }
 
@@ -128,6 +156,27 @@ func runInit(cmd *cobra.Command, _ []string) error {
 	get := func(k string) string { v, _ := cmd.Flags().GetString(k); return v }
 	getBool := func(k string) bool { v, _ := cmd.Flags().GetBool(k); return v }
 	out := cmd.OutOrStdout()
+
+	// --framework: the secrets file must be git-ignored before anything is
+	// created (the platform shows the secrets once, into that file).
+	framework := getBool("framework")
+	if !framework && (get("app-url") != "" || getBool("no-app-db")) {
+		return errors.New("--app-url and --no-app-db apply only with --framework")
+	}
+	if framework {
+		warning, err := checkSecretsIgnored(get("root"))
+		if err != nil {
+			return err
+		}
+		if warning != "" {
+			_, _ = fmt.Fprintln(out, "warning: "+warning)
+		}
+		if v := get("app-url"); v != "" {
+			if _, err := checkAppOrigin(v); err != nil {
+				return err
+			}
+		}
+	}
 
 	dbURL := get("database-url")
 	if dbURL == "" {
@@ -209,10 +258,39 @@ func runInit(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	var fwIn frameworkInit
+	if framework {
+		if err := checkFrameworkCode(appCode); err != nil {
+			return err
+		}
+		raw, err := prompt(stdin, get("app-url"), "Application's local URL (e.g. http://localhost:8091)", "", getBool("yes"))
+		if err != nil {
+			return err
+		}
+		origin, err := checkAppOrigin(raw)
+		if err != nil {
+			return err
+		}
+		appDB := !getBool("no-app-db")
+		if appDB {
+			if _, err := appDatabaseName(appCode); err != nil {
+				return err
+			}
+		}
+		fwIn = frameworkInit{
+			regenerate: getBool("regenerate-signing-secret"), embeddedDBPath: get("embedded-db-path"),
+			root: get("root"), apiBaseURL: get("api-base-url"), appOrigin: origin, appDB: appDB,
+		}
+	}
 	appRepo := application.NewRepository(pool)
 	existing, err := appRepo.FindByCode(ctx, appCode)
 	if err != nil {
 		return fmt.Errorf("lookup application: %w", err)
+	}
+	if existing != nil && framework {
+		_, _ = fmt.Fprintf(out, "→ application %q already exists (id=%s): its login client, database and the keys fcdev can still read are brought up to date\n", existing.Code, existing.ID)
+		fwIn.app = existing
+		return initFrameworkApp(ctx, out, pool, fwIn)
 	}
 	if existing != nil {
 		if !getBool("regenerate-signing-secret") {
@@ -277,6 +355,11 @@ func runInit(cmd *cobra.Command, _ []string) error {
 		provisioned.ServiceAccountCode, appCode)
 	_, _ = fmt.Fprintf(out, "  → OAuth client minted (id=%s)\n", provisioned.OAuthClientRowID)
 	publicClientID := provisioned.OAuthClientID
+
+	if framework {
+		fwIn.app, fwIn.provisioned = app, &provisioned
+		return initFrameworkApp(ctx, out, pool, fwIn)
+	}
 
 	// ── 6. Write .env ──────────────────────────────────────────────────
 	updates := [][2]string{
@@ -359,23 +442,42 @@ To start over instead, pick a different code or run `+"`fcdev fresh`",
 // the signing secret changes: the OAuth client and the webhook token stay as
 // they are.
 func regenerateAppSigningSecret(ctx context.Context, out io.Writer, pool *pgxpool.Pool, app *application.Application, embeddedDBPath, envPath string) error {
+	secret, err := regenerateSigningSecret(ctx, out, pool, app, embeddedDBPath, envPath)
+	if err != nil {
+		return err
+	}
+	if err := writeEnvUpdates(out, envPath, [][2]string{{envSigningSecret, secret}}); err != nil {
+		return fmt.Errorf("write .env: %w", err)
+	}
+	_, _ = fmt.Fprintln(out)
+	_, _ = fmt.Fprintf(out, "✓ %s written to %s for application %q.\n", envSigningSecret, envPath, app.Code)
+	_, _ = fmt.Fprintln(out, "  Restart any running copy of the application so it verifies with the new secret.")
+	_, _ = fmt.Fprintln(out, "  The client id and secret and the webhook token were not changed or written.")
+	return nil
+}
+
+// regenerateSigningSecret replaces the signing secret of the application's
+// service account (the console's "Regenerate secret") and returns the new
+// one. target names the file it is for, in the error when there is nothing
+// to regenerate.
+func regenerateSigningSecret(ctx context.Context, out io.Writer, pool *pgxpool.Pool, app *application.Application, embeddedDBPath, target string) (string, error) {
 	// The signing secret is stored encrypted under the app key the running
 	// fcdev uses; resolve it the same way, before the repository reads it.
 	if _, err := resolveAppKey(embeddedDBPath); err != nil {
-		return fmt.Errorf("resolve app key: %w", err)
+		return "", fmt.Errorf("resolve app key: %w", err)
 	}
 	saRepo := serviceaccount.NewRepository(pool)
 	sa, err := appServiceAccount(ctx, pool, saRepo, app)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if sa == nil {
-		return fmt.Errorf("application %q has no service account to regenerate the signing secret of (its service principal %v has none); nothing was written to %s",
-			app.Code, deref(app.ServiceAccountID), envPath)
+		return "", fmt.Errorf("application %q has no service account to regenerate the signing secret of (its service principal %v has none); nothing was written to %s",
+			app.Code, deref(app.ServiceAccountID), target)
 	}
 	actor, err := bootstrapActor(ctx, pool)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var secret string
 	if _, err := usecaseop.Run(ctx, usecasepgx.New(pool, platformsink.New()),
@@ -385,17 +487,10 @@ func regenerateAppSigningSecret(ctx context.Context, out io.Writer, pool *pgxpoo
 			Disclose:         func(plaintext string) { secret = plaintext },
 		},
 		usecase.NewExecutionContext(actor)); err != nil {
-		return fmt.Errorf("regenerate signing secret: %w", err)
+		return "", fmt.Errorf("regenerate signing secret: %w", err)
 	}
 	_, _ = fmt.Fprintf(out, "  → signing secret of service account \"%s\" regenerated; the old one no longer verifies\n", sa.Code)
-	if err := writeEnvUpdates(out, envPath, [][2]string{{envSigningSecret, secret}}); err != nil {
-		return fmt.Errorf("write .env: %w", err)
-	}
-	_, _ = fmt.Fprintln(out)
-	_, _ = fmt.Fprintf(out, "✓ %s written to %s for application %q.\n", envSigningSecret, envPath, app.Code)
-	_, _ = fmt.Fprintln(out, "  Restart any running copy of the application so it verifies with the new secret.")
-	_, _ = fmt.Fprintln(out, "  The client id and secret and the webhook token were not changed or written.")
-	return nil
+	return secret, nil
 }
 
 // appServiceAccount finds the service account behind the application's

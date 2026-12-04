@@ -278,9 +278,33 @@ that already exists and writes nothing; for such an application,
 `fcdev init --code <code> --regenerate-signing-secret` replaces its signing
 secret and writes the new one (a running copy of the application verifying
 with the old one refuses deliveries until restarted with the new `.env`).
-An application built on the Go framework reads its own names
-(`FLOWCATALYST_APPLICATION`, `FLOWCATALYST_RECEIVERS_SIGNING_SECRET`,
-`FLOWCATALYST_RECEIVERS_BEARER_TOKEN`); map them from these.
+
+**An application built on the FlowCatalyst framework** reads no `.env`: it
+reads `config/*.yaml`, the environment and, when `APP_ENV` is `local` or
+`test`, `config/secrets.local.yaml`. For it, run init with `--framework`
+(`--root` is the application's repository, `.` by default):
+
+```sh
+fcdev init --framework --code orders --name Orders --app-url http://localhost:8091
+```
+
+That writes the framework's keys to `config/secrets.local.yaml` instead of
+`.env` (merged into the file, secrets never printed): `flowcatalyst.base-url`,
+`flowcatalyst.application`, `flowcatalyst.client-id`,
+`flowcatalyst.client-secret`, `flowcatalyst.receivers.signing-secret`,
+`flowcatalyst.receivers.bearer-token`, `auth.issuer`, `auth.client-id`,
+`auth.public-base-url` and `database.instances.main.url`, `.username` and
+`.password`. It also provisions a PUBLIC login client whose redirect URI is
+`{--app-url}/auth/callback`, and creates a database and role of the
+application's own (its code with `-` as `_`) on fcdev's PostgreSQL, never the
+platform's `flowcatalyst` database (`--no-app-db` skips that). Init refuses,
+before creating anything, when git does not ignore
+`config/secrets.local.yaml`. Run again for an application that exists, it
+reuses the login client, keeps a database password that still logs in and
+names any service-account secret the file lacks (`--regenerate-signing-secret`
+writes a new signing secret). It does not set `flowcatalyst.enabled`: switch
+the platform on in the application. Details: `docs/fcdev-apps-spec.md`.
+
 Those credentials are provisioned exactly like an
 application service account made in the admin UI: they carry the
 `platform:application-service` role and are confined to that one
