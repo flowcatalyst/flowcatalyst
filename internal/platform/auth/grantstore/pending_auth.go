@@ -29,7 +29,9 @@ type PendingAuth struct {
 	CodeChallenge       *string
 	CodeChallengeMethod *string
 	Nonce               *string
-	CreatedAt           time.Time
+	// Resource is the requested resource (RFC 8707), as the request gave it.
+	Resource  *string
+	CreatedAt time.Time
 }
 
 type pendingAuthPayload struct {
@@ -39,6 +41,7 @@ type pendingAuthPayload struct {
 	CodeChallenge       *string `json:"codeChallenge"`
 	CodeChallengeMethod *string `json:"codeChallengeMethod"`
 	Nonce               *string `json:"nonce"`
+	Resource            *string `json:"resource,omitempty"`
 	CreatedAt           string  `json:"createdAt"`
 }
 
@@ -63,6 +66,7 @@ func (r *PendingAuthRepository) Insert(ctx context.Context, stateParam string, p
 		CodeChallenge:       p.CodeChallenge,
 		CodeChallengeMethod: p.CodeChallengeMethod,
 		Nonce:               p.Nonce,
+		Resource:            p.Resource,
 		CreatedAt:           p.CreatedAt.Format(time.RFC3339Nano),
 	})
 	if err != nil {

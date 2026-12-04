@@ -35,6 +35,7 @@ import (
 	functionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mfa"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/notify"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/email"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
@@ -219,6 +220,7 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 		PendingAuth:                  grantstore.NewPendingAuthRepository(pool),
 		Encryption:                   svcs.encSvc,
 		BaseURL:                      cfg.JWTIssuer,
+		Resources:                    oauthresource.NewRepository(pool),
 		LoginAttempts:                repos.loginAttemptRepo,
 		Mappings:                     repos.edmRepo,
 		IdentityProviders:            repos.idpRepo,

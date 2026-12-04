@@ -466,6 +466,20 @@ func (s *AuthService) GenerateAccessTokenWithScopeFor(p *principal.Principal, sc
 	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, scope, true, clientID)
 }
 
+// GenerateResourceAccessToken mints an authority-bearing access token
+// (TokenUseAPI) bound to one protected resource (RFC 8707,
+// docs/mcp-auth-spec.md section 3.3): aud is the resource's canonical URI and
+// not the platform audience, so the platform's own API and every ordinary
+// bearer check refuse it; it is good only at that resource. The caller has
+// narrowed p to the resource's application and computed scope. azp is the
+// OAuth client for an interactive grant, "" for client_credentials.
+func (s *AuthService) GenerateResourceAccessToken(p *principal.Principal, scope []string, azp, resource string) (string, error) {
+	if resource == "" || resource == s.config.Audience {
+		return "", errors.New("a resource token needs a resource other than the platform")
+	}
+	return s.mintAccessTokenFor(subjectOf(p), s.config.AccessTokenExpirySecs, scope, true, azp, resource)
+}
+
 // GenerateIdentityAccessToken mints the access token an interactive login
 // (authorization_code / its refresh) must return per OAuth2 §5.1, marked
 // TokenUseIdentity and stripped of ALL authority — no scope, roles,
@@ -551,6 +565,11 @@ func (s *AuthService) generateTokenWithExpiry(p *principal.Principal, expirySecs
 // mintAccessToken is generateTokenWithExpiry for any subject. An authoritative
 // token needs a principal to read authority from; a portal identity has none.
 func (s *AuthService) mintAccessToken(sub subject, expirySecs int64, scope []string, authoritative bool, azp string) (string, error) {
+	return s.mintAccessTokenFor(sub, expirySecs, scope, authoritative, azp, s.config.Audience)
+}
+
+// mintAccessTokenFor is mintAccessToken with the audience given.
+func (s *AuthService) mintAccessTokenFor(sub subject, expirySecs int64, scope []string, authoritative bool, azp, aud string) (string, error) {
 	if authoritative && sub.p == nil {
 		return "", errors.New("authoritative token requires a principal")
 	}
@@ -564,7 +583,7 @@ func (s *AuthService) mintAccessToken(sub subject, expirySecs int64, scope []str
 		IssuedAt:      jwt.NewNumericDate(now),
 		NotBefore:     jwt.NewNumericDate(now),
 		ID:            tsid.GenerateUntyped(),
-		Aud:           s.config.Audience,
+		Aud:           aud,
 		PrincipalType: sub.ptype,
 		Tier:          sub.tier,
 		Email:         sub.email,

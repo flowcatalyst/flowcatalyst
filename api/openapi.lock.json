@@ -19518,6 +19518,10 @@
             "description": "refresh_token grant: the refresh token",
             "type": "string"
           },
+          "resource": {
+            "description": "RFC 8707: the protected resource the token is for (an application's declared resource, such as its MCP endpoint); the token's aud is then that resource. At most one. Absent, or the issuer, is a token for the platform",
+            "type": "string"
+          },
           "scope": {
             "type": "string"
           }

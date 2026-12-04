@@ -286,12 +286,13 @@ func (u upstreamResponse) cookies(w http.ResponseWriter) {
 // through an OAuth round trip (frontend/src/api/auth.ts OAUTH_FORWARD_FIELDS).
 var oauthForwardFields = []string{
 	"response_type", "client_id", "redirect_uri", "scope", "state",
-	"code_challenge", "code_challenge_method", "nonce",
+	"code_challenge", "code_challenge_method", "nonce", "resource",
 }
 
 // ssoBridgeFields are the subset the OIDC bridge reads, as oauth_<field>.
 var ssoBridgeFields = []string{
 	"client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "nonce",
+	"resource",
 }
 
 var interactionUID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)

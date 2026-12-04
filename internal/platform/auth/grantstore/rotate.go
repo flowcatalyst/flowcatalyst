@@ -51,7 +51,7 @@ type RotationResult struct {
 //     replay as above.
 //   - Rotation: the presented token is revoked before the replacement is
 //     inserted.
-//   - Lineage: the replacement preserves Scopes, AccessibleClients, AuthTime and the
+//   - Lineage: the replacement preserves Scopes, AccessibleClients, AuthTime, Resource and the
 //     OAuth client binding, stays in the presented token's rotation family
 //     (rooting a fresh family for legacy tokens that predate tracking), and
 //     the rotated-out token is linked to its replacement so a later replay
@@ -127,6 +127,9 @@ func successorOf(stored *RefreshToken) (string, *RefreshToken, error) {
 	// The sign-in time belongs to the family, not the individual token: a
 	// rotation is not a re-authentication, so auth_time must not advance.
 	entity.AuthTime = stored.AuthTime
+	// A family is bound to one resource for its life (docs/mcp-auth-spec.md
+	// section 3.4).
+	entity.Resource = stored.Resource
 	// The original deadline is the family's absolute cap (see
 	// RefreshTokenTTL); carrying it forward unchanged means rotation renews
 	// the access token without ever extending the refresh window.

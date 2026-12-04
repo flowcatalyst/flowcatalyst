@@ -389,6 +389,7 @@ func (e *LoginEndpoint) handleLogin(w http.ResponseWriter, r *http.Request) {
 	loginState.OAuthCodeChallenge = optParam(q, "oauth_code_challenge")
 	loginState.OAuthCodeChallengeMethod = optParam(q, "oauth_code_challenge_method")
 	loginState.OAuthNonce = optParam(q, "oauth_nonce")
+	loginState.OAuthResource = optParam(q, "oauth_resource")
 	if err := e.states.Insert(r.Context(), loginState); err != nil {
 		httperror.Write(w, usecase.Internal("OIDC_STATE", "persist state failed", err))
 		return
@@ -736,6 +737,7 @@ func buildAuthorizeRedirect(s *OIDCLoginState) string {
 	add("code_challenge", s.OAuthCodeChallenge)
 	add("code_challenge_method", s.OAuthCodeChallengeMethod)
 	add("nonce", s.OAuthNonce)
+	add("resource", s.OAuthResource)
 	return u
 }
 

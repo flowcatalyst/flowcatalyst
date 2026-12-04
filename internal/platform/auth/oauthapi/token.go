@@ -35,6 +35,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/identityprovider"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/loginattempt"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/portalidentity"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	sharedauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
@@ -146,6 +147,11 @@ type State struct {
 	// May be nil when no app key is configured — confidential auth then
 	// fails closed.
 	Encryption *encryption.Service
+	// Resources resolves the protected resources applications declared, for
+	// the resource parameter (RFC 8707, docs/mcp-auth-spec.md section 3).
+	// Optional: nil answers every resource other than the platform's own with
+	// invalid_target.
+	Resources ResourceFinder
 	// BaseURL is the external issuer/base URL the discovery document
 	// advertises its endpoint URLs from (e.g. https://flowcatalyst.example).
 	BaseURL string
@@ -269,6 +275,9 @@ type tokenRequest struct {
 	CodeVerifier string
 	RefreshToken string
 	Scope        string
+	// Resources are the resource parameters (RFC 8707); at most one is
+	// accepted.
+	Resources []string
 }
 
 func parseTokenRequest(r *http.Request) (tokenRequest, error) {
@@ -284,6 +293,7 @@ func parseTokenRequest(r *http.Request) (tokenRequest, error) {
 		CodeVerifier: r.PostFormValue("code_verifier"),
 		RefreshToken: r.PostFormValue("refresh_token"),
 		Scope:        r.PostFormValue("scope"),
+		Resources:    r.PostForm["resource"],
 	}, nil
 }
 
@@ -750,6 +760,15 @@ func (s *State) mintClientCredentialsToken(
 	p *principal.Principal, req tokenRequest,
 	attemptType loginattempt.AttemptType, deniedScopeSubject string,
 ) {
+	res, oerr := s.requestedResource(r.Context(), req.Resources)
+	if oerr != nil {
+		oerr.write(w)
+		return
+	}
+	if res != nil {
+		s.mintClientCredentialsResourceToken(w, r, p, req, res, attemptType)
+		return
+	}
 	granted, explicit, err := s.grantedScope(r.Context(), p, req.Scope)
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
@@ -773,6 +792,39 @@ func (s *State) mintClientCredentialsToken(
 	// A service account just authenticated. (The developer-credential path
 	// through here is a USER principal with no linked account, so this is a
 	// no-op for it.) Best-effort — never fail a token on a bookkeeping write.
+	if s.TouchServiceAccountUsed != nil && p.ServiceAccountID != nil {
+		s.TouchServiceAccountUsed(r.Context(), *p.ServiceAccountID)
+	}
+	writeToken(w, TokenResponse{
+		AccessToken: accessToken,
+		TokenType:   "Bearer",
+		ExpiresIn:   s.Auth.AccessTokenTTLSecs(),
+		Scope:       scopeResponse(granted),
+	})
+}
+
+// mintClientCredentialsResourceToken is the client_credentials tail for a
+// token bound to a protected resource (docs/mcp-auth-spec.md section 3.3):
+// narrowed to the resource's application, refused with invalid_scope when
+// that leaves no permission.
+func (s *State) mintClientCredentialsResourceToken(
+	w http.ResponseWriter, r *http.Request,
+	p *principal.Principal, req tokenRequest, res *oauthresource.Resource,
+	attemptType loginattempt.AttemptType,
+) {
+	accessToken, granted, err := s.mintResourceToken(r.Context(), p, res, req.Scope, "")
+	if errors.Is(err, errEmptyGrant) {
+		reason := "no permission of the resource's application is granted"
+		s.recordAttempt(r, attemptType, loginattempt.OutcomeFailure, req.ClientID, ids.StringPtr(&p.ID), &reason)
+		writeOAuthError(w, http.StatusBadRequest, "invalid_scope",
+			"No permission of the resource's application is granted to this client")
+		return
+	}
+	if err != nil {
+		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+	s.recordAttempt(r, attemptType, loginattempt.OutcomeSuccess, req.ClientID, ids.StringPtr(&p.ID), nil)
 	if s.TouchServiceAccountUsed != nil && p.ServiceAccountID != nil {
 		s.TouchServiceAccountUsed(r.Context(), *p.ServiceAccountID)
 	}
@@ -860,14 +912,36 @@ func (s *State) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Requ
 		scope = *code.Scope
 	}
 
+	// A code issued for a protected resource redeems only for it (RFC 8707,
+	// docs/mcp-auth-spec.md section 3.2).
+	res, oerr := s.boundResource(r.Context(), code.Resource, req.Resources)
+	if oerr != nil {
+		oerr.write(w)
+		return
+	}
+
 	// Interactive logins receive an IDENTITY access token by default: no
 	// roles, scope, or permissions, and rejected by the platform API
 	// middleware — the relying party authenticates the user from the
 	// id_token and runs its own session. A trusted first-party client
 	// flagged apiAccess instead receives an authority-bearing token whose
 	// roles/scope/applications are narrowed to the client's own
-	// application(s) — see mintInteractiveAccessToken.
-	accessToken, err := s.mintInteractiveAccessToken(r.Context(), p, client, scope)
+	// application(s) — see mintInteractiveAccessToken. A code for a
+	// resource yields a token for that resource alone, narrowed to its
+	// application (mintResourceToken).
+	var accessToken string
+	responseScope := code.Scope
+	if res != nil {
+		var granted []string
+		accessToken, granted, err = s.mintResourceToken(r.Context(), p, res, scope, client.ClientID)
+		if errors.Is(err, errEmptyGrant) {
+			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "No permission of the resource's application is granted")
+			return
+		}
+		responseScope = resourceScopeResponse(scope, granted)
+	} else {
+		accessToken, err = s.mintInteractiveAccessToken(r.Context(), p, client, scope)
+	}
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 		return
@@ -908,6 +982,7 @@ func (s *State) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Requ
 		// Carry the sign-in time onto the family so a refreshed id_token's
 		// auth_time still points at the original authentication.
 		entity.AuthTime = code.AuthTime
+		entity.Resource = code.Resource
 		if err := s.RefreshTokens.Insert(r.Context(), entity); err != nil {
 			writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 			return
@@ -923,7 +998,7 @@ func (s *State) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Requ
 		RefreshToken:     refreshToken,
 		RefreshExpiresIn: refreshExpiresIn,
 		IDToken:          idToken,
-		Scope:            code.Scope,
+		Scope:            responseScope,
 	})
 }
 
@@ -955,8 +1030,17 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 	// client-binding check runs as the authorize hook so a binding failure
 	// rotates nothing.
 	errClientBinding := errors.New("client binding mismatch")
+	var resourceRefusal *oauthError
+	errResource := errors.New("resource mismatch")
 	res, err := grantstore.Rotate(r.Context(), s.RefreshTokens, req.RefreshToken,
 		func(stored *grantstore.RefreshToken) error {
+			// A family is bound to its resource for life (RFC 8707,
+			// docs/mcp-auth-spec.md section 3.4): checked before the rotation,
+			// so a refused request consumes nothing.
+			if oerr := checkBoundResource(s, stored.Resource, req.Resources); oerr != nil {
+				resourceRefusal = oerr
+				return errResource
+			}
 			// A token issued to a client may only be refreshed by that client.
 			if stored.OAuthClientID != nil {
 				var requesting string
@@ -974,6 +1058,10 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 	// authorization_code grant already returns for the same error code.
 	if errors.Is(err, errClientBinding) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Token was not issued to this client")
+		return
+	}
+	if errors.Is(err, errResource) {
+		resourceRefusal.write(w)
 		return
 	}
 	if err != nil {
@@ -1011,7 +1099,30 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 			refreshClient = c
 		}
 	}
-	accessToken, err := s.mintInteractiveAccessToken(r.Context(), p, refreshClient, strings.Join(stored.Scopes, " "))
+	// A family bound to a resource re-mints for that resource from the
+	// CURRENT roles (a role removed since is a permission gone now).
+	resource, oerr := s.boundResource(r.Context(), stored.Resource, nil)
+	if oerr != nil {
+		oerr.write(w)
+		return
+	}
+	var accessToken string
+	var resourceScope *string
+	if resource != nil {
+		azp := ""
+		if stored.OAuthClientID != nil {
+			azp = *stored.OAuthClientID
+		}
+		var granted []string
+		accessToken, granted, err = s.mintResourceToken(r.Context(), p, resource, strings.Join(stored.Scopes, " "), azp)
+		if errors.Is(err, errEmptyGrant) {
+			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "No permission of the resource's application is granted")
+			return
+		}
+		resourceScope = resourceScopeResponse(strings.Join(stored.Scopes, " "), granted)
+	} else {
+		accessToken, err = s.mintInteractiveAccessToken(r.Context(), p, refreshClient, strings.Join(stored.Scopes, " "))
+	}
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 		return
@@ -1032,6 +1143,9 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 	if len(stored.Scopes) > 0 {
 		j := strings.Join(stored.Scopes, " ")
 		scope = &j
+	}
+	if resource != nil {
+		scope = resourceScope
 	}
 
 	writeToken(w, TokenResponse{

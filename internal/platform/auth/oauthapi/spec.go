@@ -30,6 +30,7 @@ type TokenForm struct {
 	CodeVerifier string `json:"code_verifier,omitempty" doc:"authorization_code grant: PKCE verifier"`
 	RefreshToken string `json:"refresh_token,omitempty" doc:"refresh_token grant: the refresh token"`
 	Scope        string `json:"scope,omitempty"`
+	Resource     string `json:"resource,omitempty" doc:"RFC 8707: the protected resource the token is for (an application's declared resource, such as its MCP endpoint); the token's aud is then that resource. At most one. Absent, or the issuer, is a token for the platform"`
 }
 
 // TokenIntrospectForm is the form body of POST /oauth/introspect and

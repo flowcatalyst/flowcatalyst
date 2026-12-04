@@ -157,6 +157,7 @@ var effectProbes = map[int64]string{
 	155: both(both(tblExists("mail_app_settings"), tblExists("mail_limits")),
 		both(tblExists("mail_pauses"), tblExists("mail_suppressions"))),
 	170: tblExists("oauth_resources"),
+	172: colExists("oauth_oidc_login_states", "oauth_resource"),
 }
 
 // impliedBy: a migration with no effect of its own (it only alters columns of

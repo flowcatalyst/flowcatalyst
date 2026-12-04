@@ -3,6 +3,7 @@ package oauthapi
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"regexp"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/grantstore"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/ratelimit"
 )
@@ -121,6 +123,20 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The resource the token is for (RFC 8707, docs/mcp-auth-spec.md section
+	// 3): absent or the issuer is the platform; anything else must be declared
+	// by an application, and a registered client must be allowed to ask for
+	// it in a person's name.
+	resource, rerr := s.requestedResource(r.Context(), q["resource"])
+	if rerr != nil {
+		s.errorRedirect(w, r, redirectURI, rerr.Code, derefOr(rerr.Description, ""), stateParam)
+		return
+	}
+	if resource != nil && !resourceAllowedFor(client, resource) {
+		s.errorRedirect(w, r, redirectURI, "invalid_target", "This client may not request a token for that resource", stateParam)
+		return
+	}
+	resourceParam := q.Get("resource")
 
 	// Resolve the session once. A session older than max_age must
 	// re-authenticate (OIDC Core §3.1.2.1), so treat it as stale below.
@@ -157,6 +173,14 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 		// id_token's auth_time reports when the user actually signed in rather
 		// than when the token happened to be minted.
 		code.AuthTime = sessIssuedAt
+		if resource != nil {
+			// A token the person holds no permission for is refused now,
+			// not at redemption (docs/mcp-auth-spec.md section 3.3).
+			if denied := s.refuseEmptyResourceGrant(w, r, sessSubject, resource, scope, redirectURI, stateParam); denied {
+				return
+			}
+			code.Resource = &resource.URI
+		}
 		if codeChallenge != "" {
 			// Persist the challenge binding unconditionally so PKCE can never be
 			// silently stripped by omitting the method — which would otherwise
@@ -206,6 +230,9 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 		if nonce != "" {
 			bridgeURL += "&oauth_nonce=" + pctEncode(nonce)
 		}
+		if resourceParam != "" {
+			bridgeURL += "&oauth_resource=" + pctEncode(resourceParam)
+		}
 		http.Redirect(w, r, bridgeURL, http.StatusTemporaryRedirect)
 		return
 	}
@@ -221,6 +248,7 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 		CodeChallenge:       strPtrOrNil(codeChallenge),
 		CodeChallengeMethod: strPtrOrNil(codeChallengeMethod),
 		Nonce:               strPtrOrNil(nonce),
+		Resource:            strPtrOrNil(resourceParam),
 		CreatedAt:           time.Now().UTC(),
 	}
 	if err := s.PendingAuth.Insert(r.Context(), stateParam, pending); err != nil {
@@ -246,10 +274,38 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 	if nonce != "" {
 		loginURL += "&nonce=" + pctEncode(nonce)
 	}
+	if resourceParam != "" {
+		loginURL += "&resource=" + pctEncode(resourceParam)
+	}
 	if clientHint != "" {
 		loginURL += "&client=" + pctEncode(clientHint)
 	}
 	http.Redirect(w, r, loginURL, http.StatusTemporaryRedirect)
+}
+
+// refuseEmptyResourceGrant redirects with access_denied, and reports true,
+// when the signed-in principal holds no permission of the resource's
+// application within the requested scope; a lookup failure is server_error.
+func (s *State) refuseEmptyResourceGrant(w http.ResponseWriter, r *http.Request, subject string, resource *oauthresource.Resource, scope, redirectURI, stateParam string) bool {
+	if s.Principals == nil {
+		s.errorRedirect(w, r, redirectURI, "server_error", "Internal error", stateParam)
+		return true
+	}
+	p, err := s.Principals.FindByID(r.Context(), ids.PrincipalID(subject))
+	if err != nil || p == nil {
+		s.errorRedirect(w, r, redirectURI, "server_error", "Internal error", stateParam)
+		return true
+	}
+	_, _, err = s.resourceGrant(r.Context(), p, resource, scope)
+	switch {
+	case errors.Is(err, errEmptyGrant):
+		s.errorRedirect(w, r, redirectURI, "access_denied", "You hold no permission of the application this resource belongs to", stateParam)
+		return true
+	case err != nil:
+		s.errorRedirect(w, r, redirectURI, "server_error", "Internal error", stateParam)
+		return true
+	}
+	return false
 }
 
 // redirectAllowed is the redirect_uri check for /oauth/authorize: the general

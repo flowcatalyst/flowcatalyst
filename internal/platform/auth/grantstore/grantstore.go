@@ -66,7 +66,11 @@ type AuthorizationCode struct {
 	// id_token's `auth_time` claim, which an RP evaluates max_age against —
 	// so it must survive a code exchange and a refresh without re-stamping.
 	// Zero when unknown (a code issued before this field existed).
-	AuthTime  time.Time
+	AuthTime time.Time
+	// Resource is the canonical URI of the protected resource the code was
+	// issued for (RFC 8707, docs/mcp-auth-spec.md section 3); nil for a code
+	// for the platform itself.
+	Resource  *string
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	Used      bool
@@ -126,6 +130,8 @@ type authCodePayload struct {
 	// AuthTime is the real authentication time; absent on codes written
 	// before the field existed, which decode to a zero AuthTime.
 	AuthTime int64 `json:"authTime,omitempty"`
+	// Resource: see AuthorizationCode.Resource. Absent for the platform.
+	Resource *string `json:"resource,omitempty"`
 }
 
 // AuthorizationCodeRepository persists authorization codes in
@@ -156,6 +162,7 @@ func (r *AuthorizationCodeRepository) Insert(ctx context.Context, c *Authorizati
 		IAT:                 c.CreatedAt.Unix(),
 		EXP:                 c.ExpiresAt.Unix(),
 		AuthTime:            unixOrZero(c.AuthTime),
+		Resource:            c.Resource,
 	})
 	if err != nil {
 		return fmt.Errorf("marshal auth-code payload: %w", err)
@@ -241,6 +248,7 @@ func scanAuthCode(row pgx.Row) (*AuthorizationCode, error) {
 		State:               p.State,
 		ContextClientID:     p.ContextClientID,
 		AuthTime:            timeOrZero(p.AuthTime),
+		Resource:            p.Resource,
 		CreatedAt:           createdAt,
 		ExpiresAt:           exp,
 		Used:                consumedAt != nil,
@@ -271,6 +279,10 @@ type RefreshToken struct {
 	// code that minted this family so a refresh re-issues an id_token whose
 	// auth_time still points at the original sign-in. Zero when unknown.
 	AuthTime time.Time
+	// Resource is the canonical URI of the protected resource the family is
+	// bound to (docs/mcp-auth-spec.md section 3.4); nil for the platform. A
+	// rotation carries it, so a family never changes resource.
+	Resource *string
 }
 
 // NewRefreshToken builds a token entity from a precomputed hash.
@@ -338,6 +350,8 @@ type refreshTokenPayload struct {
 	// AuthTime is absent on tokens written before the field existed, which
 	// decode to a zero AuthTime.
 	AuthTime int64 `json:"authTime,omitempty"`
+	// Resource: see RefreshToken.Resource. Absent for the platform.
+	Resource *string `json:"resource,omitempty"`
 }
 
 // RefreshTokenRepository persists refresh tokens in oauth_oidc_payloads
@@ -380,6 +394,7 @@ func (r *RefreshTokenRepository) insertWith(ctx context.Context, db execer, t *R
 		EXP:               t.ExpiresAt.Unix(),
 		Kind:              refreshTokenPayloadType,
 		AuthTime:          unixOrZero(t.AuthTime),
+		Resource:          t.Resource,
 	})
 	if err != nil {
 		return fmt.Errorf("marshal refresh-token payload: %w", err)
@@ -598,6 +613,7 @@ func scanRefreshToken(row pgx.Row) (*RefreshToken, error) {
 		CreatedFromIP:     p.CreatedFromIP,
 		UserAgent:         p.UserAgent,
 		AuthTime:          timeOrZero(p.AuthTime),
+		Resource:          p.Resource,
 	}, nil
 }
 

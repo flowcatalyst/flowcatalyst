@@ -716,3 +716,17 @@ func TestTwoFactorStepRefusals(t *testing.T) {
 	// Recovery codes back the authenticator app: not offered without it.
 	assert.NotContains(t, rec.Body.String(), "Use a recovery code")
 }
+
+// The resource of an OAuth round trip (RFC 8707, docs/mcp-auth-spec.md section
+// 3.4) survives the sign-in: back to /oauth/authorize, and through SSO as
+// oauth_resource.
+func TestSigninCarriesTheResource(t *testing.T) {
+	c := signinContext{vals: url.Values{"oauth": {"true"}, "client_id": {"app"}, "resource": {"https://shop.example/mcp"}}}
+	back, err := url.Parse(c.landing())
+	require.NoError(t, err)
+	assert.Equal(t, "/oauth/authorize", back.Path)
+	assert.Equal(t, "https://shop.example/mcp", back.Query().Get("resource"))
+	sso, err := url.Parse(c.ssoURL("/auth/oidc/login?domain=acme.example"))
+	require.NoError(t, err)
+	assert.Equal(t, "https://shop.example/mcp", sso.Query().Get("oauth_resource"))
+}
