@@ -218,6 +218,12 @@ application rather than one per revocation (the same, for each application).
 application-service role does not hold that permission. A custom role that grants it to a service
 account reopens the path; the console is the operators'.
 
+**Metering's events** (`platform:usage:*`, `docs/metering-spec.md`) fall under the same rule: none is on
+the list. `platform:usage:statement:closed` names every client (its id and identifier), and the
+metering spec has "a billing system" subscribe to it. A billing system gets it through a subscription
+an operator makes in the console (no application code); a billing application that syncs its own
+subscription is refused and is not delivered it. Decision D13.
+
 ## 5. Offboarding as an operator's act (item 3)
 
 ### 5.1 The table
@@ -461,3 +467,8 @@ audience rule (the Rust port is not in use).
   report. While the Java port is the running platform, those refusals do not hold and no application can
   report. Proposed: do not roll back to the Java port while an offboarding is open or claimed; mirror it
   (V52 and the three refusals) only if the port must run offboardings.
+- **D13. A billing system receives `platform:usage:statement:closed` through a console subscription**
+  (section 4.5), made by an operator, not through a subscription its application syncs: the event names
+  every client, and D9 keeps every platform event from an application's subscription. If the billing
+  system is to be an application on the framework, the event would need an audience (one per billing
+  application, a new grant) before it can go on the list.

@@ -18,6 +18,10 @@ func TestCheckBinding(t *testing.T) {
 		"platform:lifecycle:client:*",
 		"platform:mail:*:*",
 		" platform:admin:user:created",
+		// Metering's events (docs/metering-spec.md section 6) carry every
+		// client's identifier: not an application's to bind.
+		"platform:usage:statement:closed",
+		"platform:usage:*:*",
 	}
 	for _, p := range refused {
 		err := CheckBinding("orders", "sub-a", p)
@@ -63,6 +67,8 @@ func TestApplicationMayReceive(t *testing.T) {
 		{"a field revocation is delivered unaddressed", app, "platform:iam:field-worker:suspended", nil, true},
 		{"an unaddressed mail outcome is withheld", app, "platform:mail:delivery:bounced", nil, false},
 		{"an addressed mail outcome is delivered", app, "platform:mail:delivery:bounced", app, true},
+		{"a closed usage statement is withheld from an application", app, "platform:usage:statement:closed", nil, false},
+		{"a console subscription (a billing system's) receives it", nil, "platform:usage:statement:closed", nil, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
