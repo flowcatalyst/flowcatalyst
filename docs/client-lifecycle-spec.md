@@ -321,7 +321,12 @@ subscription.
   (`DELETE FROM tnt_clients WHERE id = $1`); nothing keeps a tombstone. A new client may take the
   identifier, with a new id. Item 5 narrows it: a client with an open offboarding cannot be deleted.
 
-## 11. Decisions for the owner to confirm
+## 11. Decisions, confirmed by the owner
+
+The owner confirmed all ten on 2026-12-04: D1 to D4 as built; D5 to D8 and D10 for the build of items 3
+to 5, which the owner asked for the same day; D9 with the instruction to close the subscription (section
+4.5); and that the Java platform port is in use beside Go and must mirror migrations 137 and 138 and the
+audience rule (the Rust port is not in use).
 
 - **D1. Routes keyed by application code**, under `/api/applications/{appCode}/client-states`, not by
   id: the framework knows its code; the sync routes do the same.
