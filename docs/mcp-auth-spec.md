@@ -324,8 +324,13 @@ release; whether to have it is decision 10.
 
 `flowcatalyst-javalin` runs beside this one on a shared database:
 
-- **Migrations 170 to 172 byte for byte** (as Flyway files with the same statements, branch
-  `platform/mcp-auth` there). Done with this work.
+- **Migrations 170 to 172 byte for byte**: Flyway `V52`, `V53` and `V54` there (branch
+  `platform/mcp-auth`, commit `d7b0efd0`), with the jOOQ classes, the migration counts, the schema
+  fingerprint and a test of `V53`'s grant. A later mirror of Go 140 to 144, 150 or 151 and up takes
+  `V55` or later (Flyway runs with `outOfOrder(false)`).
+- **The role catalogue.** The port's `Permissions.APPLICATION_SERVICE` lacks
+  `platform:application-service:resources:sync` (as it lacks `client-state:view`, `push:sync` and
+  `meters:sync`); its anchor-only platform-roles sync would remove the grant from the role. Open there.
 - **The stored payloads.** Authorization codes and refresh tokens now carry a `resource` member, and
   metadata clients' codes and families have a URL as `clientId`. A Java token endpoint that redeems
   or rotates one without knowing the member would mint a token without the resource binding, so
@@ -405,4 +410,17 @@ release; whether to have it is decision 10.
 
 ## Build status
 
-Not built yet.
+Built on branch `platform/mcp-auth` (2026-12-04):
+
+- Section 5: `/.well-known/oauth-authorization-server`, `iss` on every authorization response of
+  `/oauth/authorize`, `/oauth/consent`, the SSO bridge and `/portal/authorize`.
+- Section 2: `oauth_resources` (170), the permission (171), the sync and the operator's list, the
+  event `platform:admin:oauth-resource:synced`.
+- Section 3: the `resource` parameter on every grant, the bound code and refresh family, the
+  narrowed token, the sign-in and SSO round trip (172).
+- Section 4: `internal/platform/auth/clientmetadata`, the metadata client, the consent page, the
+  switch and its two settings.
+
+Not built: dynamic client registration (decision 9); `private_key_jwt` for metadata clients
+(decision 11); the regenerated TypeScript and Laravel SDK clients for the two new routes
+(`make sdk-generate`); a `resources` category in `pkg/fcsdk/sync`; the Java port's sections 2 to 5.
