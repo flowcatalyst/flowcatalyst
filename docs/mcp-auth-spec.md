@@ -325,10 +325,10 @@ release; whether to have it is decision 10.
 
 `flowcatalyst-javalin` runs beside this one on a shared database:
 
-- **Migrations 170 to 172 byte for byte**: Flyway `V52`, `V53` and `V54` there (branch
-  `platform/mcp-auth`, commit `d7b0efd0`), with the jOOQ classes, the migration counts, the schema
-  fingerprint and a test of `V53`'s grant. A later mirror of Go 140 to 144, 150 or 151 and up takes
-  `V55` or later (Flyway runs with `outOfOrder(false)`).
+- **Migrations 170 to 172 byte for byte**: Flyway `V57`, `V58` and `V59` there (branch
+  `platform/mcp-auth`, commit `e8df8318`, after mail's `V52` to `V56`), with the jOOQ classes, the
+  migration counts, the schema fingerprint and a test of `V58`'s grant. A later mirror of Go 140 to
+  144 or 150 takes `V60` or later (Flyway runs with `outOfOrder(false)`).
 - **The role catalogue.** The port's `Permissions.APPLICATION_SERVICE` lacks
   `platform:application-service:resources:sync` (as it lacks `client-state:view`, `push:sync` and
   `meters:sync`); its anchor-only platform-roles sync would remove the grant from the role. Open there.
