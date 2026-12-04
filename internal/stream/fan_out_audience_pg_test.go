@@ -78,3 +78,78 @@ func TestFanOut_AddressedEventReachesOnlyItsApplication(t *testing.T) {
 	open := jobsOf("evt_aud_2")
 	assert.Len(t, open, 4, "an event without an audience reaches every matching subscription, as before")
 }
+
+// The platform's own events reach an application's subscription only addressed
+// to it, or when the type is delivered unaddressed (the field revocations)
+// (docs/client-lifecycle-spec.md section 4.5). A subscription with no
+// application code (the console's) and one of the platform's own application
+// still receive every platform event. Bindings that predate migration 139, and
+// a wildcard over the application segment, are held back by the fan-out itself.
+//
+// Mutant: drop the platformevents.ApplicationMayReceive check from buildJobs;
+// the application's subscriptions then receive the client's suspension.
+func TestFanOut_PlatformEventsReachAnApplicationOnlyAsAllowed(t *testing.T) {
+	pool := testpg.Pool(t)
+	ctx := context.Background()
+
+	sub := func(id, appCode string, patterns ...string) {
+		var code any
+		if appCode != "" {
+			code = appCode
+		}
+		_, err := pool.Exec(ctx,
+			`INSERT INTO msg_subscriptions (id, code, name, target, status, mode, source, application_code)
+			 VALUES ($1, $1, $1, 'https://sub.fanout.test/hook', 'ACTIVE', 'NEXT_ON_ERROR', 'API', $2)`,
+			id, code)
+		require.NoError(t, err)
+		for _, p := range patterns {
+			_, err = pool.Exec(ctx,
+				`INSERT INTO msg_subscription_event_types (subscription_id, event_type_code) VALUES ($1, $2)`, id, p)
+			require.NoError(t, err)
+		}
+	}
+	sub("sub_pev_app", "pev-app", "platform:admin:client:*", "platform:iam:field-worker:suspended",
+		"platform:lifecycle:client:changed")
+	sub("sub_pev_wild", "pev-app", "*:*:*:*")
+	sub("sub_pev_console", "", "platform:admin:client:*")
+	sub("sub_pev_platform", "platform", "platform:admin:client:*")
+
+	event := func(id, typ, audience string) {
+		var aud any
+		if audience != "" {
+			aud = audience
+		}
+		_, err := pool.Exec(ctx,
+			`INSERT INTO msg_events (id, type, source, time, audience_application_code)
+			 VALUES ($1, $2, 'platform:admin', NOW(), $3)`, id, typ, aud)
+		require.NoError(t, err)
+	}
+	event("evt_pev_susp", "platform:admin:client:suspended", "")
+	event("evt_pev_revk", "platform:iam:field-worker:suspended", "")
+	event("evt_pev_chng", "platform:lifecycle:client:changed", "pev-app")
+
+	_, err := NewFanOut(pool).step(ctx, 1000)
+	require.NoError(t, err)
+
+	reached := func(eventID string) []string {
+		rows, err := pool.Query(ctx,
+			`SELECT subscription_id FROM msg_dispatch_jobs WHERE event_id = $1 ORDER BY subscription_id`, eventID)
+		require.NoError(t, err)
+		defer rows.Close()
+		out := []string{}
+		for rows.Next() {
+			var s string
+			require.NoError(t, rows.Scan(&s))
+			out = append(out, s)
+		}
+		require.NoError(t, rows.Err())
+		return out
+	}
+
+	assert.Equal(t, []string{"sub_pev_console", "sub_pev_platform"}, reached("evt_pev_susp"),
+		"a client's suspension reaches the console's and the platform's subscriptions, no application's")
+	assert.Equal(t, []string{"sub_pev_app", "sub_pev_wild"}, reached("evt_pev_revk"),
+		"a field revocation is delivered unaddressed to the applications that bind it")
+	assert.Equal(t, []string{"sub_pev_app", "sub_pev_wild"}, reached("evt_pev_chng"),
+		"the announcement addressed to the application reaches its subscriptions")
+}

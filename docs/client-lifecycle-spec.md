@@ -163,21 +163,60 @@ its own view of the group). The framework's subscription should use `NEXT_ON_ERR
 `BLOCK_ON_ERROR`; `IMMEDIATE` has no order. Because the framework applies the answer by revision,
 order is a convenience here, not a condition of correctness.
 
-### 4.5 The finding: `platform:admin:client:*`
+### 4.5 The platform's events are not an application's (D9, closed)
 
-An application can today sync a client-less subscription to `platform:admin:client:*` and receive the
-events of every client, with names, suspension reasons and note texts (contract section 3.1). This is
-**not changed** here (brief). The announcement makes that subscription unnecessary: everything an
-application needs is in the addressed event and the answer, for its own clients only, with no name or
-reason.
+Until this change an application could sync a client-less subscription to `platform:admin:client:*` and
+receive the events of every client, with names, suspension reasons and note texts (contract section
+3.1). The owner ruled on 2026-12-04 that it be closed. Three parts, in Go and in the Java platform:
 
-Closing it would take: the fan-out not delivering an event of the `platform` application to a
-subscription that has an `application_code` unless the type is on a short allow-list
-(`platform:lifecycle:client:changed`, addressed); the subscription sync refusing a binding to a
-`platform:` type not on that list (`400 PLATFORM_EVENT_TYPE_NOT_SUBSCRIBABLE`); and a migration that
-reports and removes the bindings that exist. Console subscriptions (no application code, operators
-only) would keep reaching every platform event. It is a wire change for any application that relies on
-it today, so it needs the owner's ruling (decision D9).
+1. **The fan-out.** An application's subscription (one with an application code: made by the
+   subscription sync or by a function's wiring) receives an event of the platform (type code
+   `platform:…`) only when the event is addressed to that application (section 4.3), or when its type
+   is one of the three field revocations, which are delivered unaddressed. A subscription with no
+   application code (the console's, operators only) and a subscription of the platform's own
+   application (`platform`) receive every platform event as before. An application's own events are
+   not affected. The rule holds whatever the binding's pattern, so a binding that predates the change or
+   a wildcard over the application segment (`*:*:*:*`) gets nothing more.
+2. **The bindings.** The subscription sync, and a function's wiring at promotion, refuse a binding whose
+   first segment is `platform` and which is not one of the codes below, by its exact code:
+   `400 PLATFORM_EVENT_TYPE_NOT_SUBSCRIBABLE`, and nothing of the sync is written. A wildcard over the
+   platform's events (`platform:admin:client:*`, `platform:*:*:*`) is refused. A pattern whose first
+   segment is `*` is not refused; the fan-out rule keeps platform events from it.
+3. **Migration 139** moves the bindings that exist and are not allowed (of subscriptions with an
+   application code other than `platform`) to `msg_subscription_event_types_archive` with
+   `archived_reason` `139_platform_event_type_not_subscribable`, and raises the counts as a `NOTICE` in
+   the migration's output. The archive is the report an operator reads:
+
+   ```sql
+   SELECT s.application_code, s.code, a.event_type_code, a.archived_at
+     FROM msg_subscription_event_types_archive a JOIN msg_subscriptions s ON s.id = a.subscription_id
+    WHERE a.archived_reason = '139_platform_event_type_not_subscribable';
+   ```
+
+   A subscription left with no binding matches nothing. Down puts the bindings back.
+
+The codes an application may bind (`internal/platform/platformevents`, one list for the fan-out, the
+sync and the wiring), and why each is there:
+
+| Code | Why | Delivered |
+|---|---|---|
+| `platform:lifecycle:client:changed` | the client lifecycle's announcement (section 4) | addressed |
+| `platform:iam:field-worker:suspended`, `platform:iam:field-device:revoked`, `platform:iam:field-session:revoked` | the framework's `OnFieldRevocation` ends a suspended worker's, a revoked device's or a revoked session's push streams (framework `go/flowcatalyst/field.go`) | unaddressed (see below) |
+| `platform:mail:delivery:sent`, `…:delivered`, `…:bounced`, `…:complained`, `…:dropped`, `platform:mail:type:paused`, `…:resumed` | the outcomes of an application's own mail, which the framework's `OnMailOutcomes` subscribes to (mail contract section 9). The platform does not emit them yet | only addressed: the platform must write each addressed to the application that sent the mail |
+
+**What stays open (decision D11).** The three field revocations are written once per worker, device
+or session and not addressed, so every application that binds them receives every client's
+revocations: the worker, device and session ids, the client id, the worker code and a reason code. That
+is less than the client events carried (no names, notes or free-text reasons), but it is still a path
+across applications. Closing it means addressing each revocation to the applications the worker or
+device is granted (one event per application, as the announcement does), after which they leave the
+unaddressed list. It needs the owner's word, as the framework's handler would then receive one event per
+application rather than one per revocation (the same, for each application).
+
+**Who can still see every platform event.** A console subscription needs
+`platform:messaging:subscription:create` and anchor tier for one without a client; the built-in
+application-service role does not hold that permission. A custom role that grants it to a service
+account reopens the path; the console is the operators'.
 
 ## 5. Offboarding as an operator's act (item 3)
 
@@ -368,5 +407,14 @@ audience rule (the Rust port is not in use).
 - **D8. A client with an open or claimed offboarding cannot be deleted.** For an application that never
   reports, the override proposed is an operator's `close` of its offboarding (recorded, with the
   principal), which is not specified further until the owner decides whether it may exist at all.
-- **D9. The finding of section 4.5 is left open**; closing it is a separate, breaking change.
+- **D9. The finding of section 4.5 is closed** (the owner's instruction, 2026-12-04): the fan-out
+  rule, the refusal of the bindings and migration 139, in Go and in the Java platform.
 - **D10. An offboarding of another application answers `UNKNOWN`**, not `403`, to the claim.
+
+## 12. Decisions for the owner to confirm
+
+- **D11. Address the field revocations** (section 4.5): write each of
+  `platform:iam:field-worker:suspended`, `platform:iam:field-device:revoked` and
+  `platform:iam:field-session:revoked` once per application the worker or device is granted, addressed
+  to it, and take them off the unaddressed list. Until then every application that binds them receives
+  every client's revocations (ids, the worker code and a reason code).

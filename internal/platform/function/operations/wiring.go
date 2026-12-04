@@ -41,6 +41,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool"
 	dispatchpoolops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/platformevents"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription"
@@ -234,6 +235,15 @@ func reconcileSubscriptions(
 	ec usecase.ExecutionContext,
 	cmd any,
 ) (created, updated, deleted int, err error) {
+	// A function is its application's: it binds the platform's own events only
+	// by the allowed codes, as the subscription sync does
+	// (docs/client-lifecycle-spec.md section 4.5).
+	for _, sub := range d.Subscriptions {
+		if err := platformevents.CheckBinding(f.ApplicationCode, "function "+f.Address, sub.EventType); err != nil {
+			return 0, 0, 0, err
+		}
+	}
+
 	current, err := deps.Subscriptions.FindByFunctionID(ctx, f.ID)
 	if err != nil {
 		return 0, 0, 0, usecase.Internal("REPO", "find_by_function_id(subscription) failed", err)

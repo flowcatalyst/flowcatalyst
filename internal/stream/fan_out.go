@@ -13,6 +13,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/platformevents"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
 
@@ -380,6 +381,12 @@ func buildJobs(events []claimedEvent, subs []cachedSubscription) []newJob {
 				continue
 			}
 			if !s.matchesAudience(e.Audience) {
+				continue
+			}
+			// The platform's own events reach an application's subscription
+			// only addressed to it, or when the type is on the short list
+			// delivered unaddressed (docs/client-lifecycle-spec.md section 4.5).
+			if !platformevents.ApplicationMayReceive(s.ApplicationCode, e.EventType, e.Audience) {
 				continue
 			}
 			// The payload by the event row's own shape (section 3.1): an

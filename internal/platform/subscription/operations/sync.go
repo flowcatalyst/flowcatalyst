@@ -10,6 +10,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/netguard"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/platformevents"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/syncdiff"
@@ -144,6 +145,13 @@ func SyncSubscriptions(
 				}
 				if len(in.EventTypes) == 0 {
 					return usecase.Validation("EVENT_TYPES_REQUIRED", "At least one event type is required")
+				}
+				// An application binds the platform's own events only by the
+				// allowed codes (docs/client-lifecycle-spec.md section 4.5).
+				for _, et := range in.EventTypes {
+					if err := platformevents.CheckBinding(cmd.ApplicationCode, in.Code, et.EventTypeCode); err != nil {
+						return err
+					}
 				}
 				if in.Mode != nil && *in.Mode != "" && !validDispatchMode(*in.Mode) {
 					return usecase.Validation("INVALID_MODE",
