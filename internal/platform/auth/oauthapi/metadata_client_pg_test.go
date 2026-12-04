@@ -5,6 +5,7 @@ package oauthapi
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -64,12 +65,12 @@ func newMetadataRig(t *testing.T, enabled bool) *metadataRig {
 
 func (m *metadataRig) authorize(t *testing.T, extra url.Values, session string) *httptest.ResponseRecorder {
 	t.Helper()
-	q := url.Values{"response_type": {"code"}, "client_id": {m.clientID}, "redirect_uri": {loopbackRedirect},
+	q := url.Values{
+		"response_type": {"code"}, "client_id": {m.clientID}, "redirect_uri": {loopbackRedirect},
 		"state": {"st"}, "scope": {"openid offline_access"}, "code_challenge": {m.pk.challenge}, "code_challenge_method": {"S256"},
-		"resource": {resMCP}}
-	for k, v := range extra {
-		q[k] = v
+		"resource": {resMCP},
 	}
+	maps.Copy(q, extra)
 	req := httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
 	if session != "" {
 		req.AddCookie(&http.Cookie{Name: "fc_session", Value: session})
@@ -188,12 +189,16 @@ func TestMetadataClient_ConsentToToken(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, m.answer(t, id, "allow", resIssuer, "sess").Code)
 
 	// a public client never presents a secret
-	rr := doTokenRequest(t, m.s, url.Values{"grant_type": {"authorization_code"}, "code": {code},
-		"redirect_uri": {loopbackRedirect}, "client_id": {m.clientID}, "client_secret": {"x"}, "code_verifier": {m.pk.verifier}})
+	rr := doTokenRequest(t, m.s, url.Values{
+		"grant_type": {"authorization_code"}, "code": {code},
+		"redirect_uri": {loopbackRedirect}, "client_id": {m.clientID}, "client_secret": {"x"}, "code_verifier": {m.pk.verifier},
+	})
 	assert.Equal(t, "invalid_client", oauthErrorOf(t, rr))
 
-	tokenBody, claims := tokenOf(t, doTokenRequest(t, m.s, url.Values{"grant_type": {"authorization_code"}, "code": {code},
-		"redirect_uri": {loopbackRedirect}, "client_id": {m.clientID}, "code_verifier": {m.pk.verifier}, "resource": {resMCP}}))
+	tokenBody, claims := tokenOf(t, doTokenRequest(t, m.s, url.Values{
+		"grant_type": {"authorization_code"}, "code": {code},
+		"redirect_uri": {loopbackRedirect}, "client_id": {m.clientID}, "code_verifier": {m.pk.verifier}, "resource": {resMCP},
+	}))
 	assert.Equal(t, resMCP, claims["aud"])
 	assert.Equal(t, m.clientID, claims["azp"])
 	assert.Equal(t, "shop:order:view shop:order:cancel", claims["scope"])
@@ -201,8 +206,10 @@ func TestMetadataClient_ConsentToToken(t *testing.T) {
 	refresh, _ := tokenBody["refresh_token"].(string)
 	require.NotEmpty(t, refresh, "the document lists refresh_token and offline_access was asked")
 
-	_, claims = tokenOf(t, doTokenRequest(t, m.s, url.Values{"grant_type": {"refresh_token"},
-		"refresh_token": {refresh}, "client_id": {m.clientID}}))
+	_, claims = tokenOf(t, doTokenRequest(t, m.s, url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {refresh}, "client_id": {m.clientID},
+	}))
 	assert.Equal(t, resMCP, claims["aud"])
 	assert.Equal(t, "shop:order:view shop:order:cancel", claims["scope"])
 }
@@ -214,8 +221,10 @@ func TestMetadataClient_ScopeNarrowsTheConsent(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	id := location(t, rec).Query().Get("id")
 	loc := location(t, m.answer(t, id, "allow", resIssuer, "sess"))
-	_, claims := tokenOf(t, doTokenRequest(t, m.s, url.Values{"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")},
-		"redirect_uri": {loopbackRedirect}, "client_id": {m.clientID}, "code_verifier": {m.pk.verifier}}))
+	_, claims := tokenOf(t, doTokenRequest(t, m.s, url.Values{
+		"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")},
+		"redirect_uri": {loopbackRedirect}, "client_id": {m.clientID}, "code_verifier": {m.pk.verifier},
+	}))
 	assert.Equal(t, "shop:order:view", claims["scope"])
 }
 

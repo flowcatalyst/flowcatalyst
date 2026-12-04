@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -152,9 +153,7 @@ func TestResourceIndicator_ClientCredentials(t *testing.T) {
 	f := newResourceFixture(t, ccClient())
 	cc := func(extra url.Values) *httptest.ResponseRecorder {
 		form := url.Values{"grant_type": {"client_credentials"}, "client_id": {"oac_resind"}, "client_secret": {"s3cr3t"}}
-		for k, v := range extra {
-			form[k] = v
-		}
+		maps.Copy(form, extra)
 		return doTokenRequest(t, f.s, form)
 	}
 
@@ -229,11 +228,11 @@ func TestResourceIndicator_CodeAndRefresh(t *testing.T) {
 	f := newResourceFixture(t, apiAccessClient())
 	mcp := resMCP
 	redeem := func(code string, extra url.Values) *httptest.ResponseRecorder {
-		form := url.Values{"grant_type": {"authorization_code"}, "code": {code},
-			"redirect_uri": {"https://agent.example/cb"}, "client_id": {"oac_agent"}}
-		for k, v := range extra {
-			form[k] = v
+		form := url.Values{
+			"grant_type": {"authorization_code"}, "code": {code},
+			"redirect_uri": {"https://agent.example/cb"}, "client_id": {"oac_agent"},
 		}
+		maps.Copy(form, extra)
 		return doTokenRequest(t, f.s, form)
 	}
 
@@ -253,22 +252,30 @@ func TestResourceIndicator_CodeAndRefresh(t *testing.T) {
 	require.NotEmpty(t, refresh)
 
 	// refresh for another resource: refused, and the token is not consumed
-	rr = doTokenRequest(t, f.s, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh},
-		"client_id": {"oac_agent"}, "resource": {resOther}})
+	rr = doTokenRequest(t, f.s, url.Values{
+		"grant_type": {"refresh_token"}, "refresh_token": {refresh},
+		"client_id": {"oac_agent"}, "resource": {resOther},
+	})
 	assert.Equal(t, "invalid_target", oauthErrorOf(t, rr))
-	rr = doTokenRequest(t, f.s, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh},
-		"client_id": {"oac_agent"}, "resource": {resIssuer}})
+	rr = doTokenRequest(t, f.s, url.Values{
+		"grant_type": {"refresh_token"}, "refresh_token": {refresh},
+		"client_id": {"oac_agent"}, "resource": {resIssuer},
+	})
 	assert.Equal(t, "invalid_target", oauthErrorOf(t, rr))
 
 	// refresh without naming it keeps the resource
-	body, claims = tokenOf(t, doTokenRequest(t, f.s, url.Values{"grant_type": {"refresh_token"},
-		"refresh_token": {refresh}, "client_id": {"oac_agent"}}))
+	body, claims = tokenOf(t, doTokenRequest(t, f.s, url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {refresh}, "client_id": {"oac_agent"},
+	}))
 	assert.Equal(t, resMCP, claims["aud"])
 	assert.Equal(t, []any{f.shopRole}, claims["roles"])
 	next, _ := body["refresh_token"].(string)
 	require.NotEmpty(t, next)
-	_, claims = tokenOf(t, doTokenRequest(t, f.s, url.Values{"grant_type": {"refresh_token"},
-		"refresh_token": {next}, "client_id": {"oac_agent"}, "resource": {"https://SHOP.example/mcp"}}))
+	_, claims = tokenOf(t, doTokenRequest(t, f.s, url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {next}, "client_id": {"oac_agent"}, "resource": {"https://SHOP.example/mcp"},
+	}))
 	assert.Equal(t, resMCP, claims["aud"])
 
 	// a code without a resource still yields the platform's interactive token
@@ -280,13 +287,17 @@ func TestResourceIndicator_CodeAndRefresh(t *testing.T) {
 // client asks for a resource, and only one of its applications.
 func TestResourceIndicator_AuthorizeWhoMayAsk(t *testing.T) {
 	authorize := func(client *auth.OAuthClient, resource string) *url.URL {
-		s := &State{OAuthClients: fakeClientFinder{client: client}, BaseURL: resIssuer,
+		s := &State{
+			OAuthClients: fakeClientFinder{client: client}, BaseURL: resIssuer,
 			PendingAuth: grantstore.NewPendingAuthRepository(testpg.Pool(t)), Resources: fakeResources{
 				resMCP: {URI: resMCP, ApplicationID: "app_shop"},
-			}}
-		q := url.Values{"response_type": {"code"}, "client_id": {"oac_agent"}, "redirect_uri": {"https://agent.example/cb"},
+			},
+		}
+		q := url.Values{
+			"response_type": {"code"}, "client_id": {"oac_agent"}, "redirect_uri": {"https://agent.example/cb"},
 			"state": {"st"}, "code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"}, "code_challenge_method": {"S256"},
-			"resource": {resource}}
+			"resource": {resource},
+		}
 		rec := httptest.NewRecorder()
 		s.Authorize(rec, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil))
 		loc, err := url.Parse(rec.Header().Get("Location"))
@@ -327,9 +338,11 @@ func TestResourceIndicator_AuthorizeWithSession(t *testing.T) {
 	}
 	pk := newPKCE(t)
 	authorize := func(resource string) *url.URL {
-		q := url.Values{"response_type": {"code"}, "client_id": {"oac_agent"}, "redirect_uri": {"https://agent.example/cb"},
+		q := url.Values{
+			"response_type": {"code"}, "client_id": {"oac_agent"}, "redirect_uri": {"https://agent.example/cb"},
 			"state": {"st"}, "scope": {"openid"}, "code_challenge": {pk.challenge}, "code_challenge_method": {"S256"},
-			"resource": {resource}}
+			"resource": {resource},
+		}
 		req := httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
 		req.AddCookie(&http.Cookie{Name: "fc_session", Value: "sess"})
 		rec := httptest.NewRecorder()
@@ -348,9 +361,11 @@ func TestResourceIndicator_AuthorizeWithSession(t *testing.T) {
 	code := loc.Query().Get("code")
 	require.NotEmpty(t, code, loc.String())
 	assert.Equal(t, resIssuer, loc.Query().Get("iss"))
-	_, claims := tokenOf(t, doTokenRequest(t, f.s, url.Values{"grant_type": {"authorization_code"}, "code": {code},
+	_, claims := tokenOf(t, doTokenRequest(t, f.s, url.Values{
+		"grant_type": {"authorization_code"}, "code": {code},
 		"redirect_uri": {"https://agent.example/cb"}, "client_id": {"oac_agent"}, "code_verifier": {pk.verifier},
-		"resource": {resMCP}}))
+		"resource": {resMCP},
+	}))
 	assert.Equal(t, resMCP, claims["aud"])
 	assert.Equal(t, "shop:order:view shop:order:cancel", claims["scope"])
 }

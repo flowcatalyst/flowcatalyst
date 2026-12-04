@@ -415,7 +415,7 @@ func (r *Resolver) fetch(ctx context.Context, clientID string) (*Client, time.Du
 		return nil, 0, fmt.Errorf("%w: the document's server answered %d", ErrInvalid, resp.StatusCode)
 	}
 	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if err != nil || (mt != "application/json" && !(strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
+	if err != nil || !isJSONType(mt) {
 		return nil, 0, fmt.Errorf("%w: the document is not served as JSON", ErrInvalid)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
@@ -430,6 +430,11 @@ func (r *Resolver) fetch(ctx context.Context, clientID string) (*Client, time.Du
 		return nil, 0, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
 	return client, cacheTTL(resp.Header.Values("Cache-Control")), nil
+}
+
+// isJSONType: application/json or application/*+json.
+func isJSONType(mt string) bool {
+	return mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))
 }
 
 // cacheTTL is the document's max-age clamped to [minTTL, maxTTL]; defaultTTL

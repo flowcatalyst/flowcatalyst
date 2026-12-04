@@ -211,7 +211,7 @@ func TestDocumentRules(t *testing.T) {
 			return jsonDoc(fmt.Sprintf(`{"client_id":%q,"client_name":"  ","redirect_uris":["https://a/cb"]}`, id))
 		}, ErrInvalid},
 		"a name that reverses text": {func(id string) http.HandlerFunc {
-			return jsonDoc(fmt.Sprintf(`{"client_id":%q,"client_name":"Agent‮gnp.exe","redirect_uris":["https://a/cb"]}`, id))
+			return jsonDoc(fmt.Sprintf(`{"client_id":%q,"client_name":%q,"redirect_uris":["https://a/cb"]}`, id, "Agent\u202egnp.exe"))
 		}, ErrInvalid},
 		"no redirect_uris": {func(id string) http.HandlerFunc {
 			return jsonDoc(fmt.Sprintf(`{"client_id":%q,"client_name":"A","redirect_uris":[]}`, id))
