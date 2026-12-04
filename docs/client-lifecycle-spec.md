@@ -59,7 +59,7 @@ Both are read-only and are keyed by the application's **code**, like the SDK syn
 | `status` | `ACTIVE`, `SUSPENDED` or `INACTIVE` | the client's status |
 | `enabled` | boolean | the application is enabled for the client |
 | `entitledAt` | RFC 3339 instant | when the entitlement row was created (a row removed by a report and made again later is a new row; contract section 5, `PURGED` to `ONBOARDING`) |
-| `offboarding` | object or absent | the open offboarding of this client for this application: `id` (`cof_…`), `announcedAt`, `offboardDate`, and `claimedAt` once the application has claimed it. Absent when there is none, or once it is cancelled or reported |
+| `offboarding` | object or absent | the open offboarding of this client for this application: `id` (`cof_…`), `announcedAt`, `offboardDate`, and `claimedAt` once the application has claimed it. Absent when there is none, or once it is cancelled or reported. **Not in the answer yet: it comes with item 3** (section 9) |
 | `revision` | integer | rises with every change to any member above (section 3.2) |
 
 Nothing else is in the answer: no name, no status reason, no note, no other application.
@@ -259,7 +259,8 @@ Ids and dates only. Each raises the pair's revision and announces (section 4.2).
 - In the report's transaction the platform removes what it holds for that application and client: the
   entitlement row (with the application's field-policy override, as a removal always does), the
   application's per-client platform-config values and secrets (`app_platform_configs` of that
-  application code and client), and its feature-flag overrides for the client. It sets
+  application code and client), and its feature-flag overrides for the client (the platform has no
+  feature-flag store on its main branch yet; when one lands, its per-client overrides go here). It sets
   `entitlement_removed_at`, raises the revision and announces: the one-client read then answers `404`.
 - A client is deleted only when no offboarding of it is `OPEN` or `CLAIMED`. The operator's override
   for an application that never reports is decision D8.
@@ -286,7 +287,7 @@ What the platform does today, from its source:
 |---|---|
 | 1 | built: section 3 (routes, revision table, permission, migration, SDK calls, tests) |
 | 2 | built: section 4 (event type, audience column, fan-out rule, the sink's announcements, tests) |
-| 3 to 5 | specified here, not built (see the report of this branch) |
+| 3 to 5 | specified here (sections 5 to 7), not built. What remains, in order: the migration for `tnt_client_offboardings` (with the partial unique index, the `cof_` id prefix in `internal/tsid` and `pkg/fcsdk/tsid`) and the three permissions; the offboarding aggregate and repository; the use cases announce, cancel, claim and report, each with its event (section 5.3) implementing `clientlifecycle.Concern`, catalogued with schemas; the operator routes (section 5.2) behind anchor, `RequireAllApplications`, a human principal and `platform:admin:client:offboard`; the application routes (section 6) and their SDK calls; the `offboarding` member of `ClientState`; the refusals in disable-for-client, the bulk route and client deletion; the removal in the report's transaction (entitlement row, `app_platform_configs` of that application and client, flag overrides once the platform has them); the console's view on the client page; tests for each refusal and for a service account being refused every operator act |
 | 6 | reported in section 8; nothing changed |
 | 7 to 9 | not built (wanted, not blocking) |
 
