@@ -479,6 +479,10 @@ Go and the Java port); D12 as proposed, a rule only: do not roll back to the Jav
 offboarding is open or claimed, and mirror offboarding there only if the port must run them; D13 as
 written: a billing system's subscription is made in the console by an operator.
 
+The owner also confirmed D11's audience as built (2026-12-04): the applications the worker or device is
+granted plus those holding a live session for it; a revoked grant goes only to that application; the two
+revocations the framework rejects go to the applications of the sessions ended (section 4.5).
+
 - **D11. Address the field revocations** (section 4.5; built 2026-12-04, Go and the Java port): write each of
   `platform:iam:field-worker:suspended`, `platform:iam:field-device:revoked` and
   `platform:iam:field-session:revoked` once per application the worker or device is granted, addressed
