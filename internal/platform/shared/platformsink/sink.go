@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 	"github.com/flowcatalyst/go-sdk/usecase"
@@ -91,6 +92,40 @@ var _ usecasepgx.Sink = (*Sink)(nil)
 // WriteEvent inserts the domain event into msg_events, in the transaction of
 // the use case that raised it.
 //
+// An event that can change what the platform says about a client to an
+// application (clientlifecycle.Concern) is announced in the same transaction:
+// the revisions of the pairs it concerns rise and one
+// platform:lifecycle:client:changed is written per application, addressed to
+// it (docs/client-lifecycle-spec.md section 4.2).
+func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecase.DomainEvent) error {
+	if err := s.writeEvent(ctx, tx, event); err != nil {
+		return err
+	}
+	c, ok := event.(clientlifecycle.Concern)
+	if !ok {
+		return nil
+	}
+	announcements, err := clientlifecycle.Announce(ctx, tx.Inner(), event, c.LifecycleConcern())
+	if err != nil {
+		slog.Error("client lifecycle announcement failed", "event_type", event.EventType(), "err", err)
+		return fmt.Errorf("client lifecycle announcement: %w", err)
+	}
+	for _, a := range announcements {
+		if err := s.writeEvent(ctx, tx, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addressed is an event delivered only to the subscriptions of one
+// application (msg_events.audience_application_code; the fan-out's rule).
+type addressed interface {
+	AudienceApplicationCode() string
+}
+
+// writeEvent inserts one event row.
+//
 // With the payload table written (payloadstore.Service.TableWrites) the data
 // is a msg_payloads row inserted in the same statement as the event row,
 // which carries its payload_id and no data. The payload store is never
@@ -98,7 +133,7 @@ var _ usecasepgx.Sink = (*Sink)(nil)
 // holds the bytes (payloadstore.Service.PrepareInline), and data larger than
 // the database takes (FC_PAYLOAD_INLINE_MAX_BYTES) fails the write, and with
 // it the use case.
-func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecase.DomainEvent) error {
+func (s *Sink) writeEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecase.DomainEvent) error {
 	data, err := event.ToDataJSON()
 	if err != nil {
 		return fmt.Errorf("marshal data: %w", err)
@@ -116,10 +151,14 @@ func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 	}
 
 	dedupID := event.EventType() + "-" + event.EventID()
+	var audience any
+	if a, ok := event.(addressed); ok {
+		audience = nullIfEmpty(a.AudienceApplicationCode())
+	}
 
 	now := time.Now().UTC()
 	if s.payloads.TableWrites() {
-		err = s.writeNewShape(ctx, tx, event, data, contextData, dedupID, now)
+		err = s.writeNewShape(ctx, tx, event, data, contextData, dedupID, audience, now)
 	} else {
 		// No ON CONFLICT here — msg_events is partitioned by created_at and
 		// the dedup unique index is composite (deduplication_id, created_at),
@@ -130,13 +169,13 @@ func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 			     (id, spec_version, type, source, subject,
 			      time, data, correlation_id, causation_id,
 			      deduplication_id, message_group, client_id,
-			      context_data, created_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13::jsonb, $14)`,
+			      context_data, created_at, audience_application_code)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13::jsonb, $14, $15)`,
 			event.EventID(), event.SpecVersion(), event.EventType(),
 			event.Source(), event.Subject(),
 			eventTime(event), data, nullIfEmpty(event.CorrelationID()), nullIfEmpty(event.CausationID()),
 			dedupID, nullIfEmpty(event.MessageGroup()), nil,
-			contextData, now,
+			contextData, now, audience,
 		)
 	}
 	if err != nil {
@@ -154,7 +193,7 @@ func (s *Sink) WriteEvent(ctx context.Context, tx *usecasepgx.DbTx, event usecas
 // writeNewShape inserts the event with payload_id and its payload row, both
 // under createdAt, in one statement on the use case's transaction.
 func (s *Sink) writeNewShape(ctx context.Context, tx *usecasepgx.DbTx, event usecase.DomainEvent,
-	data, contextData []byte, dedupID string, createdAt time.Time,
+	data, contextData []byte, dedupID string, audience any, createdAt time.Time,
 ) error {
 	p := s.payloads.PrepareInline([]payloadstore.Item{{CreatedAt: createdAt, Data: data}})[0]
 	if p.Err != nil {
@@ -167,6 +206,7 @@ func (s *Sink) writeNewShape(ctx context.Context, tx *usecasepgx.DbTx, event use
 		dedupID, nullIfEmpty(event.MessageGroup()), nil,
 		contextData, createdAt,
 	}, p.Row.InsertArgs()...)
+	args = append(args, audience)
 	_, err := tx.Inner().Exec(ctx,
 		`WITH p AS (
 		     INSERT INTO msg_payloads (id, created_at, data, ref, size)
@@ -176,8 +216,8 @@ func (s *Sink) writeNewShape(ctx context.Context, tx *usecasepgx.DbTx, event use
 		     (id, spec_version, type, source, subject,
 		      time, correlation_id, causation_id,
 		      deduplication_id, message_group, client_id,
-		      context_data, created_at, payload_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14)`,
+		      context_data, created_at, payload_id, audience_application_code)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $19)`,
 		args...)
 	return err
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
 
@@ -192,3 +193,30 @@ func (e ClientDeleted) ToDataJSON() ([]byte, error) {
 		Identifier string `json:"identifier"`
 	}{e.ClientID, e.Identifier})
 }
+
+// A change of the client's status changes what the platform says about it to
+// every application with an entitlement row for it; the sink announces it
+// (docs/client-lifecycle-spec.md section 4.2).
+func (e ClientActivated) LifecycleConcern() clientlifecycle.Concerned {
+	return clientlifecycle.Concerned{ClientID: e.ClientID, AllApplications: true}
+}
+
+func (e ClientSuspended) LifecycleConcern() clientlifecycle.Concerned {
+	return clientlifecycle.Concerned{ClientID: e.ClientID, AllApplications: true}
+}
+
+func (e ClientDeactivated) LifecycleConcern() clientlifecycle.Concerned {
+	return clientlifecycle.Concerned{ClientID: e.ClientID, AllApplications: true}
+}
+
+func (e ClientDeleted) LifecycleConcern() clientlifecycle.Concerned {
+	return clientlifecycle.Concerned{ClientID: e.ClientID, AllApplications: true}
+}
+
+// Each is announced; a change of signature must not drop one silently.
+var (
+	_ clientlifecycle.Concern = ClientActivated{}
+	_ clientlifecycle.Concern = ClientSuspended{}
+	_ clientlifecycle.Concern = ClientDeactivated{}
+	_ clientlifecycle.Concern = ClientDeleted{}
+)

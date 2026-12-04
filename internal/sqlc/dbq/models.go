@@ -1214,23 +1214,24 @@ type MsgDispatchPool struct {
 }
 
 type MsgEvent struct {
-	ID              string          `db:"id"`
-	SpecVersion     *string         `db:"spec_version"`
-	Type            string          `db:"type"`
-	Source          string          `db:"source"`
-	Subject         *string         `db:"subject"`
-	Time            time.Time       `db:"time"`
-	Data            json.RawMessage `db:"data"`
-	CorrelationID   *string         `db:"correlation_id"`
-	CausationID     *string         `db:"causation_id"`
-	DeduplicationID *string         `db:"deduplication_id"`
-	MessageGroup    *string         `db:"message_group"`
-	ClientID        *string         `db:"client_id"`
-	ContextData     json.RawMessage `db:"context_data"`
-	CreatedAt       time.Time       `db:"created_at"`
-	ProjectedAt     *time.Time      `db:"projected_at"`
-	FannedOutAt     *time.Time      `db:"fanned_out_at"`
-	PayloadID       *string         `db:"payload_id"`
+	ID                      string          `db:"id"`
+	SpecVersion             *string         `db:"spec_version"`
+	Type                    string          `db:"type"`
+	Source                  string          `db:"source"`
+	Subject                 *string         `db:"subject"`
+	Time                    time.Time       `db:"time"`
+	Data                    json.RawMessage `db:"data"`
+	CorrelationID           *string         `db:"correlation_id"`
+	CausationID             *string         `db:"causation_id"`
+	DeduplicationID         *string         `db:"deduplication_id"`
+	MessageGroup            *string         `db:"message_group"`
+	ClientID                *string         `db:"client_id"`
+	ContextData             json.RawMessage `db:"context_data"`
+	CreatedAt               time.Time       `db:"created_at"`
+	ProjectedAt             *time.Time      `db:"projected_at"`
+	FannedOutAt             *time.Time      `db:"fanned_out_at"`
+	PayloadID               *string         `db:"payload_id"`
+	AudienceApplicationCode *string         `db:"audience_application_code"`
 }
 
 type MsgEventProjectionFeed struct {

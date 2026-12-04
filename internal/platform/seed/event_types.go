@@ -96,6 +96,12 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 
 	group("platform:admin:cors", "origin-added", "origin-deleted")
 
+	// ── platform:lifecycle ──────────────────────────────────────────────
+	// The client lifecycle's announcement (docs/client-lifecycle-spec.md
+	// section 4): written addressed to one application, which the fan-out
+	// alone delivers it to.
+	group("platform:lifecycle:client", "changed")
+
 	group("platform:admin:eventtype",
 		"created", "updated", "archived", "deleted",
 		"schema-added", "schema-finalised", "schema-deprecated")

@@ -119,7 +119,8 @@ func TestMigration070_RenamesTheSeededClientEventTypes(t *testing.T) {
 	seeded := codes()
 	assert.Contains(t, seeded, "platform:admin:client:deactivated")
 	assert.Contains(t, seeded, "platform:iam:client:applications-updated")
-	assert.Len(t, seeded, 8, "seven admin client types and applications-updated, nothing twice: %v", seeded)
+	assert.Contains(t, seeded, "platform:lifecycle:client:changed")
+	assert.Len(t, seeded, 9, "seven admin client types, applications-updated and the lifecycle announcement, nothing twice: %v", seeded)
 	var versions int
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT COUNT(*) FROM msg_event_type_spec_versions sv JOIN msg_event_types et ON et.id = sv.event_type_id

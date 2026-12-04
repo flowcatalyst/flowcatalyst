@@ -66,6 +66,13 @@ type Querier interface {
 	// aggregate's Client struct.
 	ClientFindByID(ctx context.Context, id ids.ClientID) (TntClient, error)
 	ClientFindByIdentifier(ctx context.Context, identifier string) (TntClient, error)
+	// Raises the revision of each (application, client) pair concerned by a change, in the change's
+	// transaction, and returns each application with its code. The applications are the ones named,
+	// and, with all_applications, every application with an entitlement row for the client (enabled
+	// or not); only applications that exist. ON CONFLICT DO UPDATE locks a pair's row before it takes
+	// the new value, so two changes to one pair get increasing values in commit order; the rows are
+	// taken in application id order, so two changes never lock them in opposite orders.
+	ClientLifecycleRaiseRevisions(ctx context.Context, arg ClientLifecycleRaiseRevisionsParams) ([]ClientLifecycleRaiseRevisionsRow, error)
 	ClientSearch(ctx context.Context, pattern string) ([]TntClient, error)
 	// One client's answer to the application; no row when it has no entitlement row or no longer
 	// exists.

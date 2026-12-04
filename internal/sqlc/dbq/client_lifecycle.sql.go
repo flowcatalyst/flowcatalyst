@@ -12,6 +12,69 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 )
 
+const clientLifecycleRaiseRevisions = `-- name: ClientLifecycleRaiseRevisions :many
+WITH raised AS (
+    INSERT INTO app_client_lifecycle_revisions (application_id, client_id, revision, changed_at)
+    SELECT a.id, $1::varchar, nextval('app_client_lifecycle_revision_seq'), $2::timestamptz
+      FROM app_applications a
+     WHERE a.id = ANY($3::varchar[])
+        OR ($4::boolean AND a.id IN (
+                SELECT cc.application_id FROM app_client_configs cc WHERE cc.client_id = $1::varchar))
+     ORDER BY a.id
+    ON CONFLICT (application_id, client_id) DO UPDATE
+       SET revision = nextval('app_client_lifecycle_revision_seq'), changed_at = EXCLUDED.changed_at
+    RETURNING application_id, revision
+)
+SELECT r.application_id, a.code AS application_code, r.revision
+  FROM raised r
+  JOIN app_applications a ON a.id = r.application_id
+ ORDER BY r.application_id
+`
+
+type ClientLifecycleRaiseRevisionsParams struct {
+	ClientID        string    `db:"client_id"`
+	ChangedAt       time.Time `db:"changed_at"`
+	ApplicationIds  []string  `db:"application_ids"`
+	AllApplications bool      `db:"all_applications"`
+}
+
+type ClientLifecycleRaiseRevisionsRow struct {
+	ApplicationID   string `db:"application_id"`
+	ApplicationCode string `db:"application_code"`
+	Revision        int64  `db:"revision"`
+}
+
+// Raises the revision of each (application, client) pair concerned by a change, in the change's
+// transaction, and returns each application with its code. The applications are the ones named,
+// and, with all_applications, every application with an entitlement row for the client (enabled
+// or not); only applications that exist. ON CONFLICT DO UPDATE locks a pair's row before it takes
+// the new value, so two changes to one pair get increasing values in commit order; the rows are
+// taken in application id order, so two changes never lock them in opposite orders.
+func (q *Queries) ClientLifecycleRaiseRevisions(ctx context.Context, arg ClientLifecycleRaiseRevisionsParams) ([]ClientLifecycleRaiseRevisionsRow, error) {
+	rows, err := q.db.Query(ctx, clientLifecycleRaiseRevisions,
+		arg.ClientID,
+		arg.ChangedAt,
+		arg.ApplicationIds,
+		arg.AllApplications,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClientLifecycleRaiseRevisionsRow{}
+	for rows.Next() {
+		var i ClientLifecycleRaiseRevisionsRow
+		if err := rows.Scan(&i.ApplicationID, &i.ApplicationCode, &i.Revision); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const clientStateForApplication = `-- name: ClientStateForApplication :many
 SELECT c.id AS client_id,
        c.identifier,

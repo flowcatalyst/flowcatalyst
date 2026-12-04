@@ -149,6 +149,10 @@ type claimedEvent struct {
 	// "additional data" its event does (2026-09-22). nil when the event
 	// has none.
 	ContextData json.RawMessage
+	// Audience is the code of the one application the event is addressed to
+	// (msg_events.audience_application_code; docs/client-lifecycle-spec.md
+	// section 4.3); nil for an event every matching subscription receives.
+	Audience *string
 }
 
 // claimUnfannedEvents stamps `fanned_out_at` and returns the claimed
@@ -170,7 +174,7 @@ func claimUnfannedEvents(ctx context.Context, tx pgx.Tx, batchSize int) ([]claim
 		 RETURNING e.id, e.type, e.source, e.subject,
 		           CASE WHEN e.payload_id IS NULL THEN e.data END,
 		           e.correlation_id, e.message_group, e.client_id, e.created_at,
-		           e.context_data, e.payload_id`,
+		           e.context_data, e.payload_id, e.audience_application_code`,
 		batchSize)
 	if err != nil {
 		return nil, err
@@ -182,7 +186,7 @@ func claimUnfannedEvents(ctx context.Context, tx pgx.Tx, batchSize int) ([]claim
 		var data, contextData []byte
 		if err := rows.Scan(&e.ID, &e.EventType, &e.Source, &e.Subject, &data,
 			&e.CorrelationID, &e.MessageGroup, &e.ClientID, &e.CreatedAt,
-			&contextData, &e.PayloadID); err != nil {
+			&contextData, &e.PayloadID, &e.Audience); err != nil {
 			return nil, err
 		}
 		if len(data) > 0 {
@@ -221,6 +225,9 @@ type cachedSubscription struct {
 	// (the job's not_before / expires_at). Zero or less = none.
 	DelaySeconds  int32
 	MaxAgeSeconds int32
+	// ApplicationCode is the application that owns the subscription (set by
+	// the subscription sync only); nil for one made in the console.
+	ApplicationCode *string
 }
 
 func (s *cachedSubscription) matchesEventType(code string) bool {
@@ -230,6 +237,18 @@ func (s *cachedSubscription) matchesEventType(code string) bool {
 		}
 	}
 	return false
+}
+
+// matchesAudience: an event addressed to one application reaches only that
+// application's own subscriptions; an event without an audience, every one.
+// Only the subscription sync sets a subscription's application code, and it
+// requires the caller to reach that application, so no other application can
+// make a subscription that receives an addressed event.
+func (s *cachedSubscription) matchesAudience(audience *string) bool {
+	if audience == nil {
+		return true
+	}
+	return s.ApplicationCode != nil && *s.ApplicationCode == *audience
 }
 
 func (s *cachedSubscription) matchesClient(eventClient *string) bool {
@@ -280,7 +299,7 @@ func (f *FanOut) subscriptions(ctx context.Context) ([]cachedSubscription, error
 
 func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedSubscription, error) {
 	rows, err := pool.Query(ctx,
-		`SELECT s.id, s.client_id, s.target, s.mode, s.data_only,
+		`SELECT s.id, s.client_id, s.application_code, s.target, s.mode, s.data_only,
 		        s.dispatch_pool_id, s.service_account_id, s.max_retries,
 		        s.timeout_seconds, s.sequence, s.queue,
 		        s.delay_seconds, s.max_age_seconds, e.event_type_code
@@ -296,13 +315,13 @@ func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedS
 	var order []string
 	for rows.Next() {
 		var (
-			id, target, mode                              string
-			clientID, dispatchPoolID, saID, queue, etCode *string
-			dataOnly                                      bool
-			maxRetries, timeoutSeconds, sequence          int32
-			delaySeconds, maxAgeSeconds                   int32
+			id, target, mode                                       string
+			clientID, appCode, dispatchPoolID, saID, queue, etCode *string
+			dataOnly                                               bool
+			maxRetries, timeoutSeconds, sequence                   int32
+			delaySeconds, maxAgeSeconds                            int32
 		)
-		if err := rows.Scan(&id, &clientID, &target, &mode, &dataOnly,
+		if err := rows.Scan(&id, &clientID, &appCode, &target, &mode, &dataOnly,
 			&dispatchPoolID, &saID, &maxRetries, &timeoutSeconds,
 			&sequence, &queue, &delaySeconds, &maxAgeSeconds, &etCode); err != nil {
 			return nil, err
@@ -312,6 +331,7 @@ func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedS
 			entry = &cachedSubscription{
 				ID:               id,
 				ClientID:         clientID,
+				ApplicationCode:  appCode,
 				Target:           target,
 				Mode:             common.ParseDispatchMode(mode),
 				DataOnly:         dataOnly,
@@ -357,6 +377,9 @@ func buildJobs(events []claimedEvent, subs []cachedSubscription) []newJob {
 				continue
 			}
 			if !s.matchesClient(e.ClientID) {
+				continue
+			}
+			if !s.matchesAudience(e.Audience) {
 				continue
 			}
 			// The payload by the event row's own shape (section 3.1): an

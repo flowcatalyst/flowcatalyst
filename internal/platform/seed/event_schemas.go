@@ -122,6 +122,10 @@ func platformEventSchemas() map[string]json.RawMessage {
 	m["platform:admin:client:deleted"] = obj(reqStr("clientId"), reqStr("identifier"))
 	m["platform:admin:client:note-added"] = obj(reqStr("clientId"), reqStr("category"), reqStr("text"))
 
+	// ── platform:lifecycle:client ───────────────────────────────────────
+	// The announcement names the client's id and nothing else.
+	m["platform:lifecycle:client:changed"] = obj(reqStr("clientId"))
+
 	// ── platform:iam:client ─────────────────────────────────────────────
 	// Each list is null when empty.
 	m["platform:iam:client:applications-updated"] = obj(

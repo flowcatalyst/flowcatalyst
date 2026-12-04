@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
 
@@ -289,3 +290,29 @@ func (e ClientApplicationsUpdated) ToDataJSON() ([]byte, error) {
 		DisabledRemoved []string `json:"disabledRemoved"`
 	}{e.ClientID, e.EnabledIDs, e.EnabledAdded, e.DisabledRemoved})
 }
+
+// Enabling or disabling an application for a client changes what the platform
+// says about the client to that application; the sink announces it
+// (docs/client-lifecycle-spec.md section 4.2).
+func (e ApplicationEnabledForClient) LifecycleConcern() clientlifecycle.Concerned {
+	return clientlifecycle.Concerned{ClientID: e.ClientID, ApplicationIDs: []string{e.ApplicationID}}
+}
+
+func (e ApplicationDisabledForClient) LifecycleConcern() clientlifecycle.Concerned {
+	return clientlifecycle.Concerned{ClientID: e.ClientID, ApplicationIDs: []string{e.ApplicationID}}
+}
+
+// The bulk route concerns the applications it enabled or disabled.
+func (e ClientApplicationsUpdated) LifecycleConcern() clientlifecycle.Concerned {
+	apps := make([]string, 0, len(e.EnabledAdded)+len(e.DisabledRemoved))
+	apps = append(apps, e.EnabledAdded...)
+	apps = append(apps, e.DisabledRemoved...)
+	return clientlifecycle.Concerned{ClientID: e.ClientID, ApplicationIDs: apps}
+}
+
+// Each is announced; a change of signature must not drop one silently.
+var (
+	_ clientlifecycle.Concern = ApplicationEnabledForClient{}
+	_ clientlifecycle.Concern = ApplicationDisabledForClient{}
+	_ clientlifecycle.Concern = ClientApplicationsUpdated{}
+)
