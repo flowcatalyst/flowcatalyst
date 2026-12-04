@@ -136,11 +136,13 @@ func newFixture(t *testing.T) *fixture {
 		Pool: pool, Apps: application.NewRepository(pool), ClientConfigs: application.NewClientConfigRepo(pool),
 		Clients: client.NewRepository(pool), MailTypes: types, UoW: uow, Config: cfg, Repo: repo,
 		Checker: mailops.DomainChecker{Providers: []provider.Provider{f.fake}},
+		Now:     testpg.NanoClock,
 	}
 	f.sender = &mail.Sender{
 		Pool: pool, Providers: []provider.Provider{f.fake}, Ledger: usage.NewLedger(pool, 3), Events: platformsink.New(),
 		Clients: clientCodes{client.NewRepository(pool)}, Config: cfg,
 		PlatformApplicationID: func(context.Context) (string, error) { return platform, nil },
+		Now:                   testpg.NanoClock,
 	}
 	f.s.Callbacks = f.sender
 	return f

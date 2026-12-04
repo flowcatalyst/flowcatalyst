@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -121,7 +120,7 @@ func TestUsageStatementsPage(t *testing.T) {
 		Meters: []meterops.SyncMeterInput{{Code: "usageui:docs:page:rendered", Name: "Pages", Unit: "pages"}},
 	}, testpg.TestEC())
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := testpg.NanoClock()
 	ledger := usage.NewLedger(pool, 3)
 	_, err = ledger.RecordTx(ctx, now, []usage.Entry{{
 		ID: "ui1", ApplicationID: appID, ClientID: "clt_usageui0001", MeterID: mustMeterID(t, meters, "usageui:docs:page:rendered"),

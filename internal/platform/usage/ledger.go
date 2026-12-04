@@ -53,6 +53,10 @@ type Recorded struct {
 // each entry counts once, in the hour, day and month of its occurredAt (or of now when late). The
 // transaction holds the close lock shared, so a statement never closes while it could still count
 // into it. The result is positional.
+//
+// Every instant is taken at the microsecond, the precision the database keeps: an occurredAt with
+// nanoseconds (Linux's clock, an RFC 3339 instant) is matched against the row the insert returns,
+// and is the same entry as one that differs from it only below the microsecond.
 func (l *Ledger) Record(ctx context.Context, tx pgx.Tx, now time.Time, entries []Entry) ([]Recorded, error) {
 	out := make([]Recorded, len(entries))
 	if len(entries) == 0 {
@@ -66,15 +70,17 @@ func (l *Ledger) Record(ctx context.Context, tx pgx.Tx, now time.Time, entries [
 	if err != nil {
 		return nil, fmt.Errorf("usage closed periods: %w", err)
 	}
-	now = now.UTC()
+	now = stored(now)
 	p := dbq.UsageEntriesInsertParams{}
+	occurred := make([]time.Time, len(entries))
 	counted := make([]time.Time, len(entries))
 	for i, e := range entries {
-		at, late := CountedAt(e.OccurredAt, now, l.GraceDays, closedThrough)
+		occurred[i] = stored(e.OccurredAt)
+		at, late := CountedAt(occurred[i], now, l.GraceDays, closedThrough)
 		counted[i], out[i].Late = at, late
 		p.ApplicationIds = append(p.ApplicationIds, e.ApplicationID)
 		p.Ids = append(p.Ids, e.ID)
-		p.OccurredAts = append(p.OccurredAts, e.OccurredAt.UTC())
+		p.OccurredAts = append(p.OccurredAts, occurred[i])
 		p.CountedAts = append(p.CountedAts, at)
 		p.Lates = append(p.Lates, late)
 		p.ClientIds = append(p.ClientIds, e.ClientID)
@@ -99,7 +105,7 @@ func (l *Ledger) Record(ctx context.Context, tx pgx.Tx, now time.Time, entries [
 	}
 	sums := map[counterKey]*counterSum{}
 	for i, e := range entries {
-		k := key{e.ApplicationID, e.ID, e.OccurredAt.UTC().UnixNano()}
+		k := key{e.ApplicationID, e.ID, occurred[i].UnixNano()}
 		if !inserted[k] {
 			continue // a duplicate, or the second of two equal items of this request
 		}
@@ -149,6 +155,9 @@ func (l *Ledger) Record(ctx context.Context, tx pgx.Tx, now time.Time, entries [
 	}
 	return out, nil
 }
+
+// stored is t as a timestamptz column holds it: UTC, at the microsecond (pgx drops the rest).
+func stored(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
 // RecordTx is Record in a transaction of its own.
 func (l *Ledger) RecordTx(ctx context.Context, now time.Time, entries []Entry) ([]Recorded, error) {

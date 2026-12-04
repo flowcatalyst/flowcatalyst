@@ -128,7 +128,9 @@ the processor already honours one, so overload protection can be added without a
 - The entry's key is `(application_id, id, occurred_at)`: the primary key of the ledger. A row the
   outbox delivers twice carries the same id and the same `occurredAt`, so the second insert does
   nothing and the item answers `DUPLICATE`. Two items of one request with one key: the first is
-  accepted, the second is a duplicate.
+  accepted, the second is a duplicate. `occurred_at` is kept to the microsecond (a `timestamptz`):
+  an `occurredAt` with nanoseconds is stored, matched and counted at its microsecond, so two
+  instants that differ only below it are one key.
 - **Windows.** An entry counts in the UTC hour, day and calendar month its `occurredAt` falls in,
   not those of its arrival.
 - **Late.** The open period is the current month, and the previous month until its statement

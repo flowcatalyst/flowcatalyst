@@ -75,3 +75,36 @@ func TestLedgerCountsOnceInTheRightWindows(t *testing.T) {
 	assert.True(t, late)
 	assert.True(t, counted.Equal(now))
 }
+
+// An occurredAt finer than the database keeps (a microsecond) counts like any other: Linux's clock
+// and an RFC 3339 instant with nanoseconds give one. The stored instant is the microsecond, so a
+// repeat that differs only below it is the same entry, a duplicate.
+func TestLedgerCountsAnInstantWithNanoseconds(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	_, err := pool.Exec(ctx, `DELETE FROM usage_entries WHERE client_id = 'clt_ledger2'; DELETE FROM usage_counters WHERE client_id = 'clt_ledger2'`)
+	require.NoError(t, err)
+	l := NewLedger(pool, 3)
+	now := time.Now().UTC().Truncate(time.Second).Add(123_456_789 * time.Nanosecond)
+	e := func(at time.Time) Entry {
+		return Entry{
+			ID: "n", ApplicationID: "app_ledger2", ClientID: "clt_ledger2", MeterID: "mtr_ledger2",
+			Quantity: 4, OccurredAt: at, CorrelationID: "c", RecordedBy: "prn_x",
+		}
+	}
+	got, err := l.RecordTx(ctx, now, []Entry{e(now)})
+	require.NoError(t, err)
+	assert.Equal(t, []Recorded{{Accepted: true}}, got)
+
+	got, err = l.RecordTx(ctx, now, []Entry{e(now.Add(1 * time.Nanosecond))})
+	require.NoError(t, err)
+	assert.Equal(t, []Recorded{{Accepted: false}}, got, "the same microsecond is the same entry")
+
+	for _, w := range Windows(now) {
+		q, n, _, _ := counter(t, l, "clt_ledger2", "mtr_ledger2", w.Kind, w.Start)
+		assert.Equal(t, [2]int64{4, 1}, [2]int64{q, n}, "the %s counter", w.Kind)
+	}
+	var occurred time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT occurred_at FROM usage_entries WHERE application_id = 'app_ledger2' AND id = 'n'`).Scan(&occurred))
+	assert.True(t, occurred.Equal(now.Truncate(time.Microsecond)))
+}
