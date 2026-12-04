@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -102,14 +103,14 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	poolMax, err := poolMaxOf(cfg.DatabaseURL, cfg.DBPoolMax)
+	dbEnv, err := instanceEnv(cfg.DatabaseURL, cfg.DBPoolMax)
 	if err != nil {
 		return nil, fmt.Errorf("push gateway: %w", err)
 	}
 	// The settings come from the environment. The one configuration file names the database
 	// instance "main": the partition manager takes its tables' databases from the configured
-	// instances, and an instance exists only when a file names it. Its URL and pool size are
-	// environment values, so the file holds no secret; it is read by Start and removed after.
+	// instances, and an instance exists only when a file names it. Its URL, password and pool size
+	// are environment values, so the file holds no secret; it is read by Start and removed after.
 	configDir, err := instanceConfigDir()
 	if err != nil {
 		return nil, fmt.Errorf("push gateway: %w", err)
@@ -119,8 +120,7 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 	if env == nil {
 		env = map[string]string{}
 	}
-	env["DATABASE_INSTANCES_MAIN_URL"] = cfg.DatabaseURL
-	env["DATABASE_INSTANCES_MAIN_POOL_MAX"] = strconv.Itoa(poolMax)
+	maps.Copy(env, dbEnv)
 	opts := []fw.Option{
 		fw.WithEnvironment(env),
 		fw.WithConfigDir(configDir),
@@ -242,25 +242,45 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 	return g, nil
 }
 
-// poolMaxOf is the size of the framework pool: the URL's own pgx pool_max_conns parameter when it
-// has one, else max (10 when not positive). The framework's database instance takes it as its
-// pool.max, which wins over the URL's parameter.
-func poolMaxOf(raw string, max int) (int, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return 0, fmt.Errorf("the database URL does not parse: %w", err)
+// instanceEnv returns the settings of the framework database instance main for the platform
+// database URL raw: DATABASE_INSTANCES_MAIN_URL, DATABASE_INSTANCES_MAIN_POOL_MAX and, when the URL
+// carries a password, DATABASE_INSTANCES_MAIN_PASSWORD. The framework declares the instance's url
+// as a plain string and its password as a secret, so the password (of the user info, or pgx's
+// password query parameter) is taken out of the URL and given as the secret, which wins over the
+// URL; the user name stays in the URL. The pool size is the URL's own pgx pool_max_conns when it has
+// one, else max (10 when not positive); the instance's pool.max wins over the URL's parameter. An
+// error never repeats the URL, which may hold the password.
+func instanceEnv(raw string, max int) (map[string]string, error) {
+	u, err := url.Parse(strings.TrimPrefix(raw, "jdbc:"))
+	if err != nil || u.Opaque != "" {
+		return nil, errors.New("the database URL does not parse as a URL")
 	}
-	if v := u.Query().Get("pool_max_conns"); v != "" {
+	env := map[string]string{}
+	if u.User != nil {
+		if pw, ok := u.User.Password(); ok {
+			env["DATABASE_INSTANCES_MAIN_PASSWORD"] = pw
+			u.User = url.User(u.User.Username())
+		}
+	}
+	q := u.Query()
+	if q.Has("password") { // pgx lets the parameter win over the user info, and so does this
+		env["DATABASE_INSTANCES_MAIN_PASSWORD"] = q.Get("password")
+		q.Del("password")
+		u.RawQuery = q.Encode()
+	}
+	env["DATABASE_INSTANCES_MAIN_URL"] = u.String()
+
+	if v := q.Get("pool_max_conns"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return 0, fmt.Errorf("the database URL's pool_max_conns is not a number: %q", v)
+			return nil, fmt.Errorf("the database URL's pool_max_conns is not a number: %q", v)
 		}
-		return n, nil
-	}
-	if max <= 0 {
+		max = n
+	} else if max <= 0 {
 		max = 10
 	}
-	return max, nil
+	env["DATABASE_INSTANCES_MAIN_POOL_MAX"] = strconv.Itoa(max)
+	return env, nil
 }
 
 // instanceConfig is the gateway's one configuration file: it names the framework database

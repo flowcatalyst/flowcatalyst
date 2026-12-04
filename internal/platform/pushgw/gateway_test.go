@@ -15,23 +15,58 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPoolMaxBoundsTheModulesPool(t *testing.T) {
-	got, err := poolMaxOf("postgres://u:p@h:5432/db?sslmode=disable", 0)
-	require.NoError(t, err)
-	assert.Equal(t, 10, got)
+func TestInstanceEnvBoundsTheModulesPool(t *testing.T) {
+	poolMax := func(raw string, max int) string {
+		t.Helper()
+		env, err := instanceEnv(raw, max)
+		require.NoError(t, err)
+		return env["DATABASE_INSTANCES_MAIN_POOL_MAX"]
+	}
+	assert.Equal(t, "10", poolMax("postgres://u:p@h:5432/db?sslmode=disable", 0))
+	assert.Equal(t, "4", poolMax("postgres://u:p@h/db", 4))
+	assert.Equal(t, "25", poolMax("postgres://u:p@h/db?pool_max_conns=25", 4), "the URL's own setting wins")
 
-	got, err = poolMaxOf("postgres://u:p@h/db", 4)
-	require.NoError(t, err)
-	assert.Equal(t, 4, got)
-
-	got, err = poolMaxOf("postgres://u:p@h/db?pool_max_conns=25", 4)
-	require.NoError(t, err)
-	assert.Equal(t, 25, got, "the URL's own setting wins")
-
-	_, err = poolMaxOf("postgres://u:p@h/db?pool_max_conns=many", 4)
+	_, err := instanceEnv("postgres://u:p@h/db?pool_max_conns=many", 4)
 	assert.Error(t, err)
-	_, err = poolMaxOf("://bad", 1)
-	assert.Error(t, err)
+}
+
+// The URL handed to the framework never holds the password: it goes to the instance's password,
+// which the framework declares as a secret and which wins over the URL.
+func TestInstanceEnvTakesThePasswordOutOfTheURL(t *testing.T) {
+	env, err := instanceEnv("postgres://fc:s%40cret%2Fpw@db.example:5432/flowcatalyst?sslmode=require", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "postgres://fc@db.example:5432/flowcatalyst?sslmode=require", env["DATABASE_INSTANCES_MAIN_URL"], "the user name stays")
+	assert.Equal(t, "s@cret/pw", env["DATABASE_INSTANCES_MAIN_PASSWORD"], "decoded")
+
+	env, err = instanceEnv("postgresql://fc@db.example/flowcatalyst?password=qpw&sslmode=disable", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "postgresql://fc@db.example/flowcatalyst?sslmode=disable", env["DATABASE_INSTANCES_MAIN_URL"])
+	assert.Equal(t, "qpw", env["DATABASE_INSTANCES_MAIN_PASSWORD"], "pgx's password parameter")
+
+	env, err = instanceEnv("postgres://fc:upw@db.example/flowcatalyst?password=qpw", 0)
+	require.NoError(t, err)
+	assert.NotContains(t, env["DATABASE_INSTANCES_MAIN_URL"], "pw")
+	assert.Equal(t, "qpw", env["DATABASE_INSTANCES_MAIN_PASSWORD"], "the parameter wins, as in pgx")
+
+	env, err = instanceEnv("jdbc:postgresql://fc:jpw@db.example/flowcatalyst", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "postgresql://fc@db.example/flowcatalyst", env["DATABASE_INSTANCES_MAIN_URL"])
+	assert.Equal(t, "jpw", env["DATABASE_INSTANCES_MAIN_PASSWORD"])
+
+	env, err = instanceEnv("postgres://fc@db.example/flowcatalyst", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "postgres://fc@db.example/flowcatalyst", env["DATABASE_INSTANCES_MAIN_URL"])
+	assert.NotContains(t, env, "DATABASE_INSTANCES_MAIN_PASSWORD", "no password, no secret")
+}
+
+// A URL that does not parse is refused without repeating it: it may hold the password.
+func TestInstanceEnvErrorNeverEchoesTheURL(t *testing.T) {
+	for _, raw := range []string{"://fc:hunter2@bad", "postgres://fc:hunter2@h:port/db", "postgres://fc:hunter2@h/db%zz"} {
+		_, err := instanceEnv(raw, 0)
+		require.Error(t, err, raw)
+		assert.NotContains(t, err.Error(), "hunter2")
+		assert.NotContains(t, err.Error(), "fc:")
+	}
 }
 
 // The configuration file names the database instance main and holds no value of it but a

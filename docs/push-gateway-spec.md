@@ -320,7 +320,10 @@ section 17 amendment.
   which refuses to start otherwise. The partition manager takes its database from the framework's
   configured instances, so the gateway writes one configuration file of its own, naming the
   instance `main`, whose URL and pool size are environment values; its set of migrations is
-  declared and never run.
+  declared and never run. A password in the platform's database URL (the user info or pgx's
+  `password` parameter) is taken out of the URL and given as the instance's `password`, which the
+  framework declares as a secret (its `url` is a plain string); an unparseable URL is refused
+  without being repeated.
 - The gateway's own tables are new: rules, keys, ingest ids and stats (sections 6.3, 8, 11). They
   go in the same or following migrations.
 

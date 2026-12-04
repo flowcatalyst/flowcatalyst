@@ -3,6 +3,7 @@
 package pushgw
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,21 @@ func TestReadyAndHealth(t *testing.T) {
 func TestGatewayStartsOnThePostgresDriverWithThePushLogRegistered(t *testing.T) {
 	w := newWorld(t, "alpha")
 	n := w.start(nodeOpts{env: map[string]string{"PUSH_DRIVER": "postgres"}})
+
+	// the test database checks passwords, and the URL the framework was given holds none: the
+	// gateway connected with the password given as the instance's secret
+	u, err := url.Parse(w.url)
+	require.NoError(t, err)
+	pw, ok := u.User.Password()
+	require.True(t, ok && pw != "", "the world's URL carries a password")
+	env, err := instanceEnv(w.url, 0)
+	require.NoError(t, err)
+	given, err := url.Parse(env["DATABASE_INSTANCES_MAIN_URL"])
+	require.NoError(t, err)
+	_, has := given.User.Password()
+	assert.False(t, has, "no password in the URL")
+	assert.False(t, given.Query().Has("password"))
+	assert.Equal(t, pw, env["DATABASE_INSTANCES_MAIN_PASSWORD"])
 
 	var check *fw.HealthResult
 	rep := n.gw.Health(t.Context())
