@@ -46,6 +46,7 @@ var appOps = idSet(
 	"createEvent", "batchIngestEvents",
 	"createDispatchJob", "batchCreateDispatchJobs",
 	"batchIngestAuditLogs",
+	"ingestUsage", // POST /api/usage/batch: the outbox processor's USAGE rows
 
 	// Scheduled-job runner: read, completion, log.
 	"listScheduledJobs", "getScheduledJob", "getScheduledJobByCode",
@@ -133,7 +134,7 @@ var adminTags = idSet(
 	"event-types", "events", "field-devices", "field-policies", "field-tokens", "field-workers", "function-domains", "functions", "identity-providers",
 	"idp-role-mappings", "ingestion-sets", "ingestions", "login-attempts", "oauth-clients", "platform-config",
 	"portal-apps", "portal-users", "principals", "processes", "push-gateway", "reset-approvals",
-	"roles", "scheduled-jobs", "service-accounts", "subscriptions", "webauthn",
+	"roles", "scheduled-jobs", "service-accounts", "subscriptions", "usage", "webauthn",
 )
 
 func idSet(ids ...string) map[string]bool {

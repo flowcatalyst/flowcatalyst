@@ -1753,6 +1753,33 @@ type TntEmailDomainMappingGrantedClient struct {
 	ClientID             ids.ClientID `db:"client_id"`
 }
 
+type UsageCounter struct {
+	ClientID      string    `db:"client_id"`
+	MeterID       string    `db:"meter_id"`
+	WindowKind    string    `db:"window_kind"`
+	WindowStart   time.Time `db:"window_start"`
+	ApplicationID string    `db:"application_id"`
+	Quantity      int64     `db:"quantity"`
+	Entries       int64     `db:"entries"`
+	LateQuantity  int64     `db:"late_quantity"`
+	LateEntries   int64     `db:"late_entries"`
+}
+
+type UsageEntry struct {
+	ApplicationID string    `db:"application_id"`
+	ID            string    `db:"id"`
+	OccurredAt    time.Time `db:"occurred_at"`
+	CountedAt     time.Time `db:"counted_at"`
+	Late          bool      `db:"late"`
+	ClientID      string    `db:"client_id"`
+	MeterID       string    `db:"meter_id"`
+	Quantity      int64     `db:"quantity"`
+	CorrelationID string    `db:"correlation_id"`
+	Reference     *string   `db:"reference"`
+	RecordedAt    time.Time `db:"recorded_at"`
+	RecordedBy    string    `db:"recorded_by"`
+}
+
 type UsageMeter struct {
 	ID              string    `db:"id"`
 	Code            string    `db:"code"`

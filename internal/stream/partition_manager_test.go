@@ -84,3 +84,23 @@ func TestRetentionFor_ScheduledJobTables(t *testing.T) {
 		t.Errorf("msg_scheduled_job_instances retention = %d, want 7", got)
 	}
 }
+
+// The usage ledger and counters keep their own retention (400 days by default), whatever the
+// global one is.
+func TestRetentionFor_UsageTables(t *testing.T) {
+	m := &PartitionManager{}
+	cfg := m.cfg()
+	for _, parent := range []string{"usage_entries", "usage_counters"} {
+		if got := cfg.retentionFor(parent); got != 400 {
+			t.Errorf("%s retention = %d, want 400", parent, got)
+		}
+	}
+	m.Config = PartitionManagerConfig{RetentionDays: 30, UsageRetentionDays: 500}
+	cfg = m.cfg()
+	if got := cfg.retentionFor("usage_entries"); got != 500 {
+		t.Errorf("usage_entries retention = %d, want 500", got)
+	}
+	if got := cfg.retentionFor("msg_events"); got != 30 {
+		t.Errorf("msg_events retention = %d, want 30", got)
+	}
+}

@@ -102,6 +102,7 @@ var wantApp = []string{
 	"POST /api/processes/sync",
 	"POST /api/scheduled-jobs/instances/{instanceId}/complete",
 	"POST /api/scheduled-jobs/instances/{instanceId}/log",
+	"POST /api/usage/batch",
 	"POST /oauth/introspect",
 	"POST /oauth/revoke",
 	"POST /oauth/token",

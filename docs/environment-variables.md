@@ -454,6 +454,16 @@ Per-projection batch-size precedence: per-projection env var >
 | `FC_STREAM_PARTITION_RETENTION_DAYS_SCHEDULED_JOBS` | `0` (default `30`) | — | `internal/server/envcfg.go` | Retention for `msg_scheduled_job_instances` + `msg_scheduled_job_instance_logs`. Monthly partitions ⇒ on-disk window floats between retention and retention+1 month. |
 | `FC_STREAM_PARTITION_TICK_HOURS` | `0` (default `24`) | — | `internal/server/envcfg.go` | Partition-manager tick cadence. |
 
+### Metering
+
+See `docs/metering-spec.md`.
+
+| Variable | Default | Required | Read by | Notes |
+| --- | --- | --- | --- | --- |
+| `FC_USAGE_RETENTION_DAYS` | `400` (at least `62`) | — | `internal/server/envcfg.go` | Retention of the usage ledger and counters (`usage_entries`, `usage_counters`). The partition manager drops a month when it ends before now minus this, and creates the months back to the cutoff; ingest refuses an `occurredAt` older than it. Statements and adjustments are kept. |
+| `FC_USAGE_STATEMENT_GRACE_DAYS` | `3` (`0` to `27`) | — | `internal/server/envcfg.go` | Days after a month before its usage statement closes. Until then usage of that month still counts as itself; after it, as late usage of the current month. |
+| `FC_USAGE_CLOSE_INTERVAL` | `10m` | — | `internal/server/envcfg.go` | How often the statement close job (on the stream leader) looks for a period to close. |
+
 ### Scheduled-job scheduler
 
 All read in `internal/platform/scheduledjob/scheduler` (`ConfigFromEnv`);

@@ -57,3 +57,38 @@ func TestPartitionManager_KeepsPayloadPartitions(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT tableoid::regclass::text FROM msg_payloads WHERE id = '0PMTEST000001'`).Scan(&part))
 	assert.Equal(t, far, part)
 }
+
+// The usage tables are kept back to their retention cutoff, not only forward: an entry is stored
+// under the month it happened in, which may be before the manager first ran.
+func TestPartitionManager_KeepsUsagePartitionsBackToTheCutoff(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.ScratchDB(t, "pm_usage")
+	exists := func(name string) bool {
+		var n int
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_class WHERE relname = $1`, name).Scan(&n))
+		return n == 1
+	}
+	now := time.Now().UTC()
+	_, err := pool.Exec(ctx, `CREATE TABLE usage_entries_2020_01 PARTITION OF usage_entries
+		FOR VALUES FROM ('2020-01-01') TO ('2020-02-01')`)
+	require.NoError(t, err)
+
+	m := NewPartitionManager(pool)
+	m.Config = PartitionManagerConfig{UsageRetentionDays: 120}
+	_, _, err = m.pass(ctx)
+	require.NoError(t, err)
+
+	cutoff := now.AddDate(0, 0, -120)
+	for _, parent := range []string{"usage_entries", "usage_counters"} {
+		for start := monthStart(cutoff, 0); !start.After(monthStart(now, 3)); start = start.AddDate(0, 1, 0) {
+			name := parent + "_" + start.Format("2006_01")
+			assert.True(t, exists(name), name)
+		}
+		assert.False(t, exists(parent+"_"+monthStart(cutoff, -1).Format("2006_01")), "nothing before the cutoff's month")
+	}
+	assert.False(t, exists("usage_entries_2020_01"), "dropped past the retention")
+
+	// a second pass finds them all
+	_, _, err = m.pass(ctx)
+	require.NoError(t, err)
+}

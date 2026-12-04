@@ -389,6 +389,7 @@ func StartStreamProcessorWithHealth(ctx context.Context, pool *pgxpool.Pool, cfg
 			MonthsForward:             cfg.StreamPartitionMonthsForward,
 			RetentionDays:             cfg.StreamPartitionRetentionDays,
 			ScheduledJobRetentionDays: cfg.StreamPartitionScheduledJobRetentionDays,
+			UsageRetentionDays:        cfg.Usage.WithDefaults().RetentionDays,
 			TickInterval:              time.Duration(cfg.StreamPartitionTickHours) * time.Hour,
 		}
 		pm.IsLeader = streamLeader

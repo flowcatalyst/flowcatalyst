@@ -395,6 +395,7 @@ app	POST /api/principals/{id}/reset-password	resetPrincipalPassword
 app	POST /api/processes/sync	syncProcessesByBody
 app	POST /api/scheduled-jobs/instances/{instanceId}/complete	completeScheduledJobInstance
 app	POST /api/scheduled-jobs/instances/{instanceId}/log	writeScheduledJobInstanceLog
+app	POST /api/usage/batch	ingestUsage
 app	POST /oauth/introspect	oauthIntrospect
 app	POST /oauth/revoke	oauthRevoke
 app	POST /oauth/token	oauthToken

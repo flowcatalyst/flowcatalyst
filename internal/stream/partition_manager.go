@@ -80,6 +80,12 @@ type PartitionManagerConfig struct {
 	// between retention and retention+1 month, since a partition only drops
 	// once its entire range passes the cutoff.
 	ScheduledJobRetentionDays int
+	// UsageRetentionDays applies to the metering ledger and counters (usage_entries,
+	// usage_counters; docs/metering-spec.md section 4.3) instead of RetentionDays: a statement
+	// can be checked entry by entry for thirteen months. Their partitions are also created back
+	// to the cutoff, because an entry is stored under the month it happened in, which may be
+	// before this process first ran.
+	UsageRetentionDays int
 }
 
 // DefaultPartitionManagerConfig returns the standard defaults (including the
@@ -90,6 +96,7 @@ func DefaultPartitionManagerConfig() PartitionManagerConfig {
 		RetentionDays:             90,
 		TickInterval:              24 * time.Hour,
 		ScheduledJobRetentionDays: 30,
+		UsageRetentionDays:        400,
 	}
 }
 
@@ -107,6 +114,8 @@ var PartitionedTables = []string{
 	"msg_scheduled_job_instances",
 	"msg_scheduled_job_instance_logs",
 	"msg_payloads",
+	"usage_entries",
+	"usage_counters",
 }
 
 // scheduledJobHistoryTables get ScheduledJobRetentionDays instead of the
@@ -116,10 +125,19 @@ var scheduledJobHistoryTables = map[string]bool{
 	"msg_scheduled_job_instance_logs": true,
 }
 
+// usageTables get UsageRetentionDays and their past partitions (see PartitionManagerConfig).
+var usageTables = map[string]bool{
+	"usage_entries":  true,
+	"usage_counters": true,
+}
+
 // retentionFor picks the retention window for parent.
 func (c PartitionManagerConfig) retentionFor(parent string) int {
 	if scheduledJobHistoryTables[parent] {
 		return c.ScheduledJobRetentionDays
+	}
+	if usageTables[parent] {
+		return c.UsageRetentionDays
 	}
 	return c.RetentionDays
 }
@@ -143,6 +161,9 @@ func (m *PartitionManager) cfg() PartitionManagerConfig {
 	}
 	if c.ScheduledJobRetentionDays <= 0 {
 		c.ScheduledJobRetentionDays = d.ScheduledJobRetentionDays
+	}
+	if c.UsageRetentionDays <= 0 {
+		c.UsageRetentionDays = d.UsageRetentionDays
 	}
 	return c
 }
@@ -218,6 +239,13 @@ func (m *PartitionManager) pass(ctx context.Context) (created, dropped int, err 
 			slog.Warn("partition manager: ensure forward failed", "parent", parent, "err", cerr)
 		}
 		created += c
+		if usageTables[parent] {
+			b, berr := m.ensureBack(ctx, parent, now, cfg.retentionFor(parent))
+			if berr != nil {
+				slog.Warn("partition manager: ensure back failed", "parent", parent, "err", berr)
+			}
+			created += b
+		}
 		d, derr := m.dropOld(ctx, parent, now, cfg.retentionFor(parent))
 		if derr != nil {
 			slog.Warn("partition manager: drop old failed", "parent", parent, "err", derr)
@@ -269,6 +297,31 @@ func (m *PartitionManager) ensureForward(ctx context.Context, parent string, now
 	for offset := 0; offset <= monthsForward; offset++ {
 		start := monthStart(now, offset)
 		end := monthStart(now, offset+1)
+		name := fmt.Sprintf("%s_%s", parent, start.Format("2006_01"))
+		_, err := m.pool.Exec(ctx, fmt.Sprintf(
+			`CREATE TABLE IF NOT EXISTS %s PARTITION OF %s FOR VALUES FROM ('%s') TO ('%s')`,
+			pgQuoteIdent(name), pgQuoteIdent(parent),
+			start.Format("2006-01-02"), end.Format("2006-01-02")))
+		if err != nil {
+			return created, fmt.Errorf("create partition %s: %w", name, err)
+		}
+		created++
+	}
+	return created, nil
+}
+
+// ensureBack creates the monthly partitions of parent from the month that holds the retention
+// cutoff (now - retentionDays) to the month before now: exactly the months dropOld keeps. Each is
+// CREATE TABLE IF NOT EXISTS, so a pass that finds them all creates nothing new; the count is of
+// statements run, as for ensureForward.
+func (m *PartitionManager) ensureBack(ctx context.Context, parent string, now time.Time, retentionDays int) (int, error) {
+	cutoff := now.AddDate(0, 0, -retentionDays)
+	created := 0
+	for start := monthStart(cutoff, 0); start.Before(monthStart(now, 0)); start = start.AddDate(0, 1, 0) {
+		end := start.AddDate(0, 1, 0)
+		if !end.After(cutoff) {
+			continue // dropOld would drop it
+		}
 		name := fmt.Sprintf("%s_%s", parent, start.Format("2006_01"))
 		_, err := m.pool.Exec(ctx, fmt.Sprintf(
 			`CREATE TABLE IF NOT EXISTS %s PARTITION OF %s FOR VALUES FROM ('%s') TO ('%s')`,

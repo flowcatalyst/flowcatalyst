@@ -773,6 +773,21 @@ type Querier interface {
 	// absent).
 	SubscriptionNamesByIDs(ctx context.Context, argIds []string) ([]SubscriptionNamesByIDsRow, error)
 	SubscriptionUpsert(ctx context.Context, arg SubscriptionUpsertParams) error
+	UsageCloseLockExclusive(ctx context.Context) error
+	// Queries for usage_entries and usage_counters (docs/metering-spec.md section 4).
+	// Taken by every ingest transaction; the statement close job takes it exclusively, so when the job
+	// holds it no ingest that could still count into the closing month is in flight.
+	UsageCloseLockShared(ctx context.Context) error
+	// Adds to the counters, one row per distinct key (the caller sums a request's entries per key and
+	// sends the keys in order, so two requests never wait on each other in opposite orders).
+	UsageCountersAdd(ctx context.Context, arg UsageCountersAddParams) error
+	// The hour, day and month counters of one client and meter for the given window starts.
+	UsageCountersCurrent(ctx context.Context, arg UsageCountersCurrentParams) ([]UsageCountersCurrentRow, error)
+	// Inserts the entries of one request; an entry whose (application_id, id, occurred_at) is already
+	// in the ledger (or earlier in the same request) is not inserted and not returned. The arrays are
+	// one per column, of equal length (unnest in the select list zips them); an empty reference is
+	// stored as NULL.
+	UsageEntriesInsert(ctx context.Context, arg UsageEntriesInsertParams) ([]UsageEntriesInsertRow, error)
 	UsageMeterFindByApplication(ctx context.Context, applicationID string) ([]UsageMeter, error)
 	// Queries for usage_meters (docs/metering-spec.md section 2).
 	UsageMeterFindByCode(ctx context.Context, code string) (UsageMeter, error)

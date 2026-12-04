@@ -24,6 +24,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/clientaddr"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
 )
 
 // EnvCfg captures every env-driven knob fc-server reads: the
@@ -139,6 +140,12 @@ type EnvCfg struct {
 	// the scheduled-job history tables (0 → the manager's 30-day default).
 	StreamPartitionScheduledJobRetentionDays int
 	StreamPartitionTickHours                 int
+
+	// Usage is the metering configuration (docs/metering-spec.md section 10):
+	// FC_USAGE_RETENTION_DAYS (ledger and counter partitions, default 400),
+	// FC_USAGE_STATEMENT_GRACE_DAYS (default 3) and FC_USAGE_CLOSE_INTERVAL
+	// (default 10m). Unset or unreadable values take the defaults.
+	Usage usage.Config
 
 	// Outbox processor (FC_OUTBOX_BACKEND: postgres, the default, on the
 	// platform's own pool; mysql/mariadb, mongo or sqlite on the database
@@ -530,6 +537,7 @@ func LoadEnv() EnvCfg {
 		StreamPartitionRetentionDays:             envInt("FC_STREAM_PARTITION_RETENTION_DAYS", 0),
 		StreamPartitionScheduledJobRetentionDays: envInt("FC_STREAM_PARTITION_RETENTION_DAYS_SCHEDULED_JOBS", 0),
 		StreamPartitionTickHours:                 envInt("FC_STREAM_PARTITION_TICK_HOURS", 0),
+		Usage:                                    loadUsageConfig(),
 
 		// FC_OUTBOX_API_URL / FC_OUTBOX_TOKEN and FC_API_BASE_URL /
 		// FC_API_TOKEN are legacy outbox-processor names honoured so existing
@@ -874,6 +882,18 @@ func positiveOr(n, def int) int {
 		return n
 	}
 	return def
+}
+
+// loadUsageConfig reads the metering settings; an unreadable duration takes the default.
+func loadUsageConfig() usage.Config {
+	c := usage.Config{
+		RetentionDays: envInt("FC_USAGE_RETENTION_DAYS", 0),
+		GraceDays:     envInt("FC_USAGE_STATEMENT_GRACE_DAYS", -1),
+	}
+	if d, err := time.ParseDuration(os.Getenv("FC_USAGE_CLOSE_INTERVAL")); err == nil {
+		c.CloseInterval = d
+	}
+	return c.WithDefaults()
 }
 
 func envInt(key string, def int) int {

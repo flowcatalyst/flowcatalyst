@@ -18644,6 +18644,124 @@
         },
         "type": "object"
       },
+      "UsageBatchRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/UsageBatchRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "UsageBatchResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/UsageBatchResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/UsageResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "UsageItem": {
+        "additionalProperties": true,
+        "properties": {
+          "clientCode": {
+            "description": "The client's identifier (or its clt_ id); the caller must reach it and the meter's application serve it",
+            "type": "string"
+          },
+          "correlationId": {
+            "description": "1 to 100 characters",
+            "type": "string"
+          },
+          "id": {
+            "description": "The entry's id, 1 to 64 characters [0-9A-Za-z_-]: an item whose id and occurredAt the application already sent is answered DUPLICATE and counted once",
+            "type": "string"
+          },
+          "meter": {
+            "description": "A synced meter of the caller's application, {application}:{subdomain}:{aggregate}:{meter}",
+            "type": "string"
+          },
+          "occurredAt": {
+            "description": "RFC 3339; decides the UTC hour, day and month the usage is counted in",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "A JSON integer from 1 to 1000000000000"
+          },
+          "reference": {
+            "description": "Optional, at most 200 characters: the id of the thing the usage is for, never personal data",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UsageResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "ACCEPTED",
+              "DUPLICATE",
+              "METER_NOT_FOUND",
+              "METER_NOT_OWNED",
+              "CLIENT_NOT_FOUND",
+              "CLIENT_FORBIDDEN",
+              "INVALID_ITEM"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "SUCCESS",
+              "BAD_REQUEST",
+              "FORBIDDEN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "code"
+        ],
+        "type": "object"
+      },
       "UserInfoResponse": {
         "additionalProperties": false,
         "properties": {
@@ -40285,6 +40403,48 @@
           "subscriptions"
         ],
         "x-sdk": "admin"
+      }
+    },
+    "/api/usage/batch": {
+      "post": {
+        "operationId": "ingestUsage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageBatchResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Record usage (the outbox processor's USAGE rows; counted once, attributed to the instant it happened)",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "app"
       }
     },
     "/auth/webauthn/authenticate/begin": {

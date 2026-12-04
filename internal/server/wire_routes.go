@@ -57,6 +57,7 @@ import (
 	ingestionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion/api"
 	ingestionruntimeapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion/runtimeapi"
 	loginattemptapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/loginattempt/api"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	passwordresetapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/passwordreset/api"
 	platformconfigapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/platformconfig/api"
@@ -64,7 +65,6 @@ import (
 	portalusersapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/portalidentity/api"
 	principalapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal/api"
 	processapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/process/api"
-	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/pushgw"
 	resetapprovalapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/resetapproval/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
@@ -85,6 +85,8 @@ import (
 	sdkapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/sdk"
 	subscriptionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription/api"
 	subscriptionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription/operations"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
+	usageapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/api"
 	webauthnapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/webauthn/api"
 	"github.com/flowcatalyst/go-sdk/usecasepgx"
 )
@@ -521,6 +523,17 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Audit:         repos.auditRepo,
 			Meters:        meter.NewRepository(pool),
 			UoW:           uow,
+		})
+
+		// Metering (docs/metering-spec.md): ingest of USAGE rows, the quota check, the reads.
+		usageapi.Register(humaAPI, &usageapi.State{
+			Apps:          repos.applicationRepo,
+			ClientConfigs: repos.applicationClientConfigRepo,
+			Clients:       repos.clientRepo,
+			Meters:        meter.NewRepository(pool),
+			Ledger:        usage.NewLedger(pool, cfg.Usage.WithDefaults().GraceDays),
+			UoW:           uow,
+			Config:        cfg.Usage,
 		})
 
 		eventapi.Register(humaAPI, &eventapi.State{Repo: repos.eventRepo, Clients: repos.clientRepo, Apps: repos.applicationRepo})

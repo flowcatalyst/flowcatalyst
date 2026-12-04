@@ -58,6 +58,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/me"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/sdk"
 	subscriptionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription/api"
+	usageapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/api"
 	webauthnapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/webauthn/api"
 )
 
@@ -117,6 +118,7 @@ func buildSpec(withSDK bool) (*huma.OpenAPI, error) {
 	// omitted here, so they were missing from the committed lockfile.
 	loginattemptapi.Register(api, &loginattemptapi.State{})
 	sdksync.Register(api, &sdksync.State{})
+	usageapi.Register(api, &usageapi.State{})
 	if withSDK {
 		// Spec-only descriptions of plain chi routes that SDKs call. NOT
 		// registered by WirePlatform (the real handlers are mounted there);
