@@ -2876,6 +2876,84 @@
         ],
         "type": "object"
       },
+      "ClientStateListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ClientStateListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientStateResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ClientStateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ClientStateResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "description": "The client's id (clt_...)",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "The application is enabled for the client",
+            "type": "boolean"
+          },
+          "entitledAt": {
+            "description": "When the entitlement row was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "identifier": {
+            "description": "The client's identifier; it cannot be changed",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Rises with every change to any member of this answer; 0 when it has not changed since revisions began",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "The client's status",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED",
+              "INACTIVE"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "identifier",
+          "status",
+          "enabled",
+          "entitledAt",
+          "revision"
+        ],
+        "type": "object"
+      },
       "CompleteInstanceRequest": {
         "additionalProperties": true,
         "properties": {
@@ -20457,6 +20535,104 @@
         "summary": "List roles registered against an application",
         "tags": [
           "applications"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/client-states": {
+      "get": {
+        "operationId": "listClientStates",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientStateListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the clients an application has an entitlement row for, with their state and revision (its service account)",
+        "tags": [
+          "client-lifecycle"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/client-states/{clientId}": {
+      "get": {
+        "operationId": "getClientState",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The client's id (clt_...)",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "The client's id (clt_...)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientStateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read one client's state for an application (its service account)",
+        "tags": [
+          "client-lifecycle"
         ],
         "x-sdk": "app"
       }

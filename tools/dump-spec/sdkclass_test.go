@@ -26,6 +26,8 @@ var wantApp = []string{
 	"GET /.well-known/jwks.json",
 	"GET /.well-known/openid-configuration",
 	"GET /api/applications/by-code/{code}",
+	"GET /api/applications/{appCode}/client-states",
+	"GET /api/applications/{appCode}/client-states/{clientId}",
 	"GET /api/applications/{appCode}/invitations",
 	"GET /api/applications/{appCode}/users",
 	"GET /api/applications/{appCode}/users/{id}",

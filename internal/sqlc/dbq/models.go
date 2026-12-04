@@ -103,6 +103,13 @@ type AppClientConfig struct {
 	UpdatedAt     time.Time         `db:"updated_at"`
 }
 
+type AppClientLifecycleRevision struct {
+	ApplicationID ids.ApplicationID `db:"application_id"`
+	ClientID      ids.ClientID      `db:"client_id"`
+	Revision      int64             `db:"revision"`
+	ChangedAt     time.Time         `db:"changed_at"`
+}
+
 type AppDoc struct {
 	ID            string            `db:"id"`
 	ApplicationID ids.ApplicationID `db:"application_id"`

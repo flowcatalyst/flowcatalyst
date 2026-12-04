@@ -320,6 +320,8 @@ app	GET /.well-known/jwks.json	jwks
 app	GET /.well-known/openid-configuration	openidConfiguration
 app	GET /api/applications/by-code/{code}	getApplicationByCode
 app	GET /api/applications/by-id/{id}/roles	listApplicationRoles
+app	GET /api/applications/{appCode}/client-states	listClientStates
+app	GET /api/applications/{appCode}/client-states/{clientId}	getClientState
 app	GET /api/applications/{appCode}/invitations	listApplicationInvitations
 app	GET /api/applications/{appCode}/users	listApplicationUsers
 app	GET /api/applications/{appCode}/users/{id}	getApplicationUser

@@ -197,6 +197,12 @@ func lockCases() []lockCase {
 		{name: "Applications.GetClientConfig", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.Applications().GetClientConfig(ctx, "app_1", "clt_1")
 		}},
+		{name: "Applications.ListClientStates", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.Applications().ListClientStates(ctx, "app-a")
+		}},
+		{name: "Applications.GetClientState", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.Applications().GetClientState(ctx, "app-a", "clt_1")
+		}},
 		{name: "Applications.EnableForClient", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return nil, c.Applications().EnableForClient(ctx, "app_1", "clt_1")
 		}},

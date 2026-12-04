@@ -389,6 +389,10 @@ var permsApplicationService = []string{
 	// Sync its own application's push rules and ticket keys (the gateway's POST
 	// /api/applications/{appCode}/push/sync), confined to its bound applications.
 	"platform:application-service:push:sync",
+	// Read the clients its own application has an entitlement row for, with
+	// their state and revision (docs/client-lifecycle-spec.md section 3),
+	// confined to its bound applications.
+	"platform:application-service:client-state:view",
 	// An application's own admin pages call the platform as its service
 	// account (F20). Reads of its own events and dispatch jobs, and the users
 	// and invitations of its own enabled clients: each confined by the

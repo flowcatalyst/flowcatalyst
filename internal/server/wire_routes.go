@@ -30,6 +30,8 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/loginbackoff"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
 	clientapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/client/api"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle"
+	clientlifecycleapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle/api"
 	connectionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection/api"
 	corsapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/cors/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatch"
@@ -181,6 +183,13 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Ingestions:        ingestion.NewRepository(pool),
 			UoW:               uow,
 			CredentialPublish: cfg.CredentialPublish,
+		})
+
+		// The clients an application has an entitlement row for, with their
+		// state, for its service account (docs/client-lifecycle-spec.md).
+		clientlifecycleapi.Register(humaAPI, &clientlifecycleapi.State{
+			Apps:   repos.applicationRepo,
+			States: clientlifecycle.NewReader(pool),
 		})
 
 		principalapi.Register(humaAPI, principalAPIState(cfg, repos, svcs, uow))

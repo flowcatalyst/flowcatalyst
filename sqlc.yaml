@@ -111,6 +111,14 @@ sql:
             go_type:
               import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
               type: "ClientID"
+          - column: "app_client_lifecycle_revisions.application_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "ApplicationID"
+          - column: "app_client_lifecycle_revisions.client_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "ClientID"
           - column: "app_docs.application_id"
             go_type:
               import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"

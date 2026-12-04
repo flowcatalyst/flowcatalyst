@@ -67,6 +67,14 @@ type Querier interface {
 	ClientFindByID(ctx context.Context, id ids.ClientID) (TntClient, error)
 	ClientFindByIdentifier(ctx context.Context, identifier string) (TntClient, error)
 	ClientSearch(ctx context.Context, pattern string) ([]TntClient, error)
+	// One client's answer to the application; no row when it has no entitlement row or no longer
+	// exists.
+	ClientStateForApplication(ctx context.Context, arg ClientStateForApplicationParams) ([]ClientStateForApplicationRow, error)
+	// Client lifecycle (docs/client-lifecycle-spec.md): the answer an application reads about the
+	// clients it has an entitlement row for, and the revision every change to it raises.
+	// Every client that has an entitlement row for the application and still exists, by client id.
+	// A pair with no revision row answers 0.
+	ClientStatesForApplication(ctx context.Context, applicationID ids.ApplicationID) ([]ClientStatesForApplicationRow, error)
 	ClientUpsert(ctx context.Context, arg ClientUpsertParams) error
 	ConnectionDelete(ctx context.Context, id string) error
 	ConnectionFindAll(ctx context.Context) ([]MsgConnection, error)

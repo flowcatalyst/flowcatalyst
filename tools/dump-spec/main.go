@@ -25,6 +25,7 @@ import (
 	authapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/oauthapi"
 	clientapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/client/api"
+	clientlifecycleapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/clientlifecycle/api"
 	connectionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection/api"
 	corsapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/cors/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatch"
@@ -83,6 +84,7 @@ func buildSpec(withSDK bool) (*huma.OpenAPI, error) {
 	docsapi.Register(api, &docsapi.State{})
 	authapi.Register(api, &authapi.State{})
 	clientapi.Register(api, &clientapi.State{})
+	clientlifecycleapi.Register(api, &clientlifecycleapi.State{})
 	connectionapi.Register(api, &connectionapi.State{})
 	corsapi.Register(api, &corsapi.State{})
 	dispatch.Register(api, &dispatch.State{})

@@ -82,6 +82,10 @@ var appOps = idSet(
 	"listApplicationUsers", "getApplicationUser", "inviteApplicationUser",
 	"listApplicationInvitations", "resendApplicationInvitation", "revokeApplicationInvitation",
 
+	// Client lifecycle: the clients an application has an entitlement row for,
+	// with their state (docs/client-lifecycle-spec.md section 3).
+	"listClientStates", "getClientState",
+
 	// Who am I (served by plain chi handlers; described by me.RegisterSpec).
 	"getMe", "listMyApplications", "listMyClients", "getMyClient", "listMyClientApplications",
 

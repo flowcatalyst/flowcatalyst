@@ -1485,6 +1485,19 @@ func CanSyncAppDocs(a *AuthContext) error { return requireAny(a, permAppSvcDocsS
 // requireAppAccess at the handler.
 func CanSyncPush(a *AuthContext) error { return requireAny(a, permAppSvcPushSync) }
 
+// CanReadClientStates guards GET /api/applications/{appCode}/client-states
+// (docs/client-lifecycle-spec.md section 3.3): an application's service account
+// holds it through platform:application-service. The handler confines the
+// caller to the applications it reaches and, below anchor tier, to the clients
+// it may act for.
+func CanReadClientStates(a *AuthContext) error {
+	return requirePermission(a, permAppSvcClientStateView)
+}
+
+// permAppSvcClientStateView reads the clients an application has an
+// entitlement row for, with their state.
+const permAppSvcClientStateView = "platform:application-service:client-state:view"
+
 // CanManagePush guards the operator's edit of an application's push limits and pause: the
 // permission, and anchor scope (the settings are the operator's call, not the application's).
 func CanManagePush(a *AuthContext) error {

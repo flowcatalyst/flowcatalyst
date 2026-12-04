@@ -144,6 +144,7 @@ var effectProbes = map[int64]string{
 	133: tblExists("msg_dispatch_job_descriptors"),
 	136: both(both(tblExists("fw_push_log_head"), partitioned("fw_push_log")),
 		both(tblExists("fw_partition_archives"), colExists("fw_partition_passes", "actor"))),
+	137: tblExists("app_client_lifecycle_revisions"),
 }
 
 // impliedBy: a migration with no effect of its own (it only alters columns of

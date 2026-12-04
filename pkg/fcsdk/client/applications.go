@@ -126,6 +126,29 @@ type ClientConfigsResponse struct {
 	ClientConfigs []ClientConfigResponse `json:"items"`
 }
 
+// ClientStateResponse is what the platform says about one client to one
+// application (GET /api/applications/{appCode}/client-states/{clientId}): the
+// client's identifier and status, whether the application is enabled for it,
+// and a Revision that rises with every change to any of these. It holds no
+// name, status reason or note.
+type ClientStateResponse struct {
+	ClientID   string `json:"clientId"`
+	Identifier string `json:"identifier"`
+	// Status is ACTIVE, SUSPENDED or INACTIVE.
+	Status  string `json:"status"`
+	Enabled bool   `json:"enabled"`
+	// EntitledAt is when the entitlement row was created (RFC 3339).
+	EntitledAt string `json:"entitledAt"`
+	// Revision rises with every change to this answer; 0 when it has not
+	// changed since the platform began counting.
+	Revision int64 `json:"revision"`
+}
+
+// ClientStatesResponse — GET /api/applications/{appCode}/client-states.
+type ClientStatesResponse struct {
+	Items []ClientStateResponse `json:"items"`
+}
+
 // CreatedResponse — returned by create endpoints that emit only an id.
 type CreatedResponse struct {
 	ID string `json:"id"`
@@ -269,6 +292,29 @@ func (r *ApplicationsResource) ListClients(ctx context.Context, id string) (*Cli
 func (r *ApplicationsResource) GetClientConfig(ctx context.Context, id, clientID string) (*ClientConfigResponse, error) {
 	var out ClientConfigResponse
 	if err := r.c.Get(ctx, fmt.Sprintf("/api/applications/%s/clients/%s", url.PathEscape(id), url.PathEscape(clientID)), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListClientStates — GET /api/applications/{appCode}/client-states: every
+// client the application has an entitlement row for (enabled or not) and that
+// still exists, ordered by client id. For the application's own service
+// account (permission platform:application-service:client-state:view).
+func (r *ApplicationsResource) ListClientStates(ctx context.Context, appCode string) (*ClientStatesResponse, error) {
+	var out ClientStatesResponse
+	if err := r.c.Get(ctx, "/api/applications/"+url.PathEscape(appCode)+"/client-states", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetClientState — GET /api/applications/{appCode}/client-states/{clientId}:
+// one client's state for the application. A client with no entitlement row for
+// the application, or that no longer exists, is a 404 (APIError.IsNotFound).
+func (r *ApplicationsResource) GetClientState(ctx context.Context, appCode, clientID string) (*ClientStateResponse, error) {
+	var out ClientStateResponse
+	if err := r.c.Get(ctx, fmt.Sprintf("/api/applications/%s/client-states/%s", url.PathEscape(appCode), url.PathEscape(clientID)), &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
