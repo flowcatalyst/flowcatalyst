@@ -36,6 +36,7 @@ func offSetup(t *testing.T) fixture {
 	f.s.Clients = client.NewRepository(pool)
 	f.s.Offboardings = clientlifecycle.NewOffboardingRepository(pool)
 	f.s.UoW = testpg.NewUoW(t)
+	f.s.Now = testpg.NanoClock
 	return f
 }
 

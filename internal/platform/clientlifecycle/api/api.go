@@ -32,6 +32,8 @@ type State struct {
 	// MinNotice is the minimum notice of an offboarding
 	// (FC_CLIENT_OFFBOARDING_MIN_NOTICE_DAYS); 0 is 30 days.
 	MinNotice time.Duration
+	// Now is the offboarding routes' clock; nil is time.Now.
+	Now func() time.Time
 }
 
 const tag = "client-lifecycle"

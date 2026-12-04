@@ -38,11 +38,15 @@ type Deps struct {
 	Now func() time.Time
 }
 
+// now is the clock at the microsecond, the precision the database keeps an
+// instant at: an answer given from memory (the first claim's claimedAt, the
+// first report's reportedAt) is then the instant a repeat and a later read
+// answer from the row.
 func (d Deps) now() time.Time {
 	if d.Now != nil {
-		return d.Now().UTC()
+		return d.Now().UTC().Truncate(time.Microsecond)
 	}
-	return time.Now().UTC()
+	return time.Now().UTC().Truncate(time.Microsecond)
 }
 
 func (d Deps) minNotice() time.Duration {

@@ -41,7 +41,7 @@ func registerOffboardings(api huma.API, s *State) {
 }
 
 func (s *State) deps() operations.Deps {
-	return operations.Deps{Clients: s.Clients, Apps: s.Apps, Offboardings: s.Offboardings, MinNotice: s.MinNotice}
+	return operations.Deps{Clients: s.Clients, Apps: s.Apps, Offboardings: s.Offboardings, MinNotice: s.MinNotice, Now: s.Now}
 }
 
 // ── responses ────────────────────────────────────────────────────────────
