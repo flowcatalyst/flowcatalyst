@@ -249,6 +249,8 @@ type Config struct {
 
 	// Usage backs the Usage pages (/ui/usage/...); nil leaves them out. Its Shell is set by Mount.
 	Usage *pages.UsageConsole
+	// Mail backs the Mail pages (/ui/mail/...); nil leaves them out. Its Shell is set by Mount.
+	Mail *pages.MailConsole
 
 	// DashboardStats and OpenAPISync back the dashboard (/ui/dashboard); its
 	// event-type and role syncs run EventTypeOps and RoleOps. A nil OpenAPISync
@@ -396,6 +398,10 @@ func Mount(r chi.Router, cfg Config) error {
 			if cfg.Usage != nil {
 				cfg.Usage.Shell = sh
 				cfg.Usage.Mount(r)
+			}
+			if cfg.Mail != nil {
+				cfg.Mail.Shell = sh
+				cfg.Mail.Mount(r)
 			}
 			(&pages.CorsOrigins{Store: cfg.Cors, Ops: cfg.CorsOps, Shell: sh}).Mount(r)
 			if cfg.Descriptors != nil {

@@ -89,6 +89,7 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 			UoW:    uow,
 			API:    usageState(cfg, pool, uow, repos),
 		},
+		Mail:           mailConsole(svcs),
 		DashboardStats: pages.DashboardCounts{Pool: pool},
 		OpenAPISync: pages.OpenAPISyncOps{
 			Apps: repos.applicationRepo, Specs: openapispecs.NewRepository(pool), UoW: uow,

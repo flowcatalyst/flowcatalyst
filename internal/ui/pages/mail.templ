@@ -1,0 +1,442 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/flowcatalyst/framework/go/ui/kit"
+)
+
+templ mailPage(v mailView) {
+	@kit.PageHeader(kit.PageHeaderProps{
+		Title:    v.Title,
+		Subtitle: "Applications' outbound mail: the platform decides each delivery against the controls and sends it through the configured providers.",
+	})
+	if v.Error != "" {
+		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Error, Class: "mb-4"})
+	}
+	switch v.Section {
+		case "types":
+			@mailTypes(v)
+		case "limits":
+			@mailLimits(v)
+		case "pauses":
+			@mailPauses(v)
+		case "senders":
+			@mailSenders(v)
+		case "suppressions":
+			@mailSuppressions(v)
+		default:
+			@mailDeliveries(v)
+	}
+}
+
+templ mailFilter(action string, fields ...string) {
+	<form method="get" action={ templ.SafeURL(action) } class="mb-4 flex flex-wrap items-end gap-2">
+		{ children... }
+		@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Type: "submit"}) {
+			Filter
+		}
+	</form>
+}
+
+templ mailInput(id, name, label, value, placeholder string) {
+	@kit.Field(kit.FieldProps{Label: label, For: id}) {
+		<div style="width:14rem">
+			@kit.Input(kit.InputProps{ID: id, Name: name, Value: value, Placeholder: placeholder, Attrs: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
+		</div>
+	}
+}
+
+templ mailPost(action, label, icon string, destructive bool) {
+	<form method="post" action={ templ.SafeURL(action) } class="inline">
+		if destructive {
+			@kit.Button(kit.ButtonProps{Variant: kit.ButtonDestructiveOutline, Size: kit.ButtonSm, Type: "submit", Icon: icon}) {
+				{ label }
+			}
+		} else {
+			@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Size: kit.ButtonSm, Type: "submit", Icon: icon}) {
+				{ label }
+			}
+		}
+	</form>
+}
+
+templ mailTypes(v mailView) {
+	@mailFilter(mailPath + "/types") {
+		@mailInput("mail-f-app", "application", "Application", v.Query["application"], "code")
+	}
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "mail-types-table", BodyID: "mail-types-rows",
+			Columns: []kit.DataColumn{{Label: "Type"}, {Label: "Name"}, {Label: "Repeat window"}, {Label: "Essential"}, {Label: ""}},
+			Empty:   pushEmptyIf(len(v.Types), "No mail types. An application syncs its types from code."),
+		}) {
+			for _, t := range v.Types {
+				@kit.TR(kit.TRProps{ID: "mail-type-" + t.ID}) {
+					@kit.TD(kit.TDProps{}) {
+						<code class="font-mono text-[13px] wrap-anywhere">{ t.Code }</code>
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ t.Name }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ mailWindow(t) }
+						if t.RepeatWindowSeconds != nil {
+							<span class="ml-1 text-sm text-muted-foreground">(declared { strconv.Itoa(int(t.DeclaredRepeatWindowSeconds)) } s)</span>
+						}
+					}
+					@kit.TD(kit.TDProps{}) {
+						if t.Essential {
+							@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Essential"})
+						}
+					}
+					@kit.TD(kit.TDProps{}) {
+						if v.Manage {
+							<form method="post" action={ templ.SafeURL(mailPath + "/types/" + t.ID + "/settings") } class="flex flex-wrap items-center gap-2">
+								<select name="essential" class="fc-input" style="width:8rem">
+									<option value="no" selected?={ !t.Essential }>Not essential</option>
+									<option value="yes" selected?={ t.Essential }>Essential</option>
+								</select>
+								<input class="fc-input" style="width:8rem" type="number" min="0" max="86400" name="repeatWindowSeconds" placeholder="declared" value={ mailWindowValue(t) }/>
+								@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Size: kit.ButtonSm, Type: "submit"}) {
+									Save
+								}
+							</form>
+							<form method="post" action={ templ.SafeURL(mailPath + "/pauses") } class="mt-1">
+								<input type="hidden" name="type" value={ t.Code }/>
+								@kit.Button(kit.ButtonProps{Variant: kit.ButtonDestructiveOutline, Size: kit.ButtonSm, Type: "submit", Icon: "pause"}) {
+									Pause for every client
+								}
+							</form>
+						}
+					}
+				}
+			}
+		}
+	</div>
+}
+
+templ mailLimits(v mailView) {
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "mail-limits-table", BodyID: "mail-limits-rows",
+			Columns: []kit.DataColumn{{Label: "Level"}, {Label: "Client"}, {Label: "Scope"}, {Label: "Per hour"}, {Label: "Per day"}, {Label: "Per month"}, {Label: "Action"}, {Label: ""}},
+			Empty:   pushEmptyIf(len(v.Limits), "No limits. Mail is then bounded only by the per-recipient cap and the surge pause."),
+		}) {
+			for _, l := range v.Limits {
+				@kit.TR(kit.TRProps{ID: "mail-limit-" + l.ID}) {
+					@kit.TD(kit.TDProps{}) {
+						{ l.Level }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(l.ClientID, "every client") }
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm"}) {
+						{ mailOr(l.TypeID, mailOr(l.Subdomain, mailOr(l.ApplicationID, "-"))) }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ mailNum(l.PerHour) }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ mailNum(l.PerDay) }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ mailNum(l.PerMonth) }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ l.Action }
+					}
+					@kit.TD(kit.TDProps{}) {
+						if v.Manage {
+							@mailPost(mailPath+"/limits/"+l.ID+"/remove", "Remove", "trash-2", true)
+						}
+					}
+				}
+			}
+		}
+	</div>
+	if v.Manage {
+		<div class="mt-4"></div>
+		@kit.FormSection(kit.FormSectionProps{Title: "Set a limit", Description: "Counted per client in UTC hours, days and months. Name the application for APPLICATION and SUBDOMAIN, the type for TYPE. Leave the client blank for every client.", Card: true}) {
+			<form method="post" action={ templ.SafeURL(mailPath + "/limits") } class="flex flex-col gap-4" style="max-width:48rem">
+				<div class="flex flex-wrap gap-4">
+					@kit.Field(kit.FieldProps{Label: "Level", For: "mail-limit-level"}) {
+						@kit.Select(kit.SelectProps{ID: "mail-limit-level", Name: "level", Options: []kit.Option{{Value: "CLIENT", Label: "Client"}, {Value: "APPLICATION", Label: "Application"}, {Value: "SUBDOMAIN", Label: "Subdomain"}, {Value: "TYPE", Label: "Type"}}, Selected: "TYPE", Required: true})
+					}
+					@mailInput("mail-limit-client", "client", "Client", "", "identifier or id")
+					@mailInput("mail-limit-app", "application", "Application", "", "code")
+					@mailInput("mail-limit-sub", "subdomain", "Subdomain", "", "")
+					@mailInput("mail-limit-type", "type", "Type", "", "code")
+				</div>
+				<div class="flex flex-wrap gap-4">
+					@mailInput("mail-limit-hour", "perHour", "Per hour", "", "")
+					@mailInput("mail-limit-day", "perDay", "Per day", "", "")
+					@mailInput("mail-limit-month", "perMonth", "Per month", "", "")
+					@kit.Field(kit.FieldProps{Label: "When over", For: "mail-limit-action"}) {
+						@kit.Select(kit.SelectProps{ID: "mail-limit-action", Name: "action", Options: []kit.Option{{Value: "DROP", Label: "Drop"}, {Value: "HOLD", Label: "Hold until allowed"}}, Selected: "DROP", Required: true})
+					}
+				</div>
+				<div class="flex justify-end">
+					@kit.Button(kit.ButtonProps{Type: "submit", Icon: "check"}) {
+						Save limit
+					}
+				</div>
+			</form>
+		}
+	}
+}
+
+templ mailPauses(v mailView) {
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "mail-pauses-table", BodyID: "mail-pauses-rows",
+			Columns: []kit.DataColumn{{Label: "Application"}, {Label: "Client"}, {Label: "Type"}, {Label: "Reason"}, {Label: "Since"}, {Label: ""}},
+			Empty:   pushEmptyIf(len(v.Pauses), "Nothing is paused."),
+		}) {
+			for _, p := range v.Pauses {
+				@kit.TR(kit.TRProps{ID: "mail-pause-" + p.ID}) {
+					@kit.TD(kit.TDProps{}) {
+						{ p.ApplicationID }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(p.ClientID, "every client") }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(p.TypeID, "every type") }
+					}
+					@kit.TD(kit.TDProps{}) {
+						if p.Reason == "SURGE" {
+							@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Surge"})
+						} else {
+							@kit.Tag(kit.TagProps{Label: "Operator"})
+						}
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm"}) {
+						{ p.CreatedAt.Format("2006-01-02 15:04 MST") }
+					}
+					@kit.TD(kit.TDProps{}) {
+						if v.Manage {
+							@mailPost(mailPath+"/pauses/"+p.ID+"/resume", "Resume", "play", false)
+						}
+					}
+				}
+			}
+		}
+	</div>
+	if v.Manage {
+		<div class="mt-4"></div>
+		@kit.FormSection(kit.FormSectionProps{Title: "Pause", Description: "Held deliveries go out when the pause is removed, or expire. Name an application, or a type; a client narrows it.", Card: true}) {
+			<form method="post" action={ templ.SafeURL(mailPath + "/pauses") } class="flex flex-wrap items-end gap-4">
+				@mailInput("mail-pause-app", "application", "Application", "", "code")
+				@mailInput("mail-pause-type", "type", "Type", "", "code")
+				@mailInput("mail-pause-client", "client", "Client", "", "identifier or id")
+				@kit.Button(kit.ButtonProps{Type: "submit", Icon: "pause"}) {
+					Pause
+				}
+			</form>
+		}
+	}
+}
+
+templ mailSenders(v mailView) {
+	<h2 class="mb-2 text-lg font-semibold">Domains</h2>
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "mail-domains-table", BodyID: "mail-domains-rows",
+			Columns: []kit.DataColumn{{Label: "Domain"}, {Label: "Client"}, {Label: "Status"}, {Label: "Records to publish"}, {Label: ""}},
+			Empty:   pushEmptyIf(len(v.Domains), "No sending domains."),
+		}) {
+			for _, d := range v.Domains {
+				@kit.TR(kit.TRProps{ID: "mail-domain-" + d.ID}) {
+					@kit.TD(kit.TDProps{}) {
+						<code class="font-mono text-[13px]">{ d.Domain }</code>
+						<div class="text-sm text-muted-foreground">{ d.ID }</div>
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(d.ClientID, "platform") }
+					}
+					@kit.TD(kit.TDProps{}) {
+						if d.Status == "VERIFIED" {
+							@kit.Tag(kit.TagProps{Severity: kit.TagSuccess, Label: "Verified"})
+						} else {
+							@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Pending"})
+						}
+						for name, st := range d.Providers {
+							<div class="text-sm text-muted-foreground">{ name }: { string(st) }</div>
+						}
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm"}) {
+						for _, r := range d.Records {
+							<div class="wrap-anywhere"><code class="font-mono text-[12px]">{ r.Type } { r.Name } { r.Value }</code></div>
+						}
+					}
+					@kit.TD(kit.TDProps{}) {
+						if v.Manage {
+							@mailPost(mailPath+"/domains/"+d.ID+"/check", "Check", "refresh-cw", false)
+							@mailPost(mailPath+"/domains/"+d.ID+"/remove", "Remove", "trash-2", true)
+						}
+					}
+				}
+			}
+		}
+	</div>
+	if v.Manage {
+		<div class="mt-4"></div>
+		@kit.FormSection(kit.FormSectionProps{Title: "Add a domain", Description: "Registered with every configured provider; publish the records shown, then check it.", Card: true}) {
+			<form method="post" action={ templ.SafeURL(mailPath + "/domains") } class="flex flex-wrap items-end gap-4">
+				@mailInput("mail-domain-name", "domain", "Domain", "", "mail.example.com")
+				@mailInput("mail-domain-client", "client", "Client", "", "blank: the platform's")
+				@kit.Button(kit.ButtonProps{Type: "submit", Icon: "plus"}) {
+					Add domain
+				}
+			</form>
+		}
+	}
+	<h2 class="mb-2 mt-6 text-lg font-semibold">Senders</h2>
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "mail-senders-table", BodyID: "mail-senders-rows",
+			Columns: []kit.DataColumn{{Label: "Application"}, {Label: "Client"}, {Label: "Code"}, {Label: "Local part"}, {Label: "Name"}, {Label: "Domain"}, {Label: ""}},
+			Empty:   pushEmptyIf(len(v.Senders), "No senders. With FC_MAIL_PLATFORM_DOMAIN verified, an application's default sender is {application}@that domain."),
+		}) {
+			for _, s := range v.Senders {
+				@kit.TR(kit.TRProps{ID: "mail-sender-" + s.ID}) {
+					@kit.TD(kit.TDProps{}) {
+						{ s.ApplicationID }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(s.ClientID, "platform") }
+					}
+					@kit.TD(kit.TDProps{}) {
+						<code class="font-mono text-[13px]">{ s.Code }</code>
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ s.LocalPart }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(s.DisplayName, "") }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ s.DomainID }
+					}
+					@kit.TD(kit.TDProps{}) {
+						if v.Manage {
+							@mailPost(mailPath+"/senders/"+s.ID+"/remove", "Remove", "trash-2", true)
+						}
+					}
+				}
+			}
+		}
+	</div>
+	if v.Manage {
+		<div class="mt-4"></div>
+		@kit.FormSection(kit.FormSectionProps{Title: "Set a sender", Description: "A client's sender is on a domain of that client; a platform sender (no client) on a platform domain.", Card: true}) {
+			<form method="post" action={ templ.SafeURL(mailPath + "/senders") } class="flex flex-wrap items-end gap-4">
+				@mailInput("mail-sender-app", "application", "Application", "", "code")
+				@mailInput("mail-sender-client", "client", "Client", "", "blank: platform")
+				@mailInput("mail-sender-code", "code", "Code", "default", "")
+				@mailInput("mail-sender-local", "localPart", "Local part", "", "billing")
+				@mailInput("mail-sender-name", "displayName", "Display name", "", "")
+				@mailInput("mail-sender-domain", "domain", "Domain id", "", "mdm_...")
+				@kit.Button(kit.ButtonProps{Type: "submit", Icon: "check"}) {
+					Save sender
+				}
+			</form>
+		}
+	}
+}
+
+templ mailSuppressions(v mailView) {
+	@mailFilter(mailPath + "/suppressions") {
+		@mailInput("mail-f-client", "client", "Client", v.Query["client"], "identifier or id")
+		@mailInput("mail-f-address", "address", "Address", v.Query["address"], "")
+	}
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "mail-suppressions-table", BodyID: "mail-suppressions-rows",
+			Columns: []kit.DataColumn{{Label: "Address"}, {Label: "Client"}, {Label: "Reason"}, {Label: "Provider"}, {Label: "Since"}, {Label: ""}},
+			Empty:   pushEmptyIf(len(v.Suppressions), "No suppressed address matches."),
+		}) {
+			for _, s := range v.Suppressions {
+				@kit.TR(kit.TRProps{ID: "mail-suppression-" + s.ID}) {
+					@kit.TD(kit.TDProps{}) {
+						{ s.Address }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ s.ClientID }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ s.Reason }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(s.Provider, "-") }
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm"}) {
+						{ s.CreatedAt.Format("2006-01-02 15:04 MST") }
+					}
+					@kit.TD(kit.TDProps{}) {
+						if v.Manage {
+							@mailPost(mailPath+"/suppressions/"+s.ID+"/remove", "Remove", "trash-2", true)
+						}
+					}
+				}
+			}
+		}
+	</div>
+}
+
+templ mailDeliveries(v mailView) {
+	@mailFilter(mailPath + "/deliveries") {
+		@mailInput("mail-f-app", "application", "Application", v.Query["application"], "code")
+		@mailInput("mail-f-client", "client", "Client", v.Query["client"], "identifier or id")
+		@mailInput("mail-f-type", "type", "Type", v.Query["type"], "code")
+		@mailInput("mail-f-recipient", "recipient", "Recipient", v.Query["recipient"], "")
+		@mailInput("mail-f-reference", "reference", "Reference", v.Query["reference"], "")
+		@mailInput("mail-f-message", "message", "Message id", v.Query["message"], "")
+		@mailInput("mail-f-status", "status", "Status", v.Query["status"], "SENT, DROPPED, ...")
+	}
+	<div class="fc-card-flush">
+		@kit.DataTable(kit.DataTableProps{
+			ID: "mail-deliveries-table", BodyID: "mail-deliveries-rows",
+			Columns: []kit.DataColumn{{Label: "Created"}, {Label: "Type"}, {Label: "Recipient"}, {Label: "Subject"}, {Label: "Status"}, {Label: "Provider"}, {Label: "Attempts"}},
+			Empty:   pushEmptyIf(len(v.Deliveries), "No delivery matches (the newest 200 are shown)."),
+		}) {
+			for _, d := range v.Deliveries {
+				@kit.TR(kit.TRProps{ID: "mail-delivery-" + d.ID}) {
+					@kit.TD(kit.TDProps{Class: "text-sm"}) {
+						{ d.CreatedAt.Format("2006-01-02 15:04:05") }
+						<div class="text-muted-foreground">{ d.MessageID }</div>
+					}
+					@kit.TD(kit.TDProps{}) {
+						<code class="font-mono text-[12px] wrap-anywhere">{ d.Type }</code>
+						if d.Reference != nil {
+							<div class="text-sm text-muted-foreground">{ *d.Reference }</div>
+						}
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ d.Recipient }
+						<span class="ml-1 text-sm text-muted-foreground">{ d.Role }</span>
+					}
+					@kit.TD(kit.TDProps{Class: "text-sm"}) {
+						{ d.Subject }
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ d.Status }
+						if d.Reason != nil {
+							<span class="ml-1 text-sm text-muted-foreground">{ *d.Reason }</span>
+						}
+						if d.LastError != nil {
+							<div class="text-sm text-muted-foreground">{ *d.LastError }</div>
+						}
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ mailOr(d.Provider, "-") }
+					}
+					@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+						{ strconv.Itoa(int(d.Attempts)) }
+					}
+				}
+			}
+		}
+	</div>
+}

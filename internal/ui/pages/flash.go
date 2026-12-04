@@ -75,6 +75,7 @@ const (
 	flashUsageQuotaSet           = "usage-quota-set"
 	flashUsageQuotaRemoved       = "usage-quota-removed"
 	flashUsageAdjustmentRecorded = "usage-adjustment-recorded"
+	flashMailSaved               = "mail-saved"
 
 	flashCfgSaved   = "config-saved"
 	flashCfgDeleted = "config-deleted"
@@ -309,6 +310,7 @@ var FlashMessages = map[string]kit.FlashMessageProps{
 	flashUsageQuotaSet:           success("Quota saved"),
 	flashUsageQuotaRemoved:       success("Quota removed"),
 	flashUsageAdjustmentRecorded: success("Adjustment recorded"),
+	flashMailSaved:               success("Saved"),
 
 	flashCfgSaved:   {Kind: kit.FlashSuccess, Summary: "Saved", Detail: "The property was saved"},
 	flashCfgDeleted: {Kind: kit.FlashSuccess, Summary: "Deleted", Detail: "The property was deleted"},

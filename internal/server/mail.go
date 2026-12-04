@@ -19,6 +19,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/platformsink"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/pages"
 	"github.com/flowcatalyst/go-sdk/usecase"
 	"github.com/flowcatalyst/go-sdk/usecaseop"
 	"github.com/flowcatalyst/go-sdk/usecasepgx"
@@ -124,4 +125,12 @@ func mailSender(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg, leader func
 	s.Wake = wake
 	go mail.ListenIngested(ctx, pool, wake)
 	return s
+}
+
+// mailConsole is the console's Mail pages over the mail routes' state; nil without it.
+func mailConsole(svcs *serviceSet) *pages.MailConsole {
+	if svcs.mail == nil {
+		return nil
+	}
+	return &pages.MailConsole{API: svcs.mail}
 }

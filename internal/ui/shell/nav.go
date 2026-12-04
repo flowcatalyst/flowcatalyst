@@ -52,6 +52,9 @@ const pushViewPerms = "platform:admin:push:view|platform:admin:push:manage"
 // usageViewPerms: the Usage pages need the view permission, which manage and adjust imply.
 const usageViewPerms = "platform:admin:usage:view|platform:admin:usage:manage|platform:admin:usage:adjust"
 
+// mailViewPerms: the Mail pages need the view permission, which the manage permission implies.
+const mailViewPerms = "platform:admin:mail:view|platform:admin:mail:manage"
+
 // Features are the platform features that switch navigation entries on (the
 // public platform config's features: GET /api/config/platform).
 type Features struct {
@@ -112,6 +115,14 @@ var navigation = []navSection{
 		{label: "Usage", icon: "database", children: []navEntry{
 			{label: "Statements", icon: "list", ui: "/ui/usage/statements", permission: usageViewPerms, scope: scopeAnchor},
 			{label: "Quotas", icon: "shield-check", ui: "/ui/usage/quotas", permission: usageViewPerms, scope: scopeAnchor},
+		}},
+		{label: "Mail", icon: "mail", children: []navEntry{
+			{label: "Deliveries", icon: "send", ui: "/ui/mail/deliveries", permission: mailViewPerms, scope: scopeAnchor},
+			{label: "Types", icon: "tag", ui: "/ui/mail/types", permission: mailViewPerms, scope: scopeAnchor},
+			{label: "Limits", icon: "shield-check", ui: "/ui/mail/limits", permission: mailViewPerms, scope: scopeAnchor},
+			{label: "Pauses", icon: "pause", ui: "/ui/mail/pauses", permission: mailViewPerms, scope: scopeAnchor},
+			{label: "Senders and domains", icon: "mail", ui: "/ui/mail/senders", permission: mailViewPerms, scope: scopeAnchor},
+			{label: "Suppressions", icon: "ban", ui: "/ui/mail/suppressions", permission: mailViewPerms, scope: scopeAnchor},
 		}},
 		{label: "Settings", icon: "settings", children: []navEntry{
 			{label: "Theme", icon: "palette", spa: "/platform/settings/theme", ui: "/ui/platform/settings/theme", permission: "platform:admin:settings:view"},
