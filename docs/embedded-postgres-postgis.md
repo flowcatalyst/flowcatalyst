@@ -94,9 +94,14 @@ applies.
 
 ### What survives what
 
-- **Data wipes** (`fcdev start --embedded-db-reset`, `fcdev db upgrade`,
-  `fcdev fresh`) touch the *data* only, never the tree. PostGIS stays
-  installed; a fresh database needs `CREATE EXTENSION postgis;` again.
+- **Data wipes** (`fcdev start --embedded-db-reset`,
+  `fcdev db upgrade --reinitialise`, `fcdev fresh`) touch the *data* only,
+  never the tree. PostGIS stays installed; a fresh database needs
+  `CREATE EXTENSION postgis;` again.
+- **`fcdev db upgrade`** (a PostgreSQL major change) carries every database
+  with `pg_dump`/`pg_restore`, extensions included: install the add-on for the
+  new major first, or a database using PostGIS fails to restore and the old
+  cluster is put back unchanged.
 - **Deleting the cache** (the tree above) makes the next `fcdev start` unpack a
   vanilla server, so the warning comes back: run `fcdev install postgis` again.
 - **A new fcdev** that pins a newer add-on: `fcdev start` says so; run
@@ -262,9 +267,11 @@ Restart `fcdev` first if it was running while you copied files.
 
 - **Restart required.** Copy files, then restart `fcdev` so the server sees
   the new module.
-- **Data wipes** (`--embedded-db-reset`, `fcdev db upgrade`) remove the data
-  directory, not the tree: the files survive; run `CREATE EXTENSION postgis;`
-  on the fresh database.
+- **Data wipes** (`--embedded-db-reset`, `fcdev db upgrade --reinitialise`)
+  remove the data directory, not the tree: the files survive; run
+  `CREATE EXTENSION postgis;` on the fresh database. A plain `fcdev db upgrade`
+  carries the databases (and their `postgis` extension) and needs the module
+  for the new major copied first.
 - **Deleting the cache** makes fcdev unpack the *vanilla* binaries again,
   removing your transplant. Copy again.
 - **`undefined symbol` / `incompatible library version`** on `CREATE EXTENSION`

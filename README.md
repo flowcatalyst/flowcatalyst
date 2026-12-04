@@ -265,6 +265,13 @@ make fresh            # truncate every FlowCatalyst table (keeps schema)
 make db-reset         # wipe the embedded Postgres data dir and start fresh
 ```
 
+When a new fcdev embeds a newer PostgreSQL major, `fcdev db upgrade` moves
+the old cluster aside and carries every role and database in it (the
+platform's and each application's) onto the new major with `pg_dump` and
+`pg_restore` from a PostgreSQL installation (on `PATH` or `--pg-bin-dir`; the
+embedded distribution ships neither). A failure puts the old cluster back.
+`--reinitialise` instead starts empty, as the command did before.
+
 `fcdev init` also creates your application and writes its service-account
 credentials to `.env`: `FLOWCATALYST_CLIENT_ID` and `FLOWCATALYST_CLIENT_SECRET`
 (the OAuth client), `FLOWCATALYST_SIGNING_SECRET` (the HMAC secret the platform

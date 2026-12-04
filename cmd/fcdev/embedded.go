@@ -128,11 +128,16 @@ func validateEmbeddedDBPassword(pw string) error {
 // database. With the default password it is the well-known
 // postgresql://postgres:postgres@localhost:<port>/flowcatalyst URL.
 func embeddedDBURL(password string, port int) string {
+	return embeddedURL(password, port, "flowcatalyst")
+}
+
+// embeddedURL is the superuser's URL for database db of the embedded cluster.
+func embeddedURL(password string, port int, db string) string {
 	u := url.URL{
 		Scheme:   "postgresql",
 		User:     url.UserPassword(embeddedDBUser, password),
 		Host:     fmt.Sprintf("localhost:%d", port),
-		Path:     "/flowcatalyst",
+		Path:     "/" + db,
 		RawQuery: "sslmode=disable",
 	}
 	return u.String()
@@ -244,8 +249,8 @@ func assertEmbeddedVersionCompatible(dataPath string) error {
 	}
 	return fmt.Errorf(
 		"embedded Postgres data dir is PG%s but this fcdev embeds PG%s; a major "+
-			"upgrade is not in-place. Run 'fcdev db upgrade' (backs up the old cluster, "+
-			"re-initialises PG%s, re-runs migrations + seed) or "+
+			"upgrade is not in-place. Run 'fcdev db upgrade' (backs up the old cluster and "+
+			"carries every database onto PG%s with pg_dump/pg_restore) or "+
 			"'fcdev start --embedded-db-reset' to wipe it",
 		have, pinnedPGMajor(), pinnedPGMajor())
 }
