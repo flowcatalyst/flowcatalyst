@@ -362,7 +362,9 @@ own meters; nothing else of mail exists yet, so no platform meter is declared in
 | `FC_USAGE_STATEMENT_GRACE_DAYS` | `3` | Days after a month before its statement closes (0 to 27) |
 | `FC_USAGE_CLOSE_INTERVAL` | `10m` | How often the close job looks for a period to close |
 
-## 11. Decisions for the owner to confirm
+## 11. Decisions, confirmed by the owner
+
+The owner confirmed all nineteen on 2026-12-04, as built.
 
 1. **Result shape.** The contract's `ACCEPTED`/`DUPLICATE`/refusal codes travel in a `code`
    member beside the outbox processor's `status` (`SUCCESS`, `BAD_REQUEST`, `FORBIDDEN`), as the
