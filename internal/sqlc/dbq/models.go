@@ -1722,6 +1722,16 @@ type OauthOidcPayload struct {
 	CreatedAt  time.Time       `db:"created_at"`
 }
 
+type OauthResource struct {
+	ID              string    `db:"id"`
+	Uri             string    `db:"uri"`
+	ApplicationID   string    `db:"application_id"`
+	ApplicationCode string    `db:"application_code"`
+	Name            string    `db:"name"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
+}
+
 type PortalApp struct {
 	ID          string       `db:"id"`
 	ClientID    ids.ClientID `db:"client_id"`

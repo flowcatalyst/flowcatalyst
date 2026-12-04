@@ -15,6 +15,7 @@ import (
 	mailops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail/operations"
 	mailtypeops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/mailtype/operations"
 	meterops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter/operations"
+	resourceops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource/operations"
 	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
@@ -120,6 +121,18 @@ func TestMailTypeEventsValidateAgainstTheSeededSchemas(t *testing.T) {
 	for name, e := range map[string]mailtypeops.MailTypeUpdated{
 		"declared window": {TypeID: "mlt_1", Code: "shop:a:b:c", Essential: true},
 		"window off":      {TypeID: "mlt_1", Code: "shop:a:b:c", RepeatWindowSeconds: &off},
+	} {
+		data := dataOf(t, e)
+		assert.NoError(t, schema.Validate(data), "%s: %v", name, data)
+	}
+}
+
+// The protected-resources event validates against its seeded schema (docs/mcp-auth-spec.md).
+func TestResourcesSyncedValidatesAgainstTheSeededSchema(t *testing.T) {
+	schema := seededSchema(t, resourceops.ResourcesSyncedType)
+	for name, e := range map[string]resourceops.ResourcesSynced{
+		"uris":    {ApplicationCode: "shop", Created: 1, Deleted: 2, SyncedURIs: []string{"https://shop.example/mcp"}},
+		"no uris": {ApplicationCode: "shop"},
 	} {
 		data := dataOf(t, e)
 		assert.NoError(t, schema.Validate(data), "%s: %v", name, data)

@@ -141,6 +141,7 @@ admin	GET /api/oauth-clients	listOAuthClients
 admin	GET /api/oauth-clients/by-client-id/{clientId}	getOAuthClientByClientID
 admin	GET /api/oauth-clients/{id}	getOAuthClient
 admin	GET /api/oauth-clients/{id}/credential-publication	getOAuthClientCredentialPublication
+admin	GET /api/oauth/resources	listOAuthResources
 admin	GET /api/platform-config/{app}/access	listPlatformConfigAccess
 admin	GET /api/platform/cors	listCorsOrigins
 admin	GET /api/platform/cors/{id}	getCorsOrigin
@@ -415,6 +416,7 @@ app	POST /api/applications/{appCode}/openapi/sync	syncOpenapi
 app	POST /api/applications/{appCode}/principals/sync	syncPrincipals
 app	POST /api/applications/{appCode}/processes/sync	syncProcesses
 app	POST /api/applications/{appCode}/push/sync	syncPush
+app	POST /api/applications/{appCode}/resources/sync	syncResources
 app	POST /api/applications/{appCode}/roles/sync	syncRoles
 app	POST /api/applications/{appCode}/scheduled-jobs/sync	syncScheduledJobs
 app	POST /api/applications/{appCode}/subscriptions/sync	syncSubscriptions

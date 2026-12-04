@@ -703,6 +703,15 @@ type Querier interface {
 	OAuthPayloadInsert(ctx context.Context, arg OAuthPayloadInsertParams) error
 	OAuthPayloadMarkConsumed(ctx context.Context, id string) error
 	OAuthPayloadPurgeExpired(ctx context.Context) (int64, error)
+	OAuthResourceDelete(ctx context.Context, id string) error
+	OAuthResourceFindByApplication(ctx context.Context, applicationID string) ([]OauthResource, error)
+	// Queries for oauth_resources (docs/mcp-auth-spec.md section 2).
+	OAuthResourceFindByURI(ctx context.Context, uri string) (OauthResource, error)
+	// The resources with one of the given URIs, whichever application holds them.
+	OAuthResourceFindByURIs(ctx context.Context, uris []string) ([]OauthResource, error)
+	// Every resource, or those of one application code.
+	OAuthResourceList(ctx context.Context, applicationCode *string) ([]OauthResource, error)
+	OAuthResourceUpsert(ctx context.Context, arg OAuthResourceUpsertParams) error
 	// Queries for msg_payloads, the payload table (docs/payload-offload-design.md,
 	// sections 3 and 9). Owned by internal/platform/shared/payloadstore. A row is
 	// inserted once and never updated, and always read by its primary key with

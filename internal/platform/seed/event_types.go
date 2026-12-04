@@ -187,6 +187,9 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 
 	// ── platform:usage (docs/metering-spec.md) ──────────────────────────
 	push("platform:usage:meters:synced", "Meters Synced")
+
+	// ── protected resources (docs/mcp-auth-spec.md section 2) ───────────
+	push("platform:admin:oauth-resource:synced", "OAuth Resources Synced")
 	push("platform:usage:quota:set", "Usage Quota Set")
 	push("platform:usage:quota:removed", "Usage Quota Removed")
 	push("platform:usage:statement:closed", "Usage Statement Closed")

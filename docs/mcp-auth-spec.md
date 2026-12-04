@@ -62,10 +62,10 @@ Resources are declared by the application, in code, and synced:
   to the platform's own issuer, or with the issuer's origin, `400 RESOURCE_RESERVED`; a URI another
   application holds `409 RESOURCE_TAKEN` (naming the other application's code).
 - One `usecaseop.Sync` plan: the saved and deleted rows and the rollup event
-  `platform:oauth:resources:synced` (`applicationCode`, `created`, `updated`, `deleted`,
+  `platform:admin:oauth-resource:synced` (`applicationCode`, `created`, `updated`, `deleted`,
   `syncedUris`).
 
-Operator read: `GET /api/oauth/resources?applicationCode=` (anchor scope and
+Operator read: `GET /api/oauth/resources?applicationCode=` (tag `oauth-clients`; anchor scope and
 `platform:auth:oauth-client:view`, the permission that reads OAuth clients).
 
 ### 2.2 The canonical form

@@ -61,6 +61,7 @@ import (
 	loginattemptapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/loginattempt/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mailtype"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	passwordresetapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/passwordreset/api"
 	platformconfigapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/platformconfig/api"
@@ -534,6 +535,8 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Audit:         repos.auditRepo,
 			Meters:        meter.NewRepository(pool),
 			MailTypes:     mailtype.NewRepository(pool),
+			Resources:     oauthresource.NewRepository(pool),
+			IssuerOrigin:  issuerOrigin(cfg.JWTIssuer),
 			UoW:           uow,
 		})
 
@@ -845,4 +848,14 @@ func usageState(cfg EnvCfg, pool *pgxpool.Pool, uow *usecasepgx.UnitOfWork, repo
 		UoW:           uow,
 		Config:        cfg.Usage,
 	}
+}
+
+// issuerOrigin is the canonical origin of the platform's issuer: no application may declare a
+// protected resource on it (docs/mcp-auth-spec.md section 2.1). "" when the issuer is not a URL.
+func issuerOrigin(issuer string) string {
+	c, err := oauthresource.Canonical(issuer)
+	if err != nil {
+		return ""
+	}
+	return oauthresource.Origin(c)
 }

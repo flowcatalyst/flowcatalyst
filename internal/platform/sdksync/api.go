@@ -40,6 +40,7 @@ import (
 	eventtypeops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mailtype"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	openapiops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
@@ -92,7 +93,12 @@ type State struct {
 	// MailTypes backs mail-types/sync (docs/mail-spec.md section 2.2). Optional: nil disables the
 	// endpoint (fail closed).
 	MailTypes *mailtype.Repository
-	UoW       *usecasepgx.UnitOfWork
+	// Resources backs resources/sync and the operator's list (docs/mcp-auth-spec.md section
+	// 2). Optional: nil disables both (fail closed). IssuerOrigin is the canonical origin of the
+	// platform's issuer, which no application may declare a resource on.
+	Resources    *oauthresource.Repository
+	IssuerOrigin string
+	UoW          *usecasepgx.UnitOfWork
 }
 
 // SyncResultResponse is the shared result for the list-based sync
@@ -126,6 +132,9 @@ func Register(api huma.API, s *State) {
 	apiroute.Post(g, "syncAppDocs", "/api/applications/{appCode}/docs/sync", "Sync an application's documentation pages (SDK self-registration; declarative full replace)", http.StatusOK, s.syncAppDocs)
 	apiroute.Post(g, "syncMeters", "/api/applications/{appCode}/meters/sync", "Sync an application's meters (SDK self-registration; the payload is the set: an unlisted meter is retired, never deleted)", http.StatusOK, s.syncMeters)
 	apiroute.Post(g, "syncMailTypes", "/api/applications/{appCode}/mail-types/sync", "Sync an application's mail types (SDK self-registration; an unlisted type is kept; the operator's repeat window and essential mark are never changed)", http.StatusOK, s.syncMailTypes)
+	apiroute.Post(g, "syncResources", "/api/applications/{appCode}/resources/sync", "Sync an application's protected resources, such as its MCP endpoint (SDK self-registration; the payload is the set: an unlisted resource is deleted)", http.StatusOK, s.syncResources)
+	rg := apiroute.New(api, "oauth-clients")
+	apiroute.Get(rg, "listOAuthResources", "/api/oauth/resources", "List the protected resources applications declared (anchor-only)", s.listResources)
 	apiroute.Post(g, "syncPush", "/api/applications/{appCode}/push/sync", "Sync an application's push gateway rules and ticket keys (SDK self-registration; declarative full replace)", http.StatusOK, s.syncPush)
 	// the operator's controls (limits and pause) are a console area of their own
 	pg := apiroute.New(api, "push-gateway")

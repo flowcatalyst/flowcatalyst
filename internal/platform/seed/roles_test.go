@@ -408,3 +408,17 @@ func TestMailPermissions(t *testing.T) {
 		t.Fatal("application-service or super-admin role not found")
 	}
 }
+
+// Protected resources (docs/mcp-auth-spec.md section 2): the application-service role declares
+// its application's resources.
+func TestResourcesSyncPermission(t *testing.T) {
+	for _, r := range PlatformRoles() {
+		if r.Name == "platform:application-service" {
+			if !slices.Contains(r.Permissions, "platform:application-service:resources:sync") {
+				t.Error("application-service role missing platform:application-service:resources:sync")
+			}
+			return
+		}
+	}
+	t.Fatal("application-service role not found")
+}

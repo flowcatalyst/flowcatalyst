@@ -167,6 +167,7 @@ const (
 	permAppSvcMailTypesSync             = "platform:application-service:mail-types:sync"
 	permAdminMailView                   = "platform:admin:mail:view"
 	permAdminMailManage                 = "platform:admin:mail:manage"
+	permAppSvcResourcesSync             = "platform:application-service:resources:sync"
 	permAppSvcUsageCheck                = "platform:application-service:usage:check"
 	permAppSvcUsageView                 = "platform:application-service:usage:view"
 	permAdminUsageView                  = "platform:admin:usage:view"
@@ -1511,6 +1512,11 @@ const permAppSvcClientStateView = "platform:application-service:client-state:vie
 // section 2). Application service accounts hold the grant and are confined to their own
 // application by requireAppAccess at the handler.
 func CanSyncMeters(a *AuthContext) error { return requireAny(a, permAppSvcMetersSync) }
+
+// CanSyncResources guards POST /api/applications/{appCode}/resources/sync
+// (docs/mcp-auth-spec.md section 2). Application service accounts hold the grant and are
+// confined to their own application by requireAppAccess at the handler.
+func CanSyncResources(a *AuthContext) error { return requireAny(a, permAppSvcResourcesSync) }
 
 // CanCheckUsage guards POST /api/usage/check (docs/metering-spec.md section 5.2). The handler
 // confines the caller to its own applications' meters and the clients it reaches and they serve.

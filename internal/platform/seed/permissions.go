@@ -203,6 +203,9 @@ const (
 	permAppSvcMailTypesSync = "platform:application-service:mail-types:sync"
 	permAdminMailView       = "platform:admin:mail:view"
 	permAdminMailManage     = "platform:admin:mail:manage"
+	// Protected resources (docs/mcp-auth-spec.md section 2): an application declares the URIs
+	// it serves as an OAuth resource server; the handler confines it to its own applications.
+	permAppSvcResourcesSync = "platform:application-service:resources:sync"
 
 	// Function (function runner) — docs/function-runner-plan.md §8.2: the
 	// function subdomain, four segments like every platform permission
@@ -422,6 +425,9 @@ var permsApplicationService = []string{
 	// existing deployments.
 	permAdminBatchMailWrite,
 	permAppSvcMailTypesSync,
+	// Declare its own protected resources (its MCP endpoint), confined to its bound
+	// applications. Migration 171 grants it to existing deployments.
+	permAppSvcResourcesSync,
 	// Sync its own application's push rules and ticket keys (the gateway's POST
 	// /api/applications/{appCode}/push/sync), confined to its bound applications.
 	"platform:application-service:push:sync",

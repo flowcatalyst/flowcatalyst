@@ -259,6 +259,13 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqNullableCount("recipientPerHour"), reqNullableCount("recipientPerDay"),
 	)
 
+	// ── protected resources (docs/mcp-auth-spec.md section 2) ───────────
+	m["platform:admin:oauth-resource:synced"] = obj(
+		reqStr("applicationCode"),
+		reqU32("created"), reqU32("updated"), reqU32("deleted"),
+		reqStrArray("syncedUris"),
+	)
+
 	// ── platform:admin:connection ───────────────────────────────────────
 	m["platform:admin:connection:created"] = obj(
 		reqStr("connectionId"), reqStr("code"), reqStr("name"),

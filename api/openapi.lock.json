@@ -11115,6 +11115,30 @@
         ],
         "type": "object"
       },
+      "ListResourcesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ListResourcesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/OAuthResourceResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "resources"
+        ],
+        "type": "object"
+      },
       "LoginAttemptListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -12733,6 +12757,44 @@
         },
         "required": [
           "error"
+        ],
+        "type": "object"
+      },
+      "OAuthResourceResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uri",
+          "applicationId",
+          "applicationCode",
+          "name",
+          "createdAt",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -18784,6 +18846,49 @@
         ],
         "type": "object"
       },
+      "SyncResourceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "1 to 100 characters, shown on the page where a person approves an agent",
+            "type": "string"
+          },
+          "uri": {
+            "description": "The resource's URI, such as the application's MCP endpoint: https (http only on a loopback host), no query, no fragment. Stored and compared in canonical form (lower-case scheme and host, no default port)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SyncResourcesRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SyncResourcesRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/SyncResourceRequest"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "resources"
+        ],
+        "type": "object"
+      },
       "SyncResultResponse": {
         "additionalProperties": false,
         "properties": {
@@ -23943,6 +24048,60 @@
           }
         },
         "summary": "Sync an application's push gateway rules and ticket keys (SDK self-registration; declarative full replace)",
+        "tags": [
+          "sdk-sync"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/resources/sync": {
+      "post": {
+        "operationId": "syncResources",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncResourcesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResultResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sync an application's protected resources, such as its MCP endpoint (SDK self-registration; the payload is the set: an unlisted resource is deleted)",
         "tags": [
           "sdk-sync"
         ],
@@ -38484,6 +38643,50 @@
           }
         },
         "summary": "Rotate an OAuth client's secret",
+        "tags": [
+          "oauth-clients"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/oauth/resources": {
+      "get": {
+        "operationId": "listOAuthResources",
+        "parameters": [
+          {
+            "description": "Only this application's resources",
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "description": "Only this application's resources",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResourcesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the protected resources applications declared (anchor-only)",
         "tags": [
           "oauth-clients"
         ],

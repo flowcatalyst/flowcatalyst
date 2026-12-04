@@ -146,6 +146,9 @@ const (
 	MailLimit
 	MailPause
 	MailSuppression
+	// OAuthResource backs oauth_resources: a URI an application serves as an
+	// OAuth resource server - docs/mcp-auth-spec.md section 2.
+	OAuthResource
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -314,6 +317,8 @@ func (e EntityType) Prefix() string {
 		return "mps"
 	case MailSuppression:
 		return "msp"
+	case OAuthResource:
+		return "ors"
 	default:
 		return "unk"
 	}
