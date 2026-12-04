@@ -1,6 +1,7 @@
 # fcdev for applications on the FlowCatalyst framework
 
-Status: **specification, written before the code (2026-12-04).** Section 6 says what was built.
+Status: **specification, written before the code (2026-12-04); decisions D1 to D8 confirmed by the owner
+(2026-12-04).** Section 6 says what was built.
 
 The framework's contract `docs/contracts/application-template.md` (framework repository, sections 3,
 8.2 and 15) asks two things of the platform's development binary, both confirmed by the owner on
@@ -177,6 +178,8 @@ migrations and seed, every other database only in the backup (or gone, with `--n
   when `pg_dump` is not on `PATH` or the two embedded archives are not cached (it never downloads).
 
 ## 4. Decisions for the owner
+
+**Confirmed by the owner, 2026-12-04: D1 to D8 as written below.**
 
 - **D1. `.env` or the YAML file.** `--framework` writes `config/secrets.local.yaml` **instead of**
   `.env`: one copy of each secret, in the file the framework reads. Without the flag nothing changes
