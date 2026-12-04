@@ -311,3 +311,42 @@ func TestFieldPolicyLockIsAPlatformAdministrators(t *testing.T) {
 		t.Errorf("platform:iam:field-policy:lock is held by %v, want platform:admin only", holders)
 	}
 }
+
+// Metering (docs/metering-spec.md section 7): the application-service role holds the four
+// application grants and none of the operator permissions, which only super-admin lists.
+func TestMeteringPermissions(t *testing.T) {
+	app := []string{
+		"platform:messaging:batch:usage-write",
+		"platform:application-service:meters:sync",
+		"platform:application-service:usage:check",
+		"platform:application-service:usage:view",
+	}
+	operator := []string{"platform:admin:usage:view", "platform:admin:usage:manage", "platform:admin:usage:adjust"}
+	found := 0
+	for _, r := range PlatformRoles() {
+		switch r.Name {
+		case "platform:application-service":
+			found++
+			for _, p := range app {
+				if !slices.Contains(r.Permissions, p) {
+					t.Errorf("application-service role missing %q", p)
+				}
+			}
+			for _, p := range operator {
+				if slices.Contains(r.Permissions, p) {
+					t.Errorf("application-service role must not hold the operator permission %q", p)
+				}
+			}
+		case "platform:super-admin":
+			found++
+			for _, p := range operator {
+				if !slices.Contains(r.Permissions, p) {
+					t.Errorf("super-admin does not list %q (the catalogue would not have it)", p)
+				}
+			}
+		}
+	}
+	if found != 2 {
+		t.Fatal("application-service or super-admin role not found")
+	}
+}

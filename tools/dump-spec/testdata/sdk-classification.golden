@@ -374,6 +374,7 @@ app	POST /api/applications/{appCode}/dispatch-pools/sync	syncDispatchPools
 app	POST /api/applications/{appCode}/docs/sync	syncAppDocs
 app	POST /api/applications/{appCode}/event-types/sync	syncEventTypes
 app	POST /api/applications/{appCode}/invitations/{id}/resend	resendApplicationInvitation
+app	POST /api/applications/{appCode}/meters/sync	syncMeters
 app	POST /api/applications/{appCode}/openapi/sync	syncOpenapi
 app	POST /api/applications/{appCode}/principals/sync	syncPrincipals
 app	POST /api/applications/{appCode}/processes/sync	syncProcesses

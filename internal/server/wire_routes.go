@@ -64,6 +64,7 @@ import (
 	portalusersapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/portalidentity/api"
 	principalapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal/api"
 	processapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/process/api"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/pushgw"
 	resetapprovalapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/resetapproval/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
@@ -518,6 +519,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			AppDocs:       appDocsRepo,
 			Push:          pushgw.NewConfigRepo(pool),
 			Audit:         repos.auditRepo,
+			Meters:        meter.NewRepository(pool),
 			UoW:           uow,
 		})
 

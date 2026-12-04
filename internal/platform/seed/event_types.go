@@ -182,6 +182,9 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 	// ── platform:developer ──────────────────────────────────────────────
 	push("platform:developer:application-openapi:synced", "Application OpenAPI Synced")
 
+	// ── platform:usage (docs/metering-spec.md) ──────────────────────────
+	push("platform:usage:meters:synced", "Meters Synced")
+
 	// ── platform:portal ─────────────────────────────────────────────────
 	groupAs("platform:portal:app", "Portal App", "created", "updated", "deleted")
 	groupAs("platform:portal:identity", "Portal Identity",

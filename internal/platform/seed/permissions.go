@@ -179,6 +179,18 @@ const (
 	// scope is also required; manage implies it).
 	permAdminPushView = "platform:admin:push:view"
 
+	// Metering (docs/metering-spec.md section 7). Ingest of USAGE rows is the counterpart of
+	// events-write; the application-service grants below are confined by their handlers to the
+	// caller's own applications' meters and the clients those applications serve. The operator
+	// permissions also require anchor scope.
+	permAdminBatchUsageWrite = "platform:messaging:batch:usage-write"
+	permAppSvcMetersSync     = "platform:application-service:meters:sync"
+	permAppSvcUsageCheck     = "platform:application-service:usage:check"
+	permAppSvcUsageView      = "platform:application-service:usage:view"
+	permAdminUsageView       = "platform:admin:usage:view"
+	permAdminUsageManage     = "platform:admin:usage:manage"
+	permAdminUsageAdjust     = "platform:admin:usage:adjust"
+
 	// Function (function runner) — docs/function-runner-plan.md §8.2: the
 	// function subdomain, four segments like every platform permission
 	// (platform:function:<resource>:<action>), so platform:*:*:* covers them.
@@ -386,6 +398,13 @@ var permsApplicationService = []string{
 	permAdminBatchDispatchJobsWrite,
 	permAdminBatchAuditLogsWrite,
 	permAdminBatchPushWrite,
+	// Metering: deliver its own USAGE rows, sync its own meters, check its clients' quotas and
+	// read the statements of the clients it serves (its own lines only). Migration 141 grants
+	// them to existing deployments.
+	permAdminBatchUsageWrite,
+	permAppSvcMetersSync,
+	permAppSvcUsageCheck,
+	permAppSvcUsageView,
 	// Sync its own application's push rules and ticket keys (the gateway's POST
 	// /api/applications/{appCode}/push/sync), confined to its bound applications.
 	"platform:application-service:push:sync",

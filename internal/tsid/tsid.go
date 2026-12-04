@@ -126,6 +126,12 @@ const (
 	// DispatchJobDescriptor backs msg_dispatch_job_descriptors: the display
 	// name of a dispatch job code (internal/platform/dispatchjobdescriptor).
 	DispatchJobDescriptor
+	// Meter, UsageQuota, UsageStatement and UsageAdjustment back usage_meters, usage_quotas,
+	// usage_statements and usage_adjustments - docs/metering-spec.md.
+	Meter
+	UsageQuota
+	UsageStatement
+	UsageAdjustment
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -270,6 +276,14 @@ func (e EntityType) Prefix() string {
 		return "fwk"
 	case DispatchJobDescriptor:
 		return "djd"
+	case Meter:
+		return "mtr"
+	case UsageQuota:
+		return "uqt"
+	case UsageStatement:
+		return "ust"
+	case UsageAdjustment:
+		return "uad"
 	default:
 		return "unk"
 	}

@@ -181,6 +181,13 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqStrArray("syncedCodes"),
 	)
 
+	// ── platform:usage (docs/metering-spec.md) ──────────────────────────
+	m["platform:usage:meters:synced"] = obj(
+		reqStr("applicationCode"),
+		reqU32("created"), reqU32("updated"), reqU32("retired"),
+		reqStrArray("syncedCodes"),
+	)
+
 	// ── platform:admin:connection ───────────────────────────────────────
 	m["platform:admin:connection:created"] = obj(
 		reqStr("connectionId"), reqStr("code"), reqStr("name"),

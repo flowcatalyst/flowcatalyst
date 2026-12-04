@@ -163,6 +163,7 @@ const (
 	permAppSvcScheduledJobInstanceWrite = "platform:application-service:scheduled-job-instance:write"
 	permAppSvcDocsSync                  = "platform:application-service:docs:sync"
 	permAppSvcPushSync                  = "platform:application-service:push:sync"
+	permAppSvcMetersSync                = "platform:application-service:meters:sync"
 	permAdminPushManage                 = "platform:admin:push:manage"
 	permAdminPushView                   = "platform:admin:push:view"
 	permAppSvcApplicationView           = "platform:application-service:application:view"
@@ -1497,6 +1498,11 @@ func CanReadClientStates(a *AuthContext) error {
 // permAppSvcClientStateView reads the clients an application has an
 // entitlement row for, with their state.
 const permAppSvcClientStateView = "platform:application-service:client-state:view"
+
+// CanSyncMeters guards POST /api/applications/{appCode}/meters/sync (docs/metering-spec.md
+// section 2). Application service accounts hold the grant and are confined to their own
+// application by requireAppAccess at the handler.
+func CanSyncMeters(a *AuthContext) error { return requireAny(a, permAppSvcMetersSync) }
 
 // CanManagePush guards the operator's edit of an application's push limits and pause: the
 // permission, and anchor scope (the settings are the operator's call, not the application's).

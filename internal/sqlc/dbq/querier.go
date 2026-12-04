@@ -773,6 +773,13 @@ type Querier interface {
 	// absent).
 	SubscriptionNamesByIDs(ctx context.Context, argIds []string) ([]SubscriptionNamesByIDsRow, error)
 	SubscriptionUpsert(ctx context.Context, arg SubscriptionUpsertParams) error
+	UsageMeterFindByApplication(ctx context.Context, applicationID string) ([]UsageMeter, error)
+	// Queries for usage_meters (docs/metering-spec.md section 2).
+	UsageMeterFindByCode(ctx context.Context, code string) (UsageMeter, error)
+	UsageMeterFindByID(ctx context.Context, id string) (UsageMeter, error)
+	// Every meter, or the meters of one application code; retired ones included.
+	UsageMeterList(ctx context.Context, applicationCode *string) ([]UsageMeter, error)
+	UsageMeterUpsert(ctx context.Context, arg UsageMeterUpsertParams) error
 	WebauthnCeremonyConsume(ctx context.Context, id string) (json.RawMessage, error)
 	WebauthnCeremonyPurgeExpired(ctx context.Context, arg WebauthnCeremonyPurgeExpiredParams) (int64, error)
 	// Queries for WebAuthn ceremony state in oauth_oidc_payloads.

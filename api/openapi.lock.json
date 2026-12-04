@@ -16387,6 +16387,57 @@
         ],
         "type": "object"
       },
+      "SyncMeterRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "{application}:{subdomain}:{aggregate}:{meter}; the first segment is the application of the path",
+            "type": "string"
+          },
+          "description": {
+            "description": "At most 1000 characters",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 100 characters, shown on the operator's pages and statements",
+            "type": "string"
+          },
+          "unit": {
+            "description": "[a-z][a-z0-9-]{0,31}, such as count, bytes or seconds; never changes once synced",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "unit"
+        ],
+        "type": "object"
+      },
+      "SyncMetersRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SyncMetersRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "meters": {
+            "items": {
+              "$ref": "#/components/schemas/SyncMeterRequest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "meters"
+        ],
+        "type": "object"
+      },
       "SyncOpenApiSpecResponse": {
         "additionalProperties": false,
         "properties": {
@@ -21064,6 +21115,60 @@
         "summary": "Resend an application user's invitation (replaces the earlier link)",
         "tags": [
           "application-users"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/meters/sync": {
+      "post": {
+        "operationId": "syncMeters",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncMetersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResultResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sync an application's meters (SDK self-registration; the payload is the set: an unlisted meter is retired, never deleted)",
+        "tags": [
+          "sdk-sync"
         ],
         "x-sdk": "app"
       }

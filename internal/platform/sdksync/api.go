@@ -37,6 +37,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool"
 	dispatchpoolops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	eventtypeops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	openapiops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs/operations"
@@ -84,7 +85,10 @@ type State struct {
 	// push endpoints (fail closed) / skips the audit write.
 	Push  *pushgw.ConfigRepo
 	Audit *audit.Repository
-	UoW   *usecasepgx.UnitOfWork
+	// Meters backs meters/sync (docs/metering-spec.md section 2). Optional: nil disables the
+	// endpoint (fail closed).
+	Meters *meter.Repository
+	UoW    *usecasepgx.UnitOfWork
 }
 
 // SyncResultResponse is the shared result for the list-based sync
@@ -116,6 +120,7 @@ func Register(api huma.API, s *State) {
 	apiroute.Post(g, "syncDispatchPools", "/api/applications/{appCode}/dispatch-pools/sync", "Sync dispatch pools (SDK self-registration)", http.StatusOK, s.syncDispatchPools)
 	apiroute.Post(g, "syncPrincipals", "/api/applications/{appCode}/principals/sync", "Sync an application's principals (SDK self-registration)", http.StatusOK, s.syncPrincipals)
 	apiroute.Post(g, "syncAppDocs", "/api/applications/{appCode}/docs/sync", "Sync an application's documentation pages (SDK self-registration; declarative full replace)", http.StatusOK, s.syncAppDocs)
+	apiroute.Post(g, "syncMeters", "/api/applications/{appCode}/meters/sync", "Sync an application's meters (SDK self-registration; the payload is the set: an unlisted meter is retired, never deleted)", http.StatusOK, s.syncMeters)
 	apiroute.Post(g, "syncPush", "/api/applications/{appCode}/push/sync", "Sync an application's push gateway rules and ticket keys (SDK self-registration; declarative full replace)", http.StatusOK, s.syncPush)
 	// the operator's controls (limits and pause) are a console area of their own
 	pg := apiroute.New(api, "push-gateway")

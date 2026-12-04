@@ -1753,6 +1753,22 @@ type TntEmailDomainMappingGrantedClient struct {
 	ClientID             ids.ClientID `db:"client_id"`
 }
 
+type UsageMeter struct {
+	ID              string    `db:"id"`
+	Code            string    `db:"code"`
+	ApplicationID   string    `db:"application_id"`
+	ApplicationCode string    `db:"application_code"`
+	Subdomain       string    `db:"subdomain"`
+	Aggregate       string    `db:"aggregate"`
+	MeterName       string    `db:"meter_name"`
+	Name            string    `db:"name"`
+	Description     *string   `db:"description"`
+	Unit            string    `db:"unit"`
+	Retired         bool      `db:"retired"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
+}
+
 type WebauthnCredential struct {
 	ID           string          `db:"id"`
 	PrincipalID  ids.PrincipalID `db:"principal_id"`

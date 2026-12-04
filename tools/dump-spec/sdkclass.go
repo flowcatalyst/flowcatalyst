@@ -39,7 +39,7 @@ const (
 var appOps = idSet(
 	// Declarative definition sync (the application path for definitions).
 	"syncRoles", "syncEventTypes", "syncSubscriptions", "syncConnections", "syncDispatchPools",
-	"syncProcesses", "syncProcessesByBody", "syncPrincipals", "syncScheduledJobs", "syncAppDocs", "syncPush", "syncOpenapi",
+	"syncProcesses", "syncProcessesByBody", "syncPrincipals", "syncScheduledJobs", "syncAppDocs", "syncPush", "syncMeters", "syncOpenapi",
 	"syncUsers", // POST /api/principals/sync: user sync
 
 	// Ingest (outbox processors and direct publishers).

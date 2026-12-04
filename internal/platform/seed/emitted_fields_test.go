@@ -10,6 +10,7 @@ import (
 
 	appops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/application/operations"
 	ingops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion/operations"
+	meterops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter/operations"
 )
 
 // seededSchema is the catalogued schema of code, resolved.
@@ -72,4 +73,16 @@ func TestEmittedFieldsValidateAgainstTheSeededSchemas(t *testing.T) {
 		data["warnings"] = []any{"SCHEMA_UNCHECKED"}
 		assert.Error(t, schema.Validate(data), "the schema stays closed")
 	})
+}
+
+// The metering events validate against their seeded schemas (docs/metering-spec.md).
+func TestMeteringEventsValidateAgainstTheSeededSchemas(t *testing.T) {
+	schema := seededSchema(t, meterops.MetersSyncedType)
+	for name, e := range map[string]meterops.MetersSynced{
+		"codes":    {ApplicationCode: "shop", Created: 1, Retired: 2, SyncedCodes: []string{"shop:a:b:c"}},
+		"no codes": {ApplicationCode: "shop"},
+	} {
+		data := dataOf(t, e)
+		assert.NoError(t, schema.Validate(data), "%s: %v", name, data)
+	}
 }

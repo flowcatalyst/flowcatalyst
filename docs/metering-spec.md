@@ -297,8 +297,8 @@ A correction is a new record, never an edit (contract section 6, ruling 8). Tabl
 | `platform:application-service:meters:sync` | `platform:application-service` | meters sync |
 | `platform:application-service:usage:check` | `platform:application-service` | the check |
 | `platform:application-service:usage:view` | `platform:application-service` | statements of the clients its application serves, its own lines only |
-| `platform:admin:usage:view` | super-admin (listed), `platform:admin`, `platform:admin-readonly` | operator and billing reads |
-| `platform:admin:usage:manage` | super-admin (listed), `platform:admin` | quotas |
+| `platform:admin:usage:view` | super-admin (listed, so the catalogue has it); a custom role for a billing system's service account | operator and billing reads |
+| `platform:admin:usage:manage` | super-admin (listed) | quotas |
 | `platform:admin:usage:adjust` | super-admin (listed) | adjustments |
 
 Operator routes also require anchor scope (an operator act is never open to a service account
