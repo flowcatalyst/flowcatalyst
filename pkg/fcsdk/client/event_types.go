@@ -27,6 +27,9 @@ type CreateEventTypeRequest struct {
 	ClientID string `json:"clientId,omitempty"`
 	// ClientScoped marks the event type as scoped to ClientID.
 	ClientScoped bool `json:"clientScoped,omitempty"`
+	// StorageMode is DURABLE (the default when empty) or STREAM: ephemeral,
+	// high-volume events delivered without being stored unless a delivery fails.
+	StorageMode string `json:"storageMode,omitempty"`
 }
 
 // UpdateEventTypeRequest is the body for PUT /api/event-types/{id}.
@@ -35,6 +38,9 @@ type UpdateEventTypeRequest struct {
 	Name         string  `json:"name"`
 	Description  *string `json:"description,omitempty"`
 	ClientScoped *bool   `json:"clientScoped,omitempty"`
+	// StorageMode, when set, changes the storage mode (DURABLE or STREAM);
+	// nil leaves it unchanged.
+	StorageMode *string `json:"storageMode,omitempty"`
 }
 
 // AddSchemaVersionRequest is the body for POST /api/event-types/{id}/versions.
@@ -62,8 +68,10 @@ type EventTypeResponse struct {
 	ClientID     string                `json:"clientId,omitempty"`
 	CreatedBy    string                `json:"createdBy,omitempty"`
 	SpecVersions []SpecVersionResponse `json:"specVersions"`
-	CreatedAt    string                `json:"createdAt"`
-	UpdatedAt    string                `json:"updatedAt"`
+	// StorageMode is DURABLE or STREAM.
+	StorageMode string `json:"storageMode"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
 }
 
 // SpecVersionResponse is one schema version on an event type.
@@ -75,12 +83,14 @@ type SpecVersionResponse struct {
 }
 
 // SyncEventTypeItem is one event type in the per-app sync payload. The sync
-// declares code, name and description only: schemas are added with
-// AddSchemaVersion.
+// declares code, name, description and storage mode only: schemas are added
+// with AddSchemaVersion.
 type SyncEventTypeItem struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// StorageMode is DURABLE (the default when empty) or STREAM.
+	StorageMode string `json:"storageMode,omitempty"`
 }
 
 // SyncEventTypesRequest is the body for the per-app sync endpoint.

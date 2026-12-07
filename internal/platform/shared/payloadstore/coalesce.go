@@ -107,11 +107,13 @@ func (c *segmentCoalescer) submit(ctx context.Context, client, date string, entr
 	}
 	c.mu.Unlock()
 
+	// A segment serves several callers, so its write must not end with this
+	// caller's context (flush bounds it with coalescePutTimeout instead).
 	if flushPrev != nil {
-		go c.flush(flushPrev)
+		go c.flush(flushPrev) //nolint:gosec // G118: shared write outlives any one caller's request
 	}
 	if flushNow != nil {
-		go c.flush(flushNow)
+		go c.flush(flushNow) //nolint:gosec // G118: shared write outlives any one caller's request
 	}
 
 	select {

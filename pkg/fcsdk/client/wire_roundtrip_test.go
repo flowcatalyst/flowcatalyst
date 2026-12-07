@@ -100,7 +100,7 @@ func TestWireRoundTrip(t *testing.T) {
 		},
 		{
 			"EventTypeResponse", &client.EventTypeResponse{},
-			`{"id":"et_1","code":"a:b:c:d","name":"n","description":"d","status":"CURRENT","application":"a","subdomain":"b","aggregate":"c","eventName":"d","source":"SDK","clientId":"clt_1","createdBy":"prn_1","specVersions":[{"version":"1.0","status":"FINALISED","schema":{"type":"object"},"createdAt":"2026-01-01T00:00:00Z"}],"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z"}`,
+			`{"id":"et_1","code":"a:b:c:d","name":"n","description":"d","status":"CURRENT","application":"a","subdomain":"b","aggregate":"c","eventName":"d","source":"SDK","clientId":"clt_1","createdBy":"prn_1","specVersions":[{"version":"1.0","status":"FINALISED","schema":{"type":"object"},"createdAt":"2026-01-01T00:00:00Z"}],"storageMode":"STREAM","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z"}`,
 		},
 		{
 			"PermissionResponse", &client.PermissionResponse{},

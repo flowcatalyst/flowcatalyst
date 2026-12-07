@@ -29,15 +29,19 @@ type fakeProvider struct {
 func (f *fakeProvider) StreamEventTypes(context.Context) (map[string]struct{}, error) {
 	return f.streamTypes, nil
 }
+
 func (f *fakeProvider) ActiveSubscriptions(context.Context) ([]streamdispatch.Subscription, error) {
 	return f.subs, nil
 }
+
 func (f *fakeProvider) PausedSubscriptions(context.Context) (map[string]struct{}, error) {
 	return f.pausedSubs, nil
 }
+
 func (f *fakeProvider) IsPoolHeld(_ context.Context, poolID string) (bool, error) {
 	return f.heldPools[poolID], nil
 }
+
 func (f *fakeProvider) ResolvePoolCode(_ context.Context, poolID, clientID string) string {
 	if c, ok := f.poolCodes[poolID+":"+clientID]; ok {
 		return c
@@ -72,8 +76,6 @@ func (f *fakeMaterializer) Materialize(_ context.Context, jobs []dispatchjob.Dis
 type fakeSigner struct{}
 
 func (fakeSigner) Sign(jobID string) string { return "sig:" + jobID }
-
-func strPtr(s string) *string { return &s }
 
 func TestCodecRoundTripAndLimit(t *testing.T) {
 	raw := []byte(`{"lat":-33.8688,"lng":151.2093,"speed":62.5}`)
@@ -143,7 +145,7 @@ func TestDispatcherPublishesActiveAndMaterializesPausedOrHeld(t *testing.T) {
 			},
 			{
 				ID:                "sub_other_client",
-				ClientID:          strPtr("cli_B"),
+				ClientID:          new("cli_B"),
 				Target:            "https://other.example/gps",
 				Mode:              common.DispatchImmediate,
 				EventTypePatterns: []string{"fleet:gps:ping:recorded"},

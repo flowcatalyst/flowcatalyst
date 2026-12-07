@@ -56,13 +56,6 @@ func (s *Subscription) matchesClient(eventClient *string) bool {
 	return *s.ClientID == *eventClient
 }
 
-func (s *Subscription) matchesAudience(audience *string) bool {
-	if audience == nil {
-		return true
-	}
-	return s.ApplicationCode != nil && *s.ApplicationCode == *audience
-}
-
 // Provider supplies the cached metadata STREAM fan-out consults. All methods
 // are expected to be backed by short-TTL caches (default 5s) so per-event
 // ingest incurs zero Postgres queries on the hot path.
@@ -139,11 +132,11 @@ func StreamEndpointFromProcessing(processingEndpoint string) string {
 	if ep == "" {
 		return "http://localhost:8080/api/dispatch/stream-process"
 	}
-	if strings.HasSuffix(ep, "/api/dispatch/process") {
-		return strings.TrimSuffix(ep, "/api/dispatch/process") + "/api/dispatch/stream-process"
+	if base, ok := strings.CutSuffix(ep, "/api/dispatch/process"); ok {
+		return base + "/api/dispatch/stream-process"
 	}
-	if strings.HasSuffix(ep, "/process") {
-		return strings.TrimSuffix(ep, "/process") + "/stream-process"
+	if base, ok := strings.CutSuffix(ep, "/process"); ok {
+		return base + "/stream-process"
 	}
 	return strings.TrimRight(ep, "/") + "/stream-process"
 }
@@ -234,6 +227,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, events []event.Event) (Result
 			if !s.matchesClient(ev.ClientID) {
 				continue
 			}
+			// No audience: STREAM events come only through the public event
+			// ingest, which cannot address an event to one application (only
+			// the platform's own events, written by platformsink, carry one).
+			// So the fan-out's audience match always passes here, and a
+			// platform event type reaches no application's subscription.
 			if !platformevents.ApplicationMayReceive(s.ApplicationCode, ev.Type, nil) {
 				continue
 			}

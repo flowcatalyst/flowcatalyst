@@ -64,14 +64,9 @@ func (b *groupBatcher) enqueue(items []Item) [][]Item {
 	return b.popWavesLocked()
 }
 
-// popWaves pops the head item of every currently-ready group, marks those
-// groups in-flight, and partitions the head items by ItemType.
-func (b *groupBatcher) popWaves() [][]Item {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.popWavesLocked()
-}
-
+// popWavesLocked pops the head item of every currently-ready group, marks
+// those groups in-flight, and partitions the head items by ItemType. The
+// caller holds b.mu.
 func (b *groupBatcher) popWavesLocked() [][]Item {
 	if len(b.order) == 0 {
 		return nil
