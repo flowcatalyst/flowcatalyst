@@ -197,6 +197,11 @@ func (p Principal) IsUser() bool { return p.Type == TypeUser }
 func (p Principal) IsService() bool { return p.Type == TypeService }
 
 // NewUser constructs a USER-type Principal with the supplied email/scope.
+//
+// A new user has no application access (AllApplications=false, no access
+// rows): access to an application, or to all of them, is an explicit grant
+// (PUT /api/principals/{id}/application-access), never a side effect of
+// creating or syncing the user. The bootstrap admin (seed, fcdev init) opts in.
 func NewUser(email string, scope UserScope) *Principal {
 	now := time.Now().UTC()
 	identity := NewUserIdentity(email)
@@ -210,7 +215,7 @@ func NewUser(email string, scope UserScope) *Principal {
 		Roles:                    []serviceaccount.RoleAssignment{},
 		AssignedClients:          []ids.ClientID{},
 		AccessibleApplicationIDs: []ids.ApplicationID{},
-		AllApplications:          true,
+		AllApplications:          false,
 		CreatedAt:                now,
 		UpdatedAt:                now,
 	}

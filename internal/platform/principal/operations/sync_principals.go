@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
@@ -41,8 +42,13 @@ type SyncPrincipalInput struct {
 // SyncPrincipalsCommand syncs user principals from an application SDK.
 type SyncPrincipalsCommand struct {
 	ApplicationCode string
-	Principals      []SyncPrincipalInput
-	RemoveUnlisted  bool
+	// ApplicationID is the id of ApplicationCode's application, set by the
+	// application's route. A principal the sync creates is given access to it
+	// (and to nothing else); an existing principal's access is left as it is.
+	// Empty on the platform route, which creates users with no application.
+	ApplicationID  string
+	Principals     []SyncPrincipalInput
+	RemoveUnlisted bool
 }
 
 // SyncPrincipals upserts user principals from an application SDK within a
@@ -52,8 +58,10 @@ type SyncPrincipalsCommand struct {
 //     role assignments and other applications' SDK_SYNC assignments, and has
 //     this sync's application's SDK_SYNC assignments (every SDK_SYNC one on the
 //     platform route) replaced with the incoming set (F13); name and active are updated; a passwordHash is never
-//     applied to it (F13). A new principal is created as a CLIENT-scoped USER
-//     with the incoming SDK_SYNC roles and the passwordHash, if any.
+//     applied to it (F13), and its application access is not changed. A new
+//     principal is created as a CLIENT-scoped USER with the incoming SDK_SYNC
+//     roles, the passwordHash, if any, and access to the syncing application
+//     (ApplicationID) only; on the platform route, to no application.
 //   - RemoveUnlisted does NOT delete principals: it strips SDK_SYNC role
 //     assignments from any USER principal whose email is absent from the
 //     payload (counted as "deactivated" in the rollup).
@@ -258,6 +266,9 @@ func SyncPrincipals(principals *principal.Repository, roles *role.Repository, cl
 				p.Name = in.Name
 				p.Active = in.Active
 				p.Roles = roleAssignments
+				if cmd.ApplicationID != "" {
+					p.AccessibleApplicationIDs = []ids.ApplicationID{ids.ApplicationID(cmd.ApplicationID)}
+				}
 				changed = append(changed, roleNames(roleAssignments)...)
 				// Carry a migrated credential verbatim (e.g. an upstream Laravel
 				// bcrypt hash) so the user keeps their password; login verifies and
@@ -346,10 +357,13 @@ func SyncPrincipals(principals *principal.Repository, roles *role.Repository, cl
 				SyncedEmails:    syncedEmails,
 				SkippedRoles:    skipped,
 			}
-			// RolesPersister rewrites iam_principal_roles for each synced user from
-			// its merged Roles slice — the base principal Persist writes only the
-			// iam_principals row, so without this the SDK's SDK_SYNC roles never land.
-			return usecaseop.Sync(principal.RolesPersister{Repository: principals}, saves, nil, rollup), nil
+			// RolesAndAppGrantPersister rewrites iam_principal_roles for each synced
+			// user from its merged Roles slice — the base principal Persist writes
+			// only the iam_principals row, so without this the SDK's SDK_SYNC roles
+			// never land — and grants a created user the application. The grant is
+			// additive, so the sweep's principals (loaded by FindAll, which does
+			// not hydrate application access) keep theirs.
+			return usecaseop.Sync(principal.RolesAndAppGrantPersister{Repository: principals}, saves, nil, rollup), nil
 		},
 	}
 }

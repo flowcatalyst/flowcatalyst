@@ -572,6 +572,7 @@ func (s *State) syncPrincipals(ctx context.Context, in *syncPrincipalsInput) (*s
 
 	cmd := principalops.SyncPrincipalsCommand{
 		ApplicationCode: app.Code,
+		ApplicationID:   string(app.ID),
 		Principals:      inputs,
 		RemoveUnlisted:  in.RemoveUnlisted,
 	}

@@ -157,7 +157,7 @@ func TestCreateUser_HappyPath(t *testing.T) {
 	assert.Equal(t, principal.ScopeAnchor, got.Scope)
 	assert.True(t, got.Active)
 	assert.Equal(t, "Jane Doe", got.Name, "name is trimmed")
-	assert.True(t, got.AllApplications, "new users default to all-applications access (326772d)")
+	assert.False(t, got.AllApplications, "new users start with no application access; access is an explicit grant")
 	assert.Empty(t, got.Roles)
 	require.NotNil(t, got.UserIdentity)
 	assert.Equal(t, "prn-create-happy@example.com", got.UserIdentity.Email)
@@ -483,8 +483,8 @@ func TestAssignApplicationAccess_HappyPath_AllApplicationsFlag(t *testing.T) {
 	app2 := mustCreateApplication(t, uow, "prnappa2", "Prn App A2")
 	seeded := mustCreateUser(t, repo, uow, "prn-appaccess@example.com", "ANCHOR", nil)
 
-	// 1. Restrict: ids + AllApplications=false. New users default to
-	// AllApplications=true (pinned in the create test), so this flips it.
+	// 1. Restrict: ids + AllApplications=false. New users start with no
+	// application access (pinned in the create test); this binds two.
 	ev, err := runAuthorized(uow, operations.AssignApplicationAccess(repo, apps),
 		operations.AssignApplicationAccessCommand{
 			UserID:          seeded.UserID,

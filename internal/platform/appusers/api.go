@@ -335,7 +335,7 @@ func (s *State) invite(ctx context.Context, in *inviteInput) (*apicommon.Out[Inv
 	idpType := s.idpTypeFor(ctx, in.Body.Email)
 
 	cmd := operations.InviteApplicationUserCommand{
-		ApplicationCode: app.Code, Email: in.Body.Email, Name: in.Body.Name,
+		ApplicationCode: app.Code, ApplicationID: string(app.ID), Email: in.Body.Email, Name: in.Body.Name,
 		ClientID: clientID, Roles: in.Body.Roles, IDPType: &idpType,
 	}
 	ev, err := usecaseop.Run(ctx, s.UoW, operations.InviteApplicationUser(s.Principals, s.Roles), cmd, auth.NewExecutionContext(ctx))

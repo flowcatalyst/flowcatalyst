@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	appdomain "github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/grantstore"
 	authops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/operations"
@@ -53,6 +54,12 @@ func TestAPIAccessInteractiveTokens(t *testing.T) {
 	require.NoError(t, err)
 	_, err = usecaseop.Run(testpg.AnchorCtx(), uow, principalops.AssignRoles(principals, roles),
 		principalops.AssignRolesCommand{UserID: userEv.UserID, Roles: []string{roleAEv.Name, roleBEv.Name}}, testpg.TestEC())
+	require.NoError(t, err)
+	// A platform-wide user: its all-applications access is what the client
+	// narrows to its own application.
+	allApps := true
+	_, err = usecaseop.Run(testpg.AnchorCtx(), uow, principalops.AssignApplicationAccess(principals, appdomain.NewRepository(pool)),
+		principalops.AssignApplicationAccessCommand{UserID: userEv.UserID, ApplicationIDs: []string{}, AllApplications: &allApps}, testpg.TestEC())
 	require.NoError(t, err)
 
 	apiClient := &auth.OAuthClient{

@@ -661,6 +661,14 @@ func (r *Repository) replaceAppAccessTx(ctx context.Context, p *Principal, tx *u
 		`DELETE FROM iam_principal_application_access WHERE principal_id = $1`, p.ID); err != nil {
 		return fmt.Errorf("clear principal application access: %w", err)
 	}
+	return r.grantAppAccessTx(ctx, p, tx)
+}
+
+// grantAppAccessTx adds a row for each of p.AccessibleApplicationIDs within tx
+// and removes none: an id already granted is left as it is, and a granted id
+// missing from the slice keeps its row. The additive half of replaceAppAccessTx.
+func (r *Repository) grantAppAccessTx(ctx context.Context, p *Principal, tx *usecasepgx.DbTx) error {
+	q := tx.Inner()
 	for _, appID := range p.AccessibleApplicationIDs {
 		if _, err := q.Exec(ctx,
 			`INSERT INTO iam_principal_application_access (principal_id, application_id)
@@ -747,6 +755,26 @@ func (rp RolesPersister) Persist(ctx context.Context, p *Principal, tx *usecasep
 		return err
 	}
 	return rp.replaceRolesTx(ctx, p, tx)
+}
+
+// RolesAndAppGrantPersister is RolesPersister plus an additive application-access
+// write: each of p.AccessibleApplicationIDs is granted, and no existing grant is
+// removed. Used where a user is created on an application's behalf (SDK
+// principal sync, application invite): the new user gets that application, and
+// a principal the same write merely updates (loaded with or without its grants,
+// as FindAll does) cannot lose one.
+type RolesAndAppGrantPersister struct{ *Repository }
+
+// Persist upserts the principal row, replaces its role junction, then adds its
+// application grants.
+func (rp RolesAndAppGrantPersister) Persist(ctx context.Context, p *Principal, tx *usecasepgx.DbTx) error {
+	if err := rp.Repository.Persist(ctx, p, tx); err != nil {
+		return err
+	}
+	if err := rp.replaceRolesTx(ctx, p, tx); err != nil {
+		return err
+	}
+	return rp.grantAppAccessTx(ctx, p, tx)
 }
 
 // AppAccessPersister is the application-access analogue of RolesPersister:

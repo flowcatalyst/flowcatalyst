@@ -61,10 +61,8 @@ func CreatePortalUser(repo *principal.Repository) usecaseop.Operation[CreatePort
 
 			p := principal.NewUser(email, principal.ScopeClient)
 			p.ClientID = nil
-			// NewUser defaults AllApplications=true (right for tenant users,
-			// wrong here): a portal identity must not pass application-axis
-			// checks either.
-			p.AllApplications = false
+			// NewUser already starts with no application access; a portal
+			// identity must never pass application-axis checks.
 			if cmd.Name != nil && strings.TrimSpace(*cmd.Name) != "" {
 				p.Name = strings.TrimSpace(*cmd.Name)
 			}

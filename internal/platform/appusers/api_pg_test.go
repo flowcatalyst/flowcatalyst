@@ -482,6 +482,19 @@ func TestAppUsers_Invite(t *testing.T) {
 		require.NoError(t, f.pool.QueryRow(context.Background(), `SELECT p.scope, r.assignment_source FROM iam_principals p JOIN iam_principal_roles r ON r.principal_id = p.id WHERE p.id = $1`, resp.ID).Scan(&scope, &src))
 		assert.Equal(t, "CLIENT", scope)
 		assert.Equal(t, "ADMIN_ASSIGNED", src, "an SDK sync sweep must not strip it")
+		var allApps bool
+		require.NoError(t, f.pool.QueryRow(context.Background(), `SELECT all_applications FROM iam_principals WHERE id = $1`, resp.ID).Scan(&allApps))
+		assert.False(t, allApps, "never all applications")
+		rows, err := f.pool.Query(context.Background(), `SELECT a.code FROM iam_principal_application_access x JOIN app_applications a ON a.id = x.application_id WHERE x.principal_id = $1`, resp.ID)
+		require.NoError(t, err)
+		var codes []string
+		for rows.Next() {
+			var c string
+			require.NoError(t, rows.Scan(&c))
+			codes = append(codes, c)
+		}
+		require.NoError(t, rows.Err())
+		assert.Equal(t, []string{f.own}, codes, "the invited user gets the inviting application only")
 	})
 
 	t.Run("returnInviteLink returns the link and sends nothing", func(t *testing.T) {

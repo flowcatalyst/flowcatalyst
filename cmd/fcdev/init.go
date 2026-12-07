@@ -599,6 +599,8 @@ func createAdmin(ctx context.Context, pool *pgxpool.Pool, email, password string
 	// Principal (USER, ANCHOR scope) with password hash + super-admin role.
 	p := principal.NewUser(email, principal.ScopeAnchor)
 	p.SetPasswordHash(hash)
+	// The bootstrap admin reaches every application (NewUser grants none).
+	p.AllApplications = true
 	if err := principal.NewRepository(pool).Persist(ctx, p, dbtx); err != nil {
 		return fmt.Errorf("insert admin principal: %w", err)
 	}

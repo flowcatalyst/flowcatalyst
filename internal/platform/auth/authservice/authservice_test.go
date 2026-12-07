@@ -42,6 +42,8 @@ func anchorUser() *principal.Principal {
 	// The `applications` claim is the principal's explicit application bindings
 	// (iam_principal_application_access), not derived from role-name prefixes.
 	p.AccessibleApplicationIDs = []ids.ApplicationID{"app_alpha", "app_beta"}
+	// NewUser grants no application access; this admin holds all of them.
+	p.AllApplications = true
 	return p
 }
 
@@ -91,14 +93,14 @@ func TestGenerateAndValidateAccessToken(t *testing.T) {
 	if len(claims.Clients) != 1 || claims.Clients[0] != "*" {
 		t.Errorf("clients = %v, want [*]", claims.Clients)
 	}
-	// anchorUser comes from NewUser, which grants all-applications — so the
+	// anchorUser holds all-applications — so the
 	// claim is the "*" sentinel rather than the explicit binding list, exactly
 	// as `clients` is for an anchor principal.
 	if len(claims.Applications) != 1 || claims.Applications[0] != "*" {
 		t.Errorf("applications = %v, want [*]", claims.Applications)
 	}
 	if !claims.AllApplications {
-		t.Errorf("all_applications = false, want true (anchor user via NewUser)")
+		t.Errorf("all_applications = false, want true (anchor user with all-applications)")
 	}
 }
 

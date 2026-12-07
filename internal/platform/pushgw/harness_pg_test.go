@@ -166,6 +166,8 @@ func (w *world) bearer(x who) (token, principalID string) {
 		p = principal.NewService(string(ids.NewPrincipalID()), "svc")
 	} else {
 		p = principal.NewUser(fmt.Sprintf("u%d@example.test", dbSeq.Add(1)), x.scope)
+		// NewUser grants no application; these users reach them all.
+		p.AllApplications = true
 	}
 	if !x.service {
 		p.Scope = x.scope

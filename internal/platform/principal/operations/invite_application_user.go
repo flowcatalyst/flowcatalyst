@@ -18,8 +18,11 @@ import (
 // application, holding that application's roles (F20).
 type InviteApplicationUserCommand struct {
 	ApplicationCode string
-	Email           string
-	Name            string
+	// ApplicationID is the id of ApplicationCode's application. The user is
+	// given access to it, and to no other application.
+	ApplicationID string
+	Email         string
+	Name          string
 	// ClientID is the resolved `clt_` id of the user's home client. The caller
 	// has already checked that the application is enabled for it and that the
 	// caller reaches it.
@@ -38,7 +41,8 @@ type InviteApplicationUserCommand struct {
 const AdminAssignedSource = "ADMIN_ASSIGNED"
 
 // InviteApplicationUser creates a CLIENT-scope user principal with the
-// application's roles in one transaction and emits [UserCreated]. The
+// application's roles and access to that application (only) in one
+// transaction and emits [UserCreated]. The
 // invitation itself (the email or the link) is the caller's, after commit,
 // through the same invite mint the other user-creation routes use.
 //
@@ -67,7 +71,7 @@ func InviteApplicationUser(principals *principal.Repository, roles *role.Reposit
 			if strings.TrimSpace(cmd.ClientID) == "" {
 				return usecase.Validation("CLIENT_REQUIRED", "clientId is required")
 			}
-			if strings.TrimSpace(cmd.ApplicationCode) == "" {
+			if strings.TrimSpace(cmd.ApplicationCode) == "" || strings.TrimSpace(cmd.ApplicationID) == "" {
 				return usecase.Validation("APPLICATION_REQUIRED", "application is required")
 			}
 			if len(cmd.Roles) == 0 {
@@ -114,6 +118,7 @@ func InviteApplicationUser(principals *principal.Repository, roles *role.Reposit
 			src := AdminAssignedSource
 			p := principal.NewUser(email, principal.ScopeClient)
 			p.ClientID = ids.PtrOf[ids.ClientID](&cmd.ClientID)
+			p.AccessibleApplicationIDs = []ids.ApplicationID{ids.ApplicationID(cmd.ApplicationID)}
 			if n := strings.TrimSpace(cmd.Name); n != "" {
 				p.Name = n
 			}
@@ -131,7 +136,7 @@ func InviteApplicationUser(principals *principal.Repository, roles *role.Reposit
 				UserID:   p.ID,
 				Email:    email,
 			}
-			return usecaseop.Save(p, principal.RolesPersister{Repository: principals}, event), nil
+			return usecaseop.Save(p, principal.RolesAndAppGrantPersister{Repository: principals}, event), nil
 		},
 	}
 }

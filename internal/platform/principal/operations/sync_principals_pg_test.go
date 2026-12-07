@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/passwordhash"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal/operations"
@@ -125,4 +127,75 @@ func TestSyncPrincipals_NoHash_StaysPasswordless(t *testing.T) {
 	require.NotNil(t, got)
 	require.NotNil(t, got.UserIdentity)
 	assert.Nil(t, got.UserIdentity.PasswordHash, "no hash supplied → no password (OIDC-style)")
+}
+
+// A principal the application's sync creates is given that application and no
+// other; an existing principal's application access is left as it is, by the
+// merge and by the removeUnlisted sweep alike. The platform-level sync (no
+// application) creates users with no application at all.
+func TestSyncPrincipals_GrantsTheSyncingApplicationToCreatedUsers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	repo := principal.NewRepository(pool)
+	roles := role.NewRepository(pool)
+	uow := testpg.NewUoW(t)
+	clerk := mustCreateRole(t, uow, "syncgrant", "clerk")
+	appID := testpg.EnsureApplication(t, "syncgrant")
+	otherApp := testpg.EnsureApplication(t, "syncgrantother")
+
+	// An existing user restricted to another application.
+	existing := mustCreateUser(t, repo, uow, "prn-syncgrant-existing@example.com", "ANCHOR", nil)
+	_, err := runAuthorized(uow, operations.AssignApplicationAccess(repo, application.NewRepository(pool)),
+		operations.AssignApplicationAccessCommand{UserID: existing.UserID, ApplicationIDs: []string{otherApp}, AllApplications: new(false)})
+	require.NoError(t, err)
+
+	sync := func(cmd operations.SyncPrincipalsCommand) {
+		t.Helper()
+		_, err := runAuthorized(uow, operations.SyncPrincipals(repo, roles, nil), cmd)
+		require.NoError(t, err)
+	}
+	access := func(email string) (bool, []ids.ApplicationID) {
+		t.Helper()
+		p, err := repo.FindByEmail(ctx, email)
+		require.NoError(t, err)
+		require.NotNil(t, p, email)
+		return p.AllApplications, p.AccessibleApplicationIDs
+	}
+
+	sync(operations.SyncPrincipalsCommand{
+		ApplicationCode: "syncgrant", ApplicationID: appID,
+		Principals: []operations.SyncPrincipalInput{
+			{Email: "prn-syncgrant-new@example.com", Name: "New", Active: true, Roles: []string{clerk}},
+			{Email: "prn-syncgrant-existing@example.com", Name: "Existing", Active: true, Roles: []string{clerk}},
+		},
+	})
+	all, apps := access("prn-syncgrant-new@example.com")
+	assert.False(t, all, "a synced user never gets all applications")
+	assert.Equal(t, []ids.ApplicationID{ids.ApplicationID(appID)}, apps, "the created user gets the syncing application")
+	all, apps = access("prn-syncgrant-existing@example.com")
+	assert.False(t, all)
+	assert.Equal(t, []ids.ApplicationID{ids.ApplicationID(otherApp)}, apps, "an existing user's access is not changed")
+
+	// The sweep strips the existing user's SDK_SYNC role and leaves its access.
+	sync(operations.SyncPrincipalsCommand{
+		ApplicationCode: "syncgrant", ApplicationID: appID, RemoveUnlisted: true,
+		Principals: []operations.SyncPrincipalInput{
+			{Email: "prn-syncgrant-new@example.com", Name: "New", Active: true, Roles: []string{clerk}},
+		},
+	})
+	p, err := repo.FindByEmail(ctx, "prn-syncgrant-existing@example.com")
+	require.NoError(t, err)
+	assert.Empty(t, p.Roles, "swept")
+	assert.Equal(t, []ids.ApplicationID{ids.ApplicationID(otherApp)}, p.AccessibleApplicationIDs, "the sweep keeps the access")
+	_, apps = access("prn-syncgrant-new@example.com")
+	assert.Equal(t, []ids.ApplicationID{ids.ApplicationID(appID)}, apps, "a re-sync keeps the grant")
+
+	// Platform-level sync: no application to grant.
+	sync(operations.SyncPrincipalsCommand{
+		Principals: []operations.SyncPrincipalInput{{Email: "prn-syncgrant-platform@example.com", Name: "Platform", Active: true}},
+	})
+	all, apps = access("prn-syncgrant-platform@example.com")
+	assert.False(t, all)
+	assert.Empty(t, apps)
 }

@@ -58,14 +58,15 @@ func reset(t *testing.T) *fx {
 	}
 }
 
-// admin seeds an active ANCHOR USER with all_applications = true through the
-// public create operation.
+// admin seeds an active ANCHOR USER through the public create operation and
+// grants it all_applications (a new user starts with none).
 func (f *fx) admin(t *testing.T, name string) ids.PrincipalID {
 	t.Helper()
 	f.seq++
 	ev, err := usecaseop.Run(testpg.AnchorCtx(), f.uow, operations.CreateUser(f.repo),
 		operations.CreateCommand{Email: name + f.label + "@lastadmin.example", Scope: "ANCHOR"}, testpg.TestEC())
 	require.NoError(t, err)
+	require.NoError(t, f.assign(true, ev.UserID))
 	got, err := f.repo.FindByID(context.Background(), ev.UserID)
 	require.NoError(t, err)
 	require.True(t, got.IsAllApplicationsAdmin(), "seeded admin must satisfy the rule")

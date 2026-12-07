@@ -132,6 +132,8 @@ func (s *Seeder) seedBootstrapAdmin(ctx context.Context) error {
 	p := principal.NewUser(email, principal.ScopeAnchor)
 	p.Name = name
 	p.SetPasswordHash(hash)
+	// The bootstrap admin reaches every application (NewUser grants none).
+	p.AllApplications = true
 	if err := principal.NewRepository(s.pool).Persist(ctx, p, dbtx); err != nil {
 		return fmt.Errorf("insert admin principal: %w", err)
 	}
