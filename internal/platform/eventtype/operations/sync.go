@@ -20,6 +20,7 @@ type SyncEventTypeInput struct {
 	Code        string          `json:"code"`
 	Name        string          `json:"name"`
 	Description *string         `json:"description,omitempty"`
+	StorageMode *string         `json:"storageMode,omitempty"`
 	Schema      json.RawMessage `json:"schema,omitempty"`
 }
 
@@ -49,6 +50,14 @@ func SyncEventTypes(repo *eventtype.Repository) usecaseop.Operation[SyncEventTyp
 		Validate: func(_ context.Context, cmd SyncEventTypesCommand) error {
 			if strings.TrimSpace(cmd.ApplicationCode) == "" {
 				return usecase.Validation("APPLICATION_CODE_REQUIRED", "Application code is required")
+			}
+			for _, in := range cmd.EventTypes {
+				if in.StorageMode != nil && strings.TrimSpace(*in.StorageMode) != "" {
+					if _, ok := eventtype.ParseStorageMode(strings.TrimSpace(*in.StorageMode)); !ok {
+						return usecase.Validation("INVALID_STORAGE_MODE",
+							fmt.Sprintf("storageMode must be DURABLE or STREAM (offending code: %q)", in.Code))
+					}
+				}
 			}
 			return nil
 		},
@@ -84,6 +93,18 @@ func SyncEventTypes(repo *eventtype.Repository) usecaseop.Operation[SyncEventTyp
 					changed := cur.Name != in.Name || !sameText(cur.Description, in.Description)
 					cur.Name = in.Name
 					cur.Description = in.Description
+					if in.StorageMode != nil && strings.TrimSpace(*in.StorageMode) != "" {
+						mode, _ := eventtype.ParseStorageMode(strings.TrimSpace(*in.StorageMode))
+						if cur.StorageMode != mode {
+							if mode == eventtype.StorageStream {
+								if err := checkNoBlockingSubscriptions(ctx, repo, cur.Code); err != nil {
+									return nil, err
+								}
+							}
+							cur.StorageMode = mode
+							changed = true
+						}
+					}
 					if schemas.apply(cur, in.Schema) {
 						changed = true
 					}
@@ -113,6 +134,15 @@ func SyncEventTypes(repo *eventtype.Repository) usecaseop.Operation[SyncEventTyp
 				}
 				et.Description = in.Description
 				et.Source = eventtype.SourceAPI
+				if in.StorageMode != nil && strings.TrimSpace(*in.StorageMode) != "" {
+					mode, _ := eventtype.ParseStorageMode(strings.TrimSpace(*in.StorageMode))
+					et.StorageMode = mode
+				}
+				if et.StorageMode == eventtype.StorageStream {
+					if err := checkNoBlockingSubscriptions(ctx, repo, et.Code); err != nil {
+						return nil, err
+					}
+				}
 				schemas.apply(et, in.Schema)
 				saves = append(saves, usecasepgx.SyncSaveItem[eventtype.EventType]{
 					Aggregate: et,

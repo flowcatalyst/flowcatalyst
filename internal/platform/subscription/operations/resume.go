@@ -42,6 +42,9 @@ func ResumeSubscription(repo *subscription.Repository) usecaseop.Operation[Resum
 			if err := auth.CheckScopeAccess(auth.FromContext(ctx), ids.StringPtr(s.ClientID)); err != nil {
 				return nil, err
 			}
+			if err := checkStreamBlockOnError(ctx, repo, s.Mode, s.EventTypes); err != nil {
+				return nil, err
+			}
 			s.Resume()
 			event := SubscriptionResumed{
 				Metadata:       usecase.NewEventMetadata(ec, SubscriptionResumedType, Source, subjectFor(s.ID)),

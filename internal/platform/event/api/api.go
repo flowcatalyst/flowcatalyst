@@ -18,6 +18,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/sdk"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/streamdispatch"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
 
@@ -33,6 +34,9 @@ type State struct {
 	// Optional only in tests: nil means every application code is unknown, so
 	// an application-scoped caller is refused outright.
 	Apps *application.Repository
+	// Stream handles fast-path queue dispatch for STREAM-mode event types.
+	// Optional: when nil, every event takes the DURABLE Postgres path.
+	Stream *streamdispatch.Dispatcher
 }
 
 const tag = "events"
@@ -161,6 +165,28 @@ func (s *State) create(ctx context.Context, in *apicommon.In[CreateEventRequest]
 	if err := s.Repo.Payloads().CheckSize(len(ev.Data)); err != nil {
 		return nil, sdk.PayloadError(err)
 	}
+	if s.Stream != nil {
+		isStream, err := s.Stream.IsStreamEvent(ctx, ev.Type)
+		if err != nil {
+			return nil, usecase.Internal("STREAM", "event type storage mode lookup failed", err)
+		}
+		if isStream {
+			sres, err := s.Stream.Dispatch(ctx, []event.Event{*ev})
+			if err != nil {
+				return nil, usecase.Internal("STREAM", "stream dispatch failed", err)
+			}
+			if ferr := sres.Failed[0]; ferr != nil {
+				return nil, usecase.Internal("STREAM", "stream dispatch failed", ferr)
+			}
+			if len(sres.DurableFallback) == 0 {
+				return &apicommon.Out[CreateEventResponse]{Body: CreateEventResponse{
+					Event:            createdFromEntity(ev),
+					DispatchJobCount: sres.DispatchedCount + sres.MaterializedCount,
+					IsDuplicate:      false,
+				}}, nil
+			}
+		}
+	}
 	if _, err := s.Repo.InsertBatch(ctx, []event.Event{*ev}); err != nil {
 		// The payload table refused the data (FC_PAYLOAD_TABLE_WRITES): 400
 		// PAYLOAD_TOO_LARGE / PAYLOAD_NOT_TEXT, 503 PAYLOAD_STORE_UNAVAILABLE.
@@ -264,9 +290,59 @@ func (s *State) batchIngest(ctx context.Context, in *apicommon.In[BatchRequest])
 		events = append(events, *ev)
 		eventSlot = append(eventSlot, i)
 	}
+	durableEvents := events
+	durableSlots := eventSlot
+	if s.Stream != nil && len(events) > 0 {
+		durableEvents = make([]event.Event, 0, len(events))
+		durableSlots = make([]int, 0, len(events))
+		streamEvents := make([]event.Event, 0)
+		streamSlots := make([]int, 0)
+
+		for j := range events {
+			isStream, err := s.Stream.IsStreamEvent(ctx, events[j].Type)
+			if err != nil {
+				return nil, usecase.Internal("STREAM", "event type storage mode lookup failed", err)
+			}
+			if isStream {
+				streamEvents = append(streamEvents, events[j])
+				streamSlots = append(streamSlots, eventSlot[j])
+			} else {
+				durableEvents = append(durableEvents, events[j])
+				durableSlots = append(durableSlots, eventSlot[j])
+			}
+		}
+
+		if len(streamEvents) > 0 {
+			sres, err := s.Stream.Dispatch(ctx, streamEvents)
+			if err != nil {
+				return nil, usecase.Internal("STREAM", "stream dispatch failed", err)
+			}
+			fallback := make(map[int]struct{}, len(sres.DurableFallback))
+			for _, idx := range sres.DurableFallback {
+				fallback[idx] = struct{}{}
+			}
+			for k := range streamEvents {
+				if _, ok := fallback[k]; ok {
+					durableEvents = append(durableEvents, streamEvents[k])
+					durableSlots = append(durableSlots, streamSlots[k])
+					continue
+				}
+				if ferr := sres.Failed[k]; ferr != nil {
+					results[streamSlots[k]] = BatchResultItem{
+						ID:     streamEvents[k].ID,
+						Status: "INTERNAL_ERROR",
+						Error:  ferr.Error(),
+					}
+					continue
+				}
+				results[streamSlots[k]] = BatchResultItem{ID: streamEvents[k].ID, Status: "SUCCESS"}
+			}
+		}
+	}
+
 	var refused []error
-	if len(events) > 0 {
-		res, err := s.Repo.Ingest(ctx, events)
+	if len(durableEvents) > 0 {
+		res, err := s.Repo.Ingest(ctx, durableEvents)
 		if err != nil {
 			return nil, usecase.Internal("REPO", "insert batch failed", err)
 		}
@@ -279,13 +355,13 @@ func (s *State) batchIngest(ctx context.Context, in *apicommon.In[BatchRequest])
 	// docs/payload-offload-design.md, sections 7 and 8): BAD_REQUEST
 	// PAYLOAD_TOO_LARGE or PAYLOAD_NOT_TEXT for good, INTERNAL_ERROR
 	// PAYLOAD_STORE_UNAVAILABLE to be sent again.
-	for j := range events {
+	for j := range durableEvents {
 		if refused[j] != nil {
 			status, msg := sdk.PayloadItemResult(refused[j])
-			results[eventSlot[j]] = BatchResultItem{ID: events[j].ID, Status: status, Error: msg}
+			results[durableSlots[j]] = BatchResultItem{ID: durableEvents[j].ID, Status: status, Error: msg}
 			continue
 		}
-		results[eventSlot[j]] = BatchResultItem{ID: events[j].ID, Status: "SUCCESS"}
+		results[durableSlots[j]] = BatchResultItem{ID: durableEvents[j].ID, Status: "SUCCESS"}
 	}
 	return &apicommon.Out[BatchResponse]{Body: BatchResponse{Results: results}}, nil
 }

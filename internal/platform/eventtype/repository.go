@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/repocommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/sqlc/dbq"
 	"github.com/flowcatalyst/go-sdk/usecase"
@@ -90,7 +91,7 @@ func (r *Repository) FindWithFilters(
 	f.EqPtr("aggregate", aggregate)
 	_ = clientID // not a column on msg_event_types
 
-	q := `SELECT id, code, name, description, status, source, client_scoped,
+	q := `SELECT id, code, name, description, status, source, storage_mode, client_scoped,
 		         application, subdomain, aggregate, created_by, created_at, updated_at
 		  FROM msg_event_types` + f.Where() + " ORDER BY code ASC"
 
@@ -116,6 +117,64 @@ func (r *Repository) FindWithFilters(
 // Pool exposes the underlying pgxpool so use cases that need an
 // orchestrated transaction (e.g. sync) can run multiple writes atomically.
 func (r *Repository) Pool() *pgxpool.Pool { return r.pool }
+
+// BlockingActiveSubscriptionsForCode returns the codes of ACTIVE subscriptions
+// configured with BLOCK_ON_ERROR whose event-type bindings match code (exact
+// or wildcard). Used to refuse switching an event type to STREAM while a
+// blocking subscription depends on it.
+func (r *Repository) BlockingActiveSubscriptionsForCode(ctx context.Context, code string) ([]string, error) {
+	if r.pool == nil {
+		return nil, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT s.code, e.event_type_code
+		   FROM msg_subscriptions s
+		   JOIN msg_subscription_event_types e ON e.subscription_id = s.id
+		  WHERE s.status = 'ACTIVE' AND s.mode = 'BLOCK_ON_ERROR'
+		  ORDER BY s.code`)
+	if err != nil {
+		return nil, fmt.Errorf("event_types BlockingActiveSubscriptionsForCode: %w", err)
+	}
+	defer rows.Close()
+	seen := make(map[string]struct{})
+	var matched []string
+	for rows.Next() {
+		var subCode, pattern string
+		if err := rows.Scan(&subCode, &pattern); err != nil {
+			return nil, fmt.Errorf("event_types BlockingActiveSubscriptionsForCode scan: %w", err)
+		}
+		if common.MatchEventTypePattern(pattern, code) {
+			if _, ok := seen[subCode]; !ok {
+				seen[subCode] = struct{}{}
+				matched = append(matched, subCode)
+			}
+		}
+	}
+	return matched, rows.Err()
+}
+
+// StreamEventTypeCodes returns the codes of all CURRENT event types whose
+// storage_mode is STREAM. Used by the in-process StreamDispatcher cache.
+func (r *Repository) StreamEventTypeCodes(ctx context.Context) (map[string]struct{}, error) {
+	if r.pool == nil {
+		return map[string]struct{}{}, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT code FROM msg_event_types WHERE status = 'CURRENT' AND storage_mode = 'STREAM'`)
+	if err != nil {
+		return nil, fmt.Errorf("event_types StreamEventTypeCodes: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]struct{})
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, fmt.Errorf("event_types StreamEventTypeCodes scan: %w", err)
+		}
+		out[code] = struct{}{}
+	}
+	return out, rows.Err()
+}
 
 // PersistTx persists into a caller-supplied pgx.Tx. Used by sync to
 // roll the per-row writes into a single transaction. Conflict target is
@@ -263,6 +322,13 @@ func rowToEventType(row dbq.MsgEventType) (*EventType, error) {
 		return nil, usecase.Internal("CORRUPT_EVENT_TYPE_SOURCE",
 			fmt.Sprintf("event type %s has an unrecognised source", row.ID), nil)
 	}
+	storageMode, ok := ParseStorageMode(row.StorageMode)
+	if !ok {
+		slog.Error("event type row has unrecognised storage mode",
+			"id", row.ID, "storage_mode", row.StorageMode)
+		return nil, usecase.Internal("CORRUPT_EVENT_TYPE_STORAGE_MODE",
+			fmt.Sprintf("event type %s has an unrecognised storage mode", row.ID), nil)
+	}
 	et := &EventType{
 		ID:           row.ID,
 		Code:         row.Code,
@@ -270,6 +336,7 @@ func rowToEventType(row dbq.MsgEventType) (*EventType, error) {
 		Description:  row.Description,
 		Status:       status,
 		Source:       source,
+		StorageMode:  storageMode,
 		ClientScoped: row.ClientScoped,
 		Application:  row.Application,
 		Subdomain:    row.Subdomain,
@@ -288,6 +355,10 @@ func rowToEventType(row dbq.MsgEventType) (*EventType, error) {
 // eventTypeUpsertParams is shared between the two upsert paths so they
 // stay in lockstep with the entity shape.
 func eventTypeUpsertParams(et *EventType) dbq.EventTypeUpsertByIDParams {
+	mode := et.StorageMode
+	if mode == "" {
+		mode = StorageDurable
+	}
 	return dbq.EventTypeUpsertByIDParams{
 		ID:           et.ID,
 		Code:         et.Code,
@@ -295,6 +366,7 @@ func eventTypeUpsertParams(et *EventType) dbq.EventTypeUpsertByIDParams {
 		Description:  et.Description,
 		Status:       string(et.Status),
 		Source:       string(et.Source),
+		StorageMode:  string(mode),
 		ClientScoped: et.ClientScoped,
 		Application:  et.Application,
 		Subdomain:    et.Subdomain,

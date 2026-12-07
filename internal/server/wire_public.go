@@ -22,6 +22,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldauth"
 	passwordresetapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/passwordreset/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/publicapi"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduler"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/ratelimit"
@@ -186,7 +187,7 @@ func registerPublicRoutes(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *use
 	// JWT. Skipped only when the dispatch-auth secret can't be derived (no
 	// FLOWCATALYST_APP_KEY) — same fail-closed condition as StartScheduler.
 	if verifier, err := newDispatchAuthVerifier(); err == nil {
-		dispatchprocessing.New(repos.dispatchJobRepo, verifier).
+		procHandler := dispatchprocessing.New(repos.dispatchJobRepo, verifier).
 			WithDeliveryCredsResolver(dispatchDeliveryCredsResolver(repos)).
 			// clientCode in the envelope + the X-FlowCatalyst-Client header
 			// (docs/spec/webhook-client-code.md). A dedicated cache, not the
@@ -204,8 +205,19 @@ func registerPublicRoutes(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *use
 			WithPoolHeldResolver(dispatchpool.NewHeldPoolCache(repos.dispatchPoolRepo, 5*time.Second).IsHeld).
 			// A job of a function's subscription goes to the platform's own
 			// runner and is delivered through the internal delivery policy.
-			WithFunctionTargetResolver(dispatchprocessing.NewFunctionTargetResolver(repos.subscriptionRepo.FindByID)).
-			Mount(r)
+			WithFunctionTargetResolver(dispatchprocessing.NewFunctionTargetResolver(repos.subscriptionRepo.FindByID))
+		if pool != nil {
+			pausedCache := scheduler.NewPausedConnectionCache(pool, 5*time.Second)
+			procHandler = procHandler.WithConnectionPausedResolver(func(ctx context.Context, subscriptionID string) (bool, error) {
+				paused, err := pausedCache.PausedSubscriptionIDs(ctx)
+				if err != nil {
+					return false, err
+				}
+				_, ok := paused[subscriptionID]
+				return ok, nil
+			})
+		}
+		procHandler.Mount(r)
 
 		// POST /api/dispatch/settled — the router→platform settled-message
 		// hook (A-01). Same placement and the same reason as /process above:

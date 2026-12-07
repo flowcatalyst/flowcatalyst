@@ -22,7 +22,8 @@ func (q *Queries) EventTypeDelete(ctx context.Context, id string) error {
 
 const eventTypeFindByApplication = `-- name: EventTypeFindByApplication :many
 SELECT id, code, name, description, status, source, client_scoped,
-       application, subdomain, aggregate, created_at, updated_at, created_by
+       application, subdomain, aggregate, created_at, updated_at, created_by,
+       storage_mode
 FROM msg_event_types
 WHERE application = $1
 ORDER BY code
@@ -51,6 +52,7 @@ func (q *Queries) EventTypeFindByApplication(ctx context.Context, application st
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.CreatedBy,
+			&i.StorageMode,
 		); err != nil {
 			return nil, err
 		}
@@ -64,7 +66,8 @@ func (q *Queries) EventTypeFindByApplication(ctx context.Context, application st
 
 const eventTypeFindByCode = `-- name: EventTypeFindByCode :one
 SELECT id, code, name, description, status, source, client_scoped,
-       application, subdomain, aggregate, created_at, updated_at, created_by
+       application, subdomain, aggregate, created_at, updated_at, created_by,
+       storage_mode
 FROM msg_event_types
 WHERE code = $1
 `
@@ -86,6 +89,7 @@ func (q *Queries) EventTypeFindByCode(ctx context.Context, code string) (MsgEven
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CreatedBy,
+		&i.StorageMode,
 	)
 	return i, err
 }
@@ -93,7 +97,8 @@ func (q *Queries) EventTypeFindByCode(ctx context.Context, code string) (MsgEven
 const eventTypeFindByID = `-- name: EventTypeFindByID :one
 
 SELECT id, code, name, description, status, source, client_scoped,
-       application, subdomain, aggregate, created_at, updated_at, created_by
+       application, subdomain, aggregate, created_at, updated_at, created_by,
+       storage_mode
 FROM msg_event_types
 WHERE id = $1
 `
@@ -118,20 +123,22 @@ func (q *Queries) EventTypeFindByID(ctx context.Context, id string) (MsgEventTyp
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CreatedBy,
+		&i.StorageMode,
 	)
 	return i, err
 }
 
 const eventTypeUpsertByCode = `-- name: EventTypeUpsertByCode :exec
 INSERT INTO msg_event_types
-    (id, code, name, description, status, source, client_scoped,
+    (id, code, name, description, status, source, storage_mode, client_scoped,
      application, subdomain, aggregate, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (code) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
     status = EXCLUDED.status,
     source = EXCLUDED.source,
+    storage_mode = EXCLUDED.storage_mode,
     client_scoped = EXCLUDED.client_scoped,
     updated_at = EXCLUDED.updated_at
 `
@@ -143,6 +150,7 @@ type EventTypeUpsertByCodeParams struct {
 	Description  *string   `db:"description"`
 	Status       string    `db:"status"`
 	Source       string    `db:"source"`
+	StorageMode  string    `db:"storage_mode"`
 	ClientScoped bool      `db:"client_scoped"`
 	Application  string    `db:"application"`
 	Subdomain    string    `db:"subdomain"`
@@ -160,6 +168,7 @@ func (q *Queries) EventTypeUpsertByCode(ctx context.Context, arg EventTypeUpsert
 		arg.Description,
 		arg.Status,
 		arg.Source,
+		arg.StorageMode,
 		arg.ClientScoped,
 		arg.Application,
 		arg.Subdomain,
@@ -173,15 +182,16 @@ func (q *Queries) EventTypeUpsertByCode(ctx context.Context, arg EventTypeUpsert
 
 const eventTypeUpsertByID = `-- name: EventTypeUpsertByID :exec
 INSERT INTO msg_event_types
-    (id, code, name, description, status, source, client_scoped,
+    (id, code, name, description, status, source, storage_mode, client_scoped,
      application, subdomain, aggregate, created_by, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (id) DO UPDATE SET
     code = EXCLUDED.code,
     name = EXCLUDED.name,
     description = EXCLUDED.description,
     status = EXCLUDED.status,
     source = EXCLUDED.source,
+    storage_mode = EXCLUDED.storage_mode,
     client_scoped = EXCLUDED.client_scoped,
     application = EXCLUDED.application,
     subdomain = EXCLUDED.subdomain,
@@ -196,6 +206,7 @@ type EventTypeUpsertByIDParams struct {
 	Description  *string   `db:"description"`
 	Status       string    `db:"status"`
 	Source       string    `db:"source"`
+	StorageMode  string    `db:"storage_mode"`
 	ClientScoped bool      `db:"client_scoped"`
 	Application  string    `db:"application"`
 	Subdomain    string    `db:"subdomain"`
@@ -213,6 +224,7 @@ func (q *Queries) EventTypeUpsertByID(ctx context.Context, arg EventTypeUpsertBy
 		arg.Description,
 		arg.Status,
 		arg.Source,
+		arg.StorageMode,
 		arg.ClientScoped,
 		arg.Application,
 		arg.Subdomain,

@@ -86,18 +86,63 @@ func (d DispatchMode) RequiresOrdering() bool {
 	return d == DispatchNextOnError || d == DispatchBlockOnError
 }
 
+// StreamMetadata is one key/value context entry carried on a STREAM delivery
+// (mirrors event.ContextEntry / dispatchjob.Metadata).
+type StreamMetadata struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// StreamPayload carries the self-contained delivery context for a STREAM
+// event type so POST /api/dispatch/stream-process can deliver on attempt 1
+// with zero Postgres reads or writes, and materialize a complete
+// msg_dispatch_jobs row only on first failure or pause.
+//
+// Security invariant: StreamPayload MUST NEVER carry subscriber secrets
+// (bearer tokens or HMAC signing keys). Credentials are always resolved on
+// the platform at delivery time.
+type StreamPayload struct {
+	EventID          string           `json:"eventId"`
+	Code             string           `json:"code"`
+	Source           string           `json:"source"`
+	Subject          *string          `json:"subject,omitempty"`
+	CorrelationID    *string          `json:"correlationId,omitempty"`
+	ClientID         *string          `json:"clientId,omitempty"`
+	SubscriptionID   string           `json:"subscriptionId"`
+	ConnectionID     *string          `json:"connectionId,omitempty"`
+	ServiceAccountID *string          `json:"serviceAccountId,omitempty"`
+	DispatchPoolID   *string          `json:"dispatchPoolId,omitempty"`
+	Queue            *string          `json:"queue,omitempty"`
+	TargetURL        string           `json:"targetUrl"`
+	DataOnly         bool             `json:"dataOnly,omitempty"`
+	TimeoutSeconds   int32            `json:"timeoutSeconds,omitempty"`
+	MaxRetries       int32            `json:"maxRetries,omitempty"`
+	Sequence         int32            `json:"sequence,omitempty"`
+	Mode             DispatchMode     `json:"mode,omitempty"`
+	MessageGroup     *string          `json:"messageGroup,omitempty"`
+	EventGroup       *string          `json:"eventGroup,omitempty"`
+	IdempotencyKey   *string          `json:"idempotencyKey,omitempty"`
+	CreatedAt        time.Time        `json:"createdAt"`
+	NotBefore        *time.Time       `json:"notBefore,omitempty"`
+	ExpiresAt        *time.Time       `json:"expiresAt,omitempty"`
+	Metadata         []StreamMetadata `json:"metadata,omitempty"`
+	PayloadZstd      string           `json:"payloadZstd"`
+	ContentType      string           `json:"contentType,omitempty"`
+}
+
 // Message is the core message structure that flows through the system.
 // Compatible with the historical MessagePointer wire shape.
 type Message struct {
-	ID              string        `json:"id"`
-	PoolCode        string        `json:"poolCode,omitempty"`
-	AuthToken       *string       `json:"authToken,omitempty"`
-	SigningSecret   *string       `json:"signingSecret,omitempty"`
-	MediationType   MediationType `json:"mediationType"`
-	MediationTarget string        `json:"mediationTarget"`
-	MessageGroupID  *string       `json:"messageGroupId,omitempty"`
-	HighPriority    bool          `json:"highPriority,omitempty"`
-	DispatchMode    DispatchMode  `json:"dispatchMode,omitempty"`
+	ID              string         `json:"id"`
+	PoolCode        string         `json:"poolCode,omitempty"`
+	AuthToken       *string        `json:"authToken,omitempty"`
+	SigningSecret   *string        `json:"signingSecret,omitempty"`
+	MediationType   MediationType  `json:"mediationType"`
+	MediationTarget string         `json:"mediationTarget"`
+	MessageGroupID  *string        `json:"messageGroupId,omitempty"`
+	HighPriority    bool           `json:"highPriority,omitempty"`
+	DispatchMode    DispatchMode   `json:"dispatchMode,omitempty"`
+	StreamPayload   *StreamPayload `json:"streamPayload,omitempty"`
 }
 
 // QueuedMessage is a Message received from a queue with broker tracking.

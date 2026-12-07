@@ -37,6 +37,30 @@ func (r *Repository) ClientIdentifier(ctx context.Context, clientID *string) (*s
 	return repocommon.ClientIdentifier(ctx, r.pool, clientID)
 }
 
+// StreamEventTypeCodes returns the codes of all CURRENT event types configured
+// with storage_mode = 'STREAM'. Used to refuse BLOCK_ON_ERROR subscriptions
+// whose bindings match a STREAM event type.
+func (r *Repository) StreamEventTypeCodes(ctx context.Context) ([]string, error) {
+	if r.pool == nil {
+		return nil, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT code FROM msg_event_types WHERE status = 'CURRENT' AND storage_mode = 'STREAM' ORDER BY code`)
+	if err != nil {
+		return nil, fmt.Errorf("subscription repo: stream event type codes: %w", err)
+	}
+	defer rows.Close()
+	var codes []string
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, fmt.Errorf("subscription repo: stream event type codes scan: %w", err)
+		}
+		codes = append(codes, code)
+	}
+	return codes, rows.Err()
+}
+
 // FindByID loads a subscription with hydrated junction tables.
 // DispatchPoolCode is the code of the dispatch pool with this id, or nil
 // when no pool has it. Create and update store it beside the pool id, as the

@@ -4238,6 +4238,10 @@
           },
           "schema": {
             "description": "Optional JSON Schema for the initial spec version"
+          },
+          "storageMode": {
+            "description": "Storage mode: DURABLE (default) or STREAM (ephemeral telemetry)",
+            "type": "string"
           }
         },
         "required": [
@@ -6962,6 +6966,9 @@
           "status": {
             "type": "string"
           },
+          "storageMode": {
+            "type": "string"
+          },
           "subdomain": {
             "type": "string"
           },
@@ -6980,6 +6987,7 @@
           "eventName",
           "status",
           "source",
+          "storageMode",
           "createdAt",
           "updatedAt",
           "specVersions"
@@ -18402,6 +18410,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "storageMode": {
+            "description": "Storage mode: DURABLE (default) or STREAM",
+            "type": "string"
           }
         },
         "required": [
@@ -20198,6 +20210,10 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "storageMode": {
+            "description": "Storage mode: DURABLE or STREAM; absent leaves it unchanged",
             "type": "string"
           }
         },

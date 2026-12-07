@@ -87,6 +87,7 @@ import (
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/ratelimit"
 	sdkapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/sdk"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/streamdispatch"
 	subscriptionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription/api"
 	subscriptionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
@@ -546,7 +547,12 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		// Mail (docs/mail-spec.md): ingest of MAIL rows and the operator's routes.
 		mailapi.Register(humaAPI, svcs.mail)
 
-		eventapi.Register(humaAPI, &eventapi.State{Repo: repos.eventRepo, Clients: repos.clientRepo, Apps: repos.applicationRepo})
+		eventapi.Register(humaAPI, &eventapi.State{
+			Repo:    repos.eventRepo,
+			Clients: repos.clientRepo,
+			Apps:    repos.applicationRepo,
+			Stream:  newStreamDispatcher(pool, cfg, repos, dispatchSettings),
+		})
 		auditapi.Register(humaAPI, &auditapi.State{Repo: repos.auditRepo})
 
 		// Documentation (admin-gated): the platform's published pages
@@ -858,4 +864,30 @@ func issuerOrigin(issuer string) string {
 		return ""
 	}
 	return oauthresource.Origin(c)
+}
+
+// newStreamDispatcher wires the in-process STREAM event dispatcher for event
+// ingest (POST /api/events and POST /api/events/batch). Returns nil when no
+// database pool is attached (e.g. spec generation) or when FLOWCATALYST_APP_KEY
+// is unset (same fail-closed rule as StartScheduler and /api/dispatch/process).
+func newStreamDispatcher(pool *pgxpool.Pool, cfg EnvCfg, repos *repoSet, settings dispatch.Settings) *streamdispatch.Dispatcher {
+	if pool == nil {
+		return nil
+	}
+	signer, err := newDispatchAuthVerifier()
+	if err != nil {
+		slog.Warn("stream event dispatcher disabled: cannot derive dispatch-auth secret", "err", err)
+		return nil
+	}
+	pubCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pub, err := schedulerPublisher(pubCtx, pool, cfg, settings)
+	if err != nil {
+		slog.Warn("stream event dispatcher disabled: dispatch publisher init failed", "err", err)
+		return nil
+	}
+	provider := streamdispatch.NewPGProvider(pool, repos.eventTypeRepo, repos.dispatchPoolRepo, streamdispatch.DefaultCacheTTL)
+	materializer := streamdispatch.NewRepoMaterializer(repos.dispatchJobRepo)
+	endpoint := streamdispatch.StreamEndpointFromProcessing(cfg.DispatchProcessingEndpoint)
+	return streamdispatch.New(provider, pub, materializer, signer, endpoint)
 }

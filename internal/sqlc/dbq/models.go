@@ -1414,6 +1414,7 @@ type MsgEventType struct {
 	CreatedAt    time.Time `db:"created_at"`
 	UpdatedAt    time.Time `db:"updated_at"`
 	CreatedBy    *string   `db:"created_by"`
+	StorageMode  string    `db:"storage_mode"`
 }
 
 type MsgEventTypeSpecVersion struct {

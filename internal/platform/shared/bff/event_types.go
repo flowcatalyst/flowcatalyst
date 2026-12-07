@@ -84,6 +84,7 @@ type bffEventTypeResponse struct {
 	Name         string                   `json:"name"`
 	Description  *string                  `json:"description,omitempty"`
 	Status       string                   `json:"status"`
+	StorageMode  string                   `json:"storageMode"`
 	ClientScoped bool                     `json:"clientScoped"`
 	SpecVersions []bffSpecVersionResponse `json:"specVersions"`
 	CreatedAt    string                   `json:"createdAt"`
@@ -108,12 +109,14 @@ type bffCreateEventTypeRequest struct {
 	ClientID *string `json:"clientId,omitempty"`
 	// ClientScoped marks events of this type as carried per client. Honoured
 	// on create (ruling 2026-09-06 #7) exactly as /api/event-types does.
-	ClientScoped bool `json:"clientScoped,omitempty"`
+	ClientScoped bool    `json:"clientScoped,omitempty"`
+	StorageMode  *string `json:"storageMode,omitempty"`
 }
 
 type bffUpdateEventTypeRequest struct {
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`
+	StorageMode *string `json:"storageMode,omitempty"`
 }
 
 type bffAddSchemaRequest struct {
@@ -219,6 +222,7 @@ func (s *EventTypesState) create(w http.ResponseWriter, r *http.Request) {
 		Name:         body.Name,
 		Description:  body.Description,
 		ClientScoped: body.ClientScoped,
+		StorageMode:  body.StorageMode,
 		Schema:       body.Schema,
 	}
 	ec := usecase.NewExecutionContext(ac.PrincipalID)
@@ -257,6 +261,7 @@ func (s *EventTypesState) update(w http.ResponseWriter, r *http.Request) {
 		cmd.Name = *body.Name
 	}
 	cmd.Description = body.Description
+	cmd.StorageMode = body.StorageMode
 	ec := usecase.NewExecutionContext(ac.PrincipalID)
 	if _, err := usecaseop.Run(r.Context(), s.UoW, operations.UpdateEventType(s.Repo), cmd, ec); err != nil {
 		httperror.Write(w, err)
@@ -375,6 +380,7 @@ func toBffEventType(et eventtype.EventType) bffEventTypeResponse {
 		Name:         et.Name,
 		Description:  et.Description,
 		Status:       string(et.Status),
+		StorageMode:  string(et.StorageMode),
 		ClientScoped: et.ClientScoped,
 		SpecVersions: versions,
 		CreatedAt:    et.CreatedAt.UTC().Format(time.RFC3339Nano),

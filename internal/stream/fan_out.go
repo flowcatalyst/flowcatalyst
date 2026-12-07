@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -265,17 +264,7 @@ func (s *cachedSubscription) matchesClient(eventClient *string) bool {
 // patternMatches is the `:`-separated wildcard match. Segment
 // count must agree; `*` matches a single segment.
 func patternMatches(pattern, code string) bool {
-	pp := strings.Split(pattern, ":")
-	cp := strings.Split(code, ":")
-	if len(pp) != len(cp) {
-		return false
-	}
-	for i := range pp {
-		if pp[i] != "*" && pp[i] != cp[i] {
-			return false
-		}
-	}
-	return true
+	return common.MatchEventTypePattern(pattern, code)
 }
 
 // subscriptions returns the current cache, refreshing if stale.

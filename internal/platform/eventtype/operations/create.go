@@ -24,8 +24,10 @@ type CreateCommand struct {
 	// events of a type as carried per client.
 	//
 	// ClientScoped: events of this type are carried per client.
-	ClientScoped bool            `json:"clientScoped,omitempty"`
-	Schema       json.RawMessage `json:"schema,omitempty"`
+	ClientScoped bool `json:"clientScoped,omitempty"`
+	// StorageMode: DURABLE (default) or STREAM. Absent/blank defaults to DURABLE.
+	StorageMode *string         `json:"storageMode,omitempty"`
+	Schema      json.RawMessage `json:"schema,omitempty"`
 }
 
 // CreateEventType validates cmd, enforces per-resource client scope,
@@ -51,6 +53,12 @@ func CreateEventType(repo *eventtype.Repository) usecaseop.Operation[CreateComma
 				if strings.TrimSpace(p) == "" {
 					return usecase.Validation("INVALID_CODE_FORMAT",
 						fmt.Sprintf("Event type code part '%s' cannot be empty", partNames[i]))
+				}
+			}
+			if cmd.StorageMode != nil && strings.TrimSpace(*cmd.StorageMode) != "" {
+				if _, ok := eventtype.ParseStorageMode(strings.TrimSpace(*cmd.StorageMode)); !ok {
+					return usecase.Validation("INVALID_STORAGE_MODE",
+						"storageMode must be DURABLE or STREAM")
 				}
 			}
 			return nil
@@ -80,6 +88,15 @@ func CreateEventType(repo *eventtype.Repository) usecaseop.Operation[CreateComma
 			}
 			et.Description = cmd.Description
 			et.ClientScoped = cmd.ClientScoped
+			if cmd.StorageMode != nil && strings.TrimSpace(*cmd.StorageMode) != "" {
+				mode, _ := eventtype.ParseStorageMode(strings.TrimSpace(*cmd.StorageMode))
+				et.StorageMode = mode
+			}
+			if et.StorageMode == eventtype.StorageStream {
+				if err := checkNoBlockingSubscriptions(ctx, repo, et.Code); err != nil {
+					return nil, err
+				}
+			}
 			et.CreatedBy = &ec.PrincipalID
 			if len(cmd.Schema) > 0 {
 				et.AddSchemaVersion(eventtype.NewSpecVersion(et.ID, "1.0", cmd.Schema))

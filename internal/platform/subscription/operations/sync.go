@@ -280,6 +280,25 @@ func SyncSubscriptions(
 				deleted     uint32
 			)
 
+			var (
+				streamCodes       []string
+				streamCodesLoaded bool
+			)
+			checkStreamMode := func(mode common.DispatchMode, bindings []subscription.EventTypeBinding) error {
+				if mode != common.DispatchBlockOnError || len(bindings) == 0 {
+					return nil
+				}
+				if !streamCodesLoaded {
+					var err error
+					streamCodes, err = subRepo.StreamEventTypeCodes(ctx)
+					if err != nil {
+						return usecase.Internal("REPO", "stream event type lookup failed", err)
+					}
+					streamCodesLoaded = true
+				}
+				return CheckStreamBlockOnError(mode, bindings, streamCodes)
+			}
+
 			for _, in := range subs {
 				syncedCodes = append(syncedCodes, in.Code)
 				syncedSet[in.Code] = struct{}{}
@@ -309,6 +328,9 @@ func SyncSubscriptions(
 					next.DataOnly = in.DataOnly
 					if in.Mode != nil && *in.Mode != "" {
 						next.Mode = common.DispatchMode(*in.Mode)
+					}
+					if err := checkStreamMode(next.Mode, next.EventTypes); err != nil {
+						return nil, err
 					}
 					if in.MaxRetries != nil {
 						next.MaxRetries = *in.MaxRetries
@@ -348,6 +370,9 @@ func SyncSubscriptions(
 				sub.DataOnly = in.DataOnly
 				if in.Mode != nil && *in.Mode != "" {
 					sub.Mode = common.DispatchMode(*in.Mode)
+				}
+				if err := checkStreamMode(sub.Mode, sub.EventTypes); err != nil {
+					return nil, err
 				}
 				pid := ec.PrincipalID
 				sub.CreatedBy = &pid

@@ -19,6 +19,8 @@ type UpdateCommand struct {
 	Description *string `json:"description,omitempty"`
 	// ClientScoped: nil leaves the current value unchanged.
 	ClientScoped *bool `json:"clientScoped,omitempty"`
+	// StorageMode: nil/blank leaves the current value unchanged.
+	StorageMode *string `json:"storageMode,omitempty"`
 }
 
 // UpdateEventType mutates name + description on an existing event type
@@ -32,6 +34,12 @@ func UpdateEventType(repo *eventtype.Repository) usecaseop.Operation[UpdateComma
 			}
 			if strings.TrimSpace(cmd.Name) == "" {
 				return usecase.Validation("NAME_REQUIRED", "Event type name is required")
+			}
+			if cmd.StorageMode != nil && strings.TrimSpace(*cmd.StorageMode) != "" {
+				if _, ok := eventtype.ParseStorageMode(strings.TrimSpace(*cmd.StorageMode)); !ok {
+					return usecase.Validation("INVALID_STORAGE_MODE",
+						"storageMode must be DURABLE or STREAM")
+				}
 			}
 			return nil
 		},
@@ -56,6 +64,15 @@ func UpdateEventType(repo *eventtype.Repository) usecaseop.Operation[UpdateComma
 			if cmd.ClientScoped != nil {
 				et.ClientScoped = *cmd.ClientScoped
 			}
+			if cmd.StorageMode != nil && strings.TrimSpace(*cmd.StorageMode) != "" {
+				mode, _ := eventtype.ParseStorageMode(strings.TrimSpace(*cmd.StorageMode))
+				if mode == eventtype.StorageStream && et.StorageMode != eventtype.StorageStream {
+					if err := checkNoBlockingSubscriptions(ctx, repo, et.Code); err != nil {
+						return nil, err
+					}
+				}
+				et.StorageMode = mode
+			}
 
 			event := EventTypeUpdated{
 				Metadata:    usecase.NewEventMetadata(ec, EventTypeUpdatedType, EventTypeSourceConst, subjectFor(et.ID)),
@@ -66,4 +83,26 @@ func UpdateEventType(repo *eventtype.Repository) usecaseop.Operation[UpdateComma
 			return usecaseop.Save(et, repo, event), nil
 		},
 	}
+}
+
+// checkNoBlockingSubscriptions refuses setting an event type to STREAM while
+// any ACTIVE BLOCK_ON_ERROR subscription matches its code (exact or wildcard).
+func checkNoBlockingSubscriptions(ctx context.Context, repo *eventtype.Repository, code string) error {
+	blocking, err := repo.BlockingActiveSubscriptionsForCode(ctx, code)
+	if err != nil {
+		return usecase.Internal("REPO", "blocking subscription check failed", err)
+	}
+	return CheckBlockingSubscriptionsForStream(code, blocking)
+}
+
+// CheckBlockingSubscriptionsForStream is the pure validation check shared by
+// CreateEventType, UpdateEventType, and SyncEventTypes.
+func CheckBlockingSubscriptionsForStream(eventTypeCode string, blockingSubCodes []string) error {
+	if len(blockingSubCodes) == 0 {
+		return nil
+	}
+	return usecase.Validation("STREAM_BLOCK_ON_ERROR_NOT_SUPPORTED",
+		"Event type '"+eventTypeCode+"' cannot use storageMode STREAM while active BLOCK_ON_ERROR subscriptions match it: "+
+			strings.Join(blockingSubCodes, ", ")+
+			" (switch those subscriptions to IMMEDIATE or NEXT_ON_ERROR first)")
 }

@@ -58,6 +58,31 @@ func ParseSource(s string) (Source, bool) {
 	}
 }
 
+// StorageMode controls how events of this type are persisted and dispatched.
+// DURABLE (default) persists events to msg_events and dispatch jobs to
+// msg_dispatch_jobs. STREAM dispatches matching deliveries directly to the
+// message queue with zero Postgres/S3 writes on the 2xx happy path,
+// materialising into msg_dispatch_jobs only on first failure or while a
+// target connection/pool is paused.
+type StorageMode string
+
+const (
+	StorageDurable StorageMode = "DURABLE"
+	StorageStream  StorageMode = "STREAM"
+)
+
+// ParseStorageMode parses a stored or wire storage_mode value. Returns
+// ok=false for anything other than DURABLE or STREAM — callers MUST reject on
+// ok=false rather than coercing an unrecognised value (X-06).
+func ParseStorageMode(s string) (StorageMode, bool) {
+	switch StorageMode(s) {
+	case StorageDurable, StorageStream:
+		return StorageMode(s), true
+	default:
+		return "", false
+	}
+}
+
 // SpecVersionStatus is the schema-version state.
 type SpecVersionStatus string
 
@@ -215,6 +240,7 @@ type EventType struct {
 	SpecVersions []SpecVersion `json:"specVersions"`
 	Status       Status        `json:"status"`
 	Source       Source        `json:"source"`
+	StorageMode  StorageMode   `json:"storageMode"`
 	ClientScoped bool          `json:"clientScoped"`
 	Application  string        `json:"application"`
 	Subdomain    string        `json:"subdomain"`
@@ -253,6 +279,7 @@ func New(code, name string) (*EventType, error) {
 		SpecVersions: []SpecVersion{},
 		Status:       StatusCurrent,
 		Source:       SourceUI,
+		StorageMode:  StorageDurable,
 		ClientScoped: false,
 		Application:  parts[0],
 		Subdomain:    parts[1],

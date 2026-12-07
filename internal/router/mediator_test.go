@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -395,4 +396,44 @@ func TestMediatorRequestTimeoutBoundsBody(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("stalled response body was not bounded by the request timeout")
 	}
+}
+
+func TestMediatorForwardsStreamPayload(t *testing.T) {
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ack":true}`))
+	}))
+	defer srv.Close()
+
+	mediator := router.NewHTTPMediator(router.DevMediatorConfig(), router.NewBreakerRegistry(router.DefaultBreakerConfig()))
+	msg := &common.Message{
+		ID:              "djb_STREAM001",
+		MediationType:   common.MediationTypeHTTP,
+		MediationTarget: srv.URL,
+		StreamPayload: &common.StreamPayload{
+			EventID:        "evt_001",
+			Code:           "fleet:gps:ping:recorded",
+			Source:         "fleet:gps",
+			SubscriptionID: "sub_001",
+			TargetURL:      "https://example.com/hook",
+			PayloadZstd:    "KLUv/QBYAAA=",
+			CreatedAt:      time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC),
+		},
+	}
+
+	out := mediator.Mediate(context.Background(), msg)
+	require.Equal(t, common.MediationSuccess, out.Result)
+
+	var decoded struct {
+		MessageID     string                `json:"messageId"`
+		StreamPayload *common.StreamPayload `json:"streamPayload"`
+	}
+	require.NoError(t, json.Unmarshal(gotBody, &decoded))
+	assert.Equal(t, "djb_STREAM001", decoded.MessageID)
+	require.NotNil(t, decoded.StreamPayload)
+	assert.Equal(t, "evt_001", decoded.StreamPayload.EventID)
+	assert.Equal(t, "fleet:gps:ping:recorded", decoded.StreamPayload.Code)
+	assert.Equal(t, "KLUv/QBYAAA=", decoded.StreamPayload.PayloadZstd)
 }

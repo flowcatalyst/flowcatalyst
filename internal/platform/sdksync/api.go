@@ -185,6 +185,7 @@ type syncEventTypeInputRequest struct {
 	Code        string  `json:"code" doc:"Full code (application:subdomain:aggregate:event)"`
 	Name        string  `json:"name"`
 	Description *string `json:"description,omitempty"`
+	StorageMode *string `json:"storageMode,omitempty" doc:"Storage mode: DURABLE (default) or STREAM"`
 }
 
 type syncEventTypesRequest struct {
@@ -220,6 +221,7 @@ func (s *State) syncEventTypes(ctx context.Context, in *syncEventTypesInput) (*s
 			Code:        et.Code,
 			Name:        et.Name,
 			Description: et.Description,
+			StorageMode: et.StorageMode,
 		})
 	}
 

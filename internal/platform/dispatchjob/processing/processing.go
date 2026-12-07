@@ -130,6 +130,12 @@ const notBeforeRecheck = 5 * time.Minute
 // now — SUSPENDED or ARCHIVED (see dispatchpool.HeldPools). nil = never held.
 type PoolHeldResolver func(ctx context.Context, poolID string) (bool, error)
 
+// ConnectionPausedResolver reports whether the connection behind a
+// subscription is currently PAUSED. Used by /api/dispatch/stream-process to
+// materialize in-flight STREAM messages into PENDING msg_dispatch_jobs when a
+// connection is paused while messages are already on the queue. nil = never paused.
+type ConnectionPausedResolver func(ctx context.Context, subscriptionID string) (bool, error)
+
 // Verifier checks the HMAC bearer token the router forwards (the scheduler
 // signed the job id). Satisfied by *scheduler.DispatchAuthService. previousKey
 // reports a token only a previous FLOWCATALYST_APP_KEY accepted.
@@ -155,6 +161,12 @@ type Handler struct {
 	// poolHeld (nil = pools never hold) hands back jobs of a SUSPENDED or
 	// ARCHIVED pool; see WithPoolHeldResolver.
 	poolHeld PoolHeldResolver
+	// connPaused (nil = connections never pause at stream-process) materializes
+	// in-flight STREAM deliveries for a PAUSED connection into PENDING jobs.
+	connPaused ConnectionPausedResolver
+	// streamStore overrides Postgres materialization in unit tests. When nil,
+	// stream-process materializes directly via h.repo.
+	streamStore streamStore
 }
 
 // New wires the handler. verifier may be nil (dev/no-auth), in which case the
@@ -247,11 +259,21 @@ func (h *Handler) WithPoolHeldResolver(fn PoolHeldResolver) *Handler {
 	return h
 }
 
-// Mount attaches POST /api/dispatch/process to the given (unauthenticated)
-// chi router. The handler self-verifies the scheduler HMAC bearer, so it must
-// live OUTSIDE the platform JWT middleware.
+// WithConnectionPausedResolver wires paused-connection checks for
+// POST /api/dispatch/stream-process so in-flight STREAM deliveries for a paused
+// connection are materialized into PENDING msg_dispatch_jobs instead of being
+// delivered.
+func (h *Handler) WithConnectionPausedResolver(fn ConnectionPausedResolver) *Handler {
+	h.connPaused = fn
+	return h
+}
+
+// Mount attaches POST /api/dispatch/process and POST /api/dispatch/stream-process
+// to the given (unauthenticated) chi router. Both handlers self-verify the
+// scheduler HMAC bearer, so they must live OUTSIDE the platform JWT middleware.
 func (h *Handler) Mount(r chi.Router) {
 	r.Post("/api/dispatch/process", h.serve)
+	r.Post("/api/dispatch/stream-process", h.serveStream)
 }
 
 type processRequest struct {
@@ -794,6 +816,10 @@ func (r deliveryResult) statusCodePtr() *int {
 // deliver POSTs the real event to the subscriber's target_url and classifies
 // the response.
 func (h *Handler) deliver(ctx context.Context, job *dispatchjob.DispatchJob) deliveryResult {
+	return h.deliverWithGroup(ctx, job, nil)
+}
+
+func (h *Handler) deliverWithGroup(ctx context.Context, job *dispatchjob.DispatchJob, overrideGroup *string) deliveryResult {
 	timeout := defaultTimeout
 	if job.TimeoutSeconds > 0 {
 		timeout = time.Duration(job.TimeoutSeconds) * time.Second
@@ -801,7 +827,7 @@ func (h *Handler) deliver(ctx context.Context, job *dispatchjob.DispatchJob) del
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	req, summary, err := h.buildRequest(ctx, job)
+	req, summary, err := h.buildRequestWithGroup(ctx, job, overrideGroup)
 	if err != nil {
 		return deliveryResult{errMessage: "build request: " + err.Error(), errType: dispatchjob.ErrorConnection}
 	}
@@ -818,6 +844,10 @@ func (h *Handler) deliver(ctx context.Context, job *dispatchjob.DispatchJob) del
 // (which sends it) and Plan (which only shows it), so what the operator is
 // shown is byte-for-byte what a delivery would send at that instant.
 func (h *Handler) buildRequest(ctx context.Context, job *dispatchjob.DispatchJob) (*http.Request, *dispatchjob.RequestSummary, error) {
+	return h.buildRequestWithGroup(ctx, job, nil)
+}
+
+func (h *Handler) buildRequestWithGroup(ctx context.Context, job *dispatchjob.DispatchJob, overrideGroup *string) (*http.Request, *dispatchjob.RequestSummary, error) {
 	// Resolve the client's identifier once, up front: buildPayload needs it
 	// for the envelope's clientCode and the header decision below needs it
 	// too. A platform-scoped job (no client_id) skips the lookup entirely.
@@ -828,7 +858,11 @@ func (h *Handler) buildRequest(ctx context.Context, job *dispatchjob.DispatchJob
 		}
 	}
 
-	body := buildPayloadWithGroup(job, clientCode, h.envelopeGroup(ctx, job))
+	group := overrideGroup
+	if group == nil {
+		group = h.envelopeGroup(ctx, job)
+	}
+	body := buildPayloadWithGroup(job, clientCode, group)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, job.TargetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err

@@ -354,6 +354,26 @@ func marshalMediationPayload(id string) ([]byte, error) {
 	return append(b, suffix...), nil
 }
 
+// streamMediationPayload is the JSON body sent to /api/dispatch/stream-process
+// when a queue message carries a self-contained StreamPayload.
+type streamMediationPayload struct {
+	MessageID     string                `json:"messageId"`
+	StreamPayload *common.StreamPayload `json:"streamPayload"`
+}
+
+// marshalMediationBody builds the HTTP mediation body for msg: byte-identical
+// {"messageId":"<id>"} for durable messages, and {"messageId":"<id>",
+// "streamPayload":{...}} when msg.StreamPayload is present.
+func marshalMediationBody(msg *common.Message) ([]byte, error) {
+	if msg.StreamPayload == nil {
+		return marshalMediationPayload(msg.ID)
+	}
+	return json.Marshal(streamMediationPayload{
+		MessageID:     msg.ID,
+		StreamPayload: msg.StreamPayload,
+	})
+}
+
 // mediationResponse is what we expect back from the target.
 type mediationResponse struct {
 	Ack          *bool   `json:"ack,omitempty"`
@@ -509,7 +529,7 @@ func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message) com
 		return common.PreFlightError(reason)
 	}
 
-	payload, err := marshalMediationPayload(msg.ID)
+	payload, err := marshalMediationBody(msg)
 	if err != nil {
 		return common.PreFlightError(fmt.Sprintf("payload marshal: %v", err))
 	}

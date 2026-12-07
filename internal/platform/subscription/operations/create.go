@@ -136,6 +136,9 @@ func CreateSubscription(repo *subscription.Repository, creds CredentialRepos) us
 			if cmd.Mode != "" {
 				s.Mode = common.ParseDispatchMode(cmd.Mode)
 			}
+			if err := checkStreamBlockOnError(ctx, repo, s.Mode, s.EventTypes); err != nil {
+				return nil, err
+			}
 			if cmd.TimeoutSeconds != nil {
 				s.TimeoutSeconds = *cmd.TimeoutSeconds
 			}
