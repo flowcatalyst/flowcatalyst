@@ -74,13 +74,24 @@ func TestImmediateReleasesToBrokerWhenBudgetSpent(t *testing.T) {
 func TestOrderedGroupReleasedWhenHeadSpendsBudget(t *testing.T) {
 	group := "g"
 	cons := &cascadeConsumer{wantTotal: 2, done: make(chan struct{})}
-	med := &cascadeMediator{failID: "m1"} // 429 for ever
+	// hold keeps m1's mediation from finishing until m2 is buffered behind it.
+	// Without it the head could spend its budget and release a one-message
+	// group before m2 is submitted; m2 would then run alone, succeed and ack.
+	hold := make(chan struct{})
+	med := &cascadeMediator{failID: "m1", hold: hold} // 429 for ever
 	pool := newCascadePool(med, func(string) queue.Consumer { return cons })
 
 	head := mkOrdered("m1", &group)
 	head.Attempts = maxInPipelineAttempts - 1
 	pool.submit(context.Background(), head)
 	pool.submit(context.Background(), mkOrdered("m2", &group))
+	require.Eventually(t, func() bool {
+		pool.mu.Lock()
+		defer pool.mu.Unlock()
+		gq := pool.groupQs[group]
+		return gq != nil && gq.working && len(gq.msgs) == 1
+	}, 3*time.Second, time.Millisecond, "m2 buffered behind an in-flight m1")
+	close(hold)
 
 	select {
 	case <-cons.done:
