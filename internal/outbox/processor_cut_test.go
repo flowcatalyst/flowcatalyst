@@ -426,12 +426,13 @@ func TestPayloadRefusalsPerItem(t *testing.T) {
 }
 
 // Through Run against an in-memory table, with the cut and the platform's 413
-// in play: no request ever carries two rows of a message group or a grouped
-// row with any other row; no grouped row is sent while an earlier row of its
-// group is undelivered; a grouped row refused as too large blocks its group
-// and its later rows are never sent; a retryable failure of a grouped row
-// holds the rest of its group behind it; every ungrouped row is delivered,
-// an oversized one alone.
+// in play: no request ever carries two rows of the same message group or mixes
+// grouped and ungrouped rows; distinct groups may share a head-of-line wave
+// request; no grouped row is sent while an earlier row of its group is
+// undelivered; a grouped row refused as too large blocks its group and its
+// later rows are never sent; a retryable failure of a grouped row holds the
+// rest of its group behind it; every ungrouped row is delivered, an oversized
+// one alone.
 func TestCutAndSplitKeepGroupsInOrder(t *testing.T) {
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	mk := func(prefix, group string, sizes ...int) []Item {
@@ -464,11 +465,15 @@ func TestCutAndSplitKeepGroupsInOrder(t *testing.T) {
 	log := &requestLog{limit: 4000, answer: func(w http.ResponseWriter, ids []string) bool {
 		mu.Lock()
 		defer mu.Unlock()
+		seenGroups := map[string]bool{}
+		hasGrouped, hasUngrouped := false, false
 		for _, id := range ids {
 			if g, ok := groupOf[id]; ok {
-				if len(ids) > 1 {
-					violations = append(violations, fmt.Sprintf("grouped row %s shares a request: %v", id, ids))
+				hasGrouped = true
+				if seenGroups[g] {
+					violations = append(violations, fmt.Sprintf("group %s appears twice in request %v", g, ids))
 				}
+				seenGroups[g] = true
 				for _, earlier := range written[g] {
 					if earlier == id {
 						break
@@ -477,10 +482,15 @@ func TestCutAndSplitKeepGroupsInOrder(t *testing.T) {
 						violations = append(violations, id+" sent before "+earlier)
 					}
 				}
+			} else {
+				hasUngrouped = true
 			}
 		}
-		if len(ids) == 1 && failOnce[ids[0]] {
-			delete(failOnce, ids[0])
+		if hasGrouped && hasUngrouped {
+			violations = append(violations, fmt.Sprintf("grouped and ungrouped rows mixed in %v", ids))
+		}
+		if slices.Contains(ids, "b-02") && failOnce["b-02"] {
+			delete(failOnce, "b-02")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return true
 		}

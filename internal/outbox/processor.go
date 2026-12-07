@@ -73,13 +73,13 @@ type Config struct {
 	// group with a row IN_PROGRESS), so a group's order holds across the takeover.
 	TakeoverRecoveryDelay time.Duration
 	// MaxRequestBytes is the largest request body the processor sends, in
-	// bytes (FC_OUTBOX_MAX_REQUEST_BYTES). The ungrouped rows of one type in a
-	// claim are sent in requests cut at BatchSize rows or at this many bytes,
-	// whichever comes first; a request always carries at least one row, so a
-	// row larger than this is sent on its own. <= 0 is DefaultMaxRequestBytes:
-	// half the platform's default batch cap (FC_INGEST_BATCH_MAX_BYTES, 16
-	// MiB), so a request this size is accepted with room to spare. A grouped
-	// row is always sent on its own (see dispatchBatch).
+	// bytes (FC_OUTBOX_MAX_REQUEST_BYTES). Both ungrouped batches and
+	// cross-group head-of-line waves are cut at BatchSize rows or at this many
+	// bytes, whichever comes first; a request always carries at least one row,
+	// so a row larger than this is sent on its own. <= 0 is
+	// DefaultMaxRequestBytes: half the platform's default batch cap
+	// (FC_INGEST_BATCH_MAX_BYTES, 16 MiB), so a request this size is accepted
+	// with room to spare.
 	MaxRequestBytes int
 }
 
@@ -147,7 +147,7 @@ type Processor struct {
 	cfg          Config
 	repo         Repository
 	dispatcher   *HTTPDispatcher
-	distributor  *GroupDistributor
+	groupBatcher *groupBatcher
 	groups       *GroupStateManager
 	inFlight     atomic.Int64
 	totalSucceed atomic.Uint64
@@ -336,11 +336,11 @@ func NewProcessor(cfg Config, repo Repository) *Processor {
 	d := NewHTTPDispatcher(cfg.PlatformURL, cfg.AuthToken, cfg.HTTPTimeout)
 	d.tokenSource = cfg.TokenSource
 	p := &Processor{
-		cfg:         cfg,
-		repo:        repo,
-		dispatcher:  d,
-		distributor: NewGroupDistributor(cfg.MaxConcurrentGroups, cfg.BlockOnError),
-		groups:      NewGroupStateManager(),
+		cfg:          cfg,
+		repo:         repo,
+		dispatcher:   d,
+		groupBatcher: newGroupBatcher(cfg.MaxConcurrentGroups),
+		groups:       NewGroupStateManager(),
 	}
 	d.gate = p.leading
 	return p
@@ -583,11 +583,13 @@ func (p *Processor) tick(ctx context.Context) {
 	})
 
 	// Partition the claim: grouped items keep strict per-group FIFO +
-	// block-on-error (serial via the distributor, OB7-bounded); ungrouped items
-	// are batched by ItemType (OB4 throughput — there's no ordering to
-	// preserve for them), each batch cut into requests by count and bytes
-	// (dispatchBatch, which says why the cut never reaches a group).
+	// block-on-error while batching the head-of-line item of distinct active
+	// groups of the same ItemType into one HTTP request (groupBatcher);
+	// ungrouped items are batched by ItemType (OB4 throughput — there's no
+	// ordering to preserve for them), each batch cut into requests by count
+	// and bytes (dispatchBatch).
 	byType := make(map[common.OutboxItemType][]Item)
+	var groupedItems []Item
 	// One instant for the whole claim, and a group (or type) that had a row put back stays put
 	// back for the rest of the claim: a hold expiring, or a group resuming, half-way through must
 	// not send a later row ahead of an earlier one.
@@ -619,26 +621,14 @@ func (p *Processor) tick(ctx context.Context) {
 				release = append(release, item.ID)
 				continue
 			}
-			p.inFlight.Add(1)
-			p.distributor.Submit(item,
-				func() groupStep {
-					defer p.inFlight.Add(-1)
-					// The group may have been held (or paused) since the claim, by an earlier row
-					// failing: never send a later row ahead of it, whatever BlockOnError says. And a
-					// row whose turn comes after the leadership went is put back unsent.
-					if !p.leading() || p.held(item) || !p.groups.IsActive(*item.MessageGroup) {
-						p.release(ctx, item)
-						return stepUndelivered
-					}
-					return p.send(ctx, item)
-				},
-				func() {
-					defer p.inFlight.Add(-1)
-					p.release(ctx, item)
-				})
+			groupedItems = append(groupedItems, item)
 			continue
 		}
 		byType[item.ItemType] = append(byType[item.ItemType], item)
+	}
+	if len(groupedItems) > 0 {
+		p.inFlight.Add(int64(len(groupedItems)))
+		p.dispatchGroupedWaves(ctx, p.groupBatcher.enqueue(groupedItems))
 	}
 	for _, batch := range byType {
 		p.inFlight.Add(int64(len(batch)))
@@ -663,16 +653,17 @@ func (p *Processor) tick(ctx context.Context) {
 // leadership lost), the later requests are not sent and their rows are put
 // back untouched, after the hold is set.
 //
-// How the cut meets message groups: it never does. Only ungrouped rows come
-// here; tick sends every row of a message group through the distributor, one
-// row per request, in (created_at, id) order, and a row whose request fails
-// or is refused stops its group's drain (dispatch). So cutting a batch, or
-// splitting a request the platform refused as too large, cannot deliver a
-// later row of a group before an earlier one, nor send a group's later rows
-// after an earlier one failed: no request ever holds two rows of a group, and
-// a grouped row refused as too large on its own is a terminal BAD_REQUEST,
-// which blocks its group (BlockOnError) exactly as a BAD_REQUEST result does.
-// Ungrouped rows have no order to keep; they are still sent in claim order.
+// How the cut meets message groups: grouped rows are dispatched by
+// groupBatcher in head-of-line waves containing at most one item per distinct
+// message group (all of the same ItemType), using sendCutGrouped so each wave
+// is cut by count and bytes and bisected on 413 or whole-request 400/403.
+// Because a group's next item is never sent until its predecessor succeeds,
+// neither cutting nor splitting can deliver a later row of a group before an
+// earlier one, nor send a group's later rows after an earlier one failed: no
+// request ever holds two rows of the same group, and a grouped row refused as
+// too large on its own is a terminal BAD_REQUEST, which blocks its group
+// (BlockOnError) without affecting peer groups in the same wave. Ungrouped
+// rows have no order to keep; they are still sent in claim order.
 func (p *Processor) dispatchBatch(ctx context.Context, batch []Item) {
 	defer p.inFlight.Add(-int64(len(batch)))
 	outcomes, requestFailed := p.dispatcher.sendCut(ctx, batch, p.cfg.BatchSize, p.maxRequestBytes())

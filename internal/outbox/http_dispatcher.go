@@ -189,7 +189,7 @@ func (d *HTTPDispatcher) SendBatch(ctx context.Context, items []Item) map[string
 		return map[string]DispatchOutcome{}
 	}
 	parts, out := encodeItems(items)
-	d.sendParts(ctx, parts, out)
+	d.sendParts(ctx, parts, out, false)
 	return out
 }
 
@@ -203,6 +203,18 @@ func (d *HTTPDispatcher) SendBatch(ctx context.Context, items []Item) map[string
 // be put back untouched. failed reports that a request failed as a whole with
 // a retryable status, so the caller holds the type.
 func (d *HTTPDispatcher) sendCut(ctx context.Context, items []Item, maxItems, maxBytes int) (map[string]DispatchOutcome, bool) {
+	return d.sendCutWith(ctx, items, maxItems, maxBytes, false)
+}
+
+// sendCutGrouped is sendCut for a wave of head-of-line items from distinct
+// message groups: in addition to splitting on 413, a whole-request 400 or 403
+// on multiple items is bisected down to individual items so one malformed or
+// forbidden row cannot falsely mark and block unrelated message groups.
+func (d *HTTPDispatcher) sendCutGrouped(ctx context.Context, items []Item, maxItems, maxBytes int) (map[string]DispatchOutcome, bool) {
+	return d.sendCutWith(ctx, items, maxItems, maxBytes, true)
+}
+
+func (d *HTTPDispatcher) sendCutWith(ctx context.Context, items []Item, maxItems, maxBytes int, isolateRejections bool) (map[string]DispatchOutcome, bool) {
 	parts, out := encodeItems(items)
 	stop, failed := false, false
 	for _, chunk := range cutParts(parts, maxItems, maxBytes) {
@@ -210,7 +222,7 @@ func (d *HTTPDispatcher) sendCut(ctx context.Context, items []Item, maxItems, ma
 			markNotSent(chunk, out, notSentEarlierFailed)
 			continue
 		}
-		if k := d.sendParts(ctx, chunk, out); k.stops() {
+		if k := d.sendParts(ctx, chunk, out, isolateRejections); k.stops() {
 			stop, failed = true, k == requestFailed
 		}
 	}
@@ -306,9 +318,12 @@ func markNotSent(parts []part, out map[string]DispatchOutcome, msg string) {
 type requestKind int
 
 const (
-	// requestAnswered: a 2xx with a result per item, or a refusal of the
-	// whole request that is terminal (400, 403); the next request is sent.
+	// requestAnswered: a 2xx with a result per item; the next request is sent.
 	requestAnswered requestKind = iota
+	// requestRejected: a whole-request terminal refusal (400 or 403). When
+	// isolateRejections is set on a multi-item batch (grouped waves), it is
+	// bisected to isolate the offending item without penalising peer groups.
+	requestRejected
 	// requestFailed: the request failed as a whole with a retryable status
 	// (transport, 5xx, 401, any other status, an unreadable answer).
 	requestFailed
@@ -326,7 +341,7 @@ func (k requestKind) stops() bool {
 	switch k {
 	case requestFailed, requestWait, requestNotSent:
 		return true
-	case requestAnswered, requestTooLarge:
+	case requestAnswered, requestRejected, requestTooLarge:
 		return false
 	}
 	return true
@@ -336,27 +351,36 @@ func (k requestKind) stops() bool {
 // out. A 413 of several parts sends the two halves instead, in order; the
 // second only when the first did not stop (a whole failure, a 429, the gate
 // closed), else its parts are NotSent. A 413 of one part is that item's
-// terminal BAD_REQUEST. It returns how the batch must go on: the kind of the
-// request that stopped it, or requestAnswered.
-func (d *HTTPDispatcher) sendParts(ctx context.Context, parts []part, out map[string]DispatchOutcome) requestKind {
+// terminal BAD_REQUEST. When isolateRejections is true, a whole-request 400
+// or 403 of several parts is bisected the same way so a single bad item
+// cannot fail unrelated message groups. It returns how the batch must go on:
+// the kind of the request that stopped it, or requestAnswered.
+func (d *HTTPDispatcher) sendParts(ctx context.Context, parts []part, out map[string]DispatchOutcome, isolateRejections bool) requestKind {
 	if len(parts) == 0 {
 		return requestAnswered
 	}
 	res, kind := d.post(ctx, parts)
-	if kind != requestTooLarge {
+	switch {
+	case kind == requestTooLarge:
+		if len(parts) == 1 {
+			out[parts[0].item.ID] = DispatchOutcome{Status: common.OutboxBadRequest, Message: tooLargeMessage(len(parts[0].body))}
+			return requestAnswered
+		}
+	case kind == requestRejected && isolateRejections && len(parts) > 1:
+		// Bisect below to isolate the item(s) the platform rejected.
+	default:
 		maps.Copy(out, res)
+		if kind == requestRejected {
+			return requestAnswered
+		}
 		return kind
 	}
-	if len(parts) == 1 {
-		out[parts[0].item.ID] = DispatchOutcome{Status: common.OutboxBadRequest, Message: tooLargeMessage(len(parts[0].body))}
-		return requestAnswered
-	}
 	h := len(parts) / 2
-	if k := d.sendParts(ctx, parts[:h:h], out); k.stops() {
+	if k := d.sendParts(ctx, parts[:h:h], out, isolateRejections); k.stops() {
 		markNotSent(parts[h:], out, notSentEarlierFailed)
 		return k
 	}
-	return d.sendParts(ctx, parts[h:], out)
+	return d.sendParts(ctx, parts[h:], out, isolateRejections)
 }
 
 // post sends parts in one request and maps the answer to an outcome per item,
@@ -437,7 +461,7 @@ func (d *HTTPDispatcher) post(ctx context.Context, parts []part) (map[string]Dis
 		d.onUnauthorized()
 		return failAll(items, common.OutboxUnauthorized, "401"), requestFailed
 	case resp.StatusCode == http.StatusForbidden:
-		return failAll(items, common.OutboxForbidden, "403"), requestAnswered
+		return failAll(items, common.OutboxForbidden, "403"), requestRejected
 	case resp.StatusCode == http.StatusBadGateway,
 		resp.StatusCode == http.StatusServiceUnavailable,
 		resp.StatusCode == http.StatusGatewayTimeout:
@@ -462,7 +486,7 @@ func (d *HTTPDispatcher) post(ctx context.Context, parts []part) (map[string]Dis
 		// INTERNAL_ERROR (retryable): the mapped statuses are 400/401/403/
 		// 413/429/500/502-504, everything else → INTERNAL_ERROR. This keeps a
 		// transient 404 retryable instead of permanently blocking a group.
-		return failAll(items, common.OutboxBadRequest, fmt.Sprintf("%d", resp.StatusCode)), requestAnswered
+		return failAll(items, common.OutboxBadRequest, fmt.Sprintf("%d", resp.StatusCode)), requestRejected
 	default:
 		return failAll(items, common.OutboxInternalError, fmt.Sprintf("%d", resp.StatusCode)), requestFailed
 	}
