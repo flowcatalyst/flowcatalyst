@@ -125,7 +125,7 @@ const subViewPerm = "platform:messaging:subscription:view"
 func TestSubscriptionsList(t *testing.T) {
 	h := newSubHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/subscriptions"})
-	mustContain(t, body, `<title>Subscriptions · FlowCatalyst</title>`, "Manage event subscriptions and webhook routing",
+	mustContain(t, body, `<title>Subscriptions · FlowCatalyst</title>`, `<h1 class="sr-only">Subscriptions</h1>`,
 		"Create Subscription", "Orders &lt;hook&gt;", "1 event type<", "Next on Error", `<code class="fc-mono-chip">orders-pool</code>`,
 		"Anchor-level", ">acme<", `name="app" value="billing"`, "Showing 1 to 3 of 3 subscriptions",
 		`<dialog id="sub-pause"`, `<dialog id="sub-delete"`, `aria-label="Edit Orders &lt;hook&gt;"`)

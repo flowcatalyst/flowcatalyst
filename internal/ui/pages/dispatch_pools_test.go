@@ -360,7 +360,7 @@ func TestPoolsPageRendersInsideTheShell(t *testing.T) {
 		`href="/ui/dispatch-pools" class="fc-nav-item" title="Dispatch Pools" aria-current="page"`, // ported entry, current
 		`href="/ui/connections" class="fc-nav-item"`,                                               // ported entry
 		`href="/ui/dashboard" class="fc-nav-item"`,                                                 // ported entry
-		`<h1 class="fc-page-title">Dispatch Pools</h1>`,
+		`<h1 class="sr-only">Dispatch Pools</h1>`,
 		`href="/ui/dispatch-pools/new"`, // Create opens the form dialog
 		`id="pools-list"`, `id="pools-table"`, `id="pools-rows"`, `id="pools-summary"`,
 		`600/min`, `Anchor-level`, `acme`,

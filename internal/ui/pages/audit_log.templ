@@ -63,7 +63,7 @@ func (v auditView) empty() *kit.EmptyStateProps {
 
 templ auditPage(v auditView) {
 	<div data-signals={ v.signals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Audit Log", Subtitle: "View system activity and changes"})
+		@listHeading("Audit Log")
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@auditTable(v)

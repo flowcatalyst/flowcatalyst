@@ -76,7 +76,7 @@ func (v evView) empty() *kit.EmptyStateProps {
 
 templ evPage(v evView) {
 	<div data-signals={ v.signals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Events", Subtitle: "Browse events from the event store"})
+		@listHeading("Events")
 		<div class="fc-card-flush">
 			@kit.TableToolbar(v.toolbar())
 			@evTable(v)

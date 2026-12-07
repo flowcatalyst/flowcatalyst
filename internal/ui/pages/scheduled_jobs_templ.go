@@ -156,7 +156,7 @@ func sjPage(v sjView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kit.PageHeader(kit.PageHeaderProps{Title: "Scheduled Jobs", Subtitle: "Cron-triggered webhook jobs", Actions: sjActions(v)}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = listHeading("Scheduled Jobs").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -164,7 +164,7 @@ func sjPage(v sjView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kit.TableToolbar(v.toolbar()).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = kit.TableToolbar(withActions(v.toolbar(), sjActions(v))).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

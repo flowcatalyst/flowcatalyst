@@ -78,13 +78,9 @@ func (v connsView) drawerSignals() string {
 
 templ connsPage(v connsView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Connections",
-			Subtitle: "Manage webhook connections for event delivery",
-			Actions:  connsActions(v),
-		})
+		@listHeading("Connections")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), connsActions(v)))
 			@connsTable(v)
 			@connsSummary(v)
 		</div>

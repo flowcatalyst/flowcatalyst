@@ -7,10 +7,7 @@ import (
 )
 
 templ mailPage(v mailView) {
-	@kit.PageHeader(kit.PageHeaderProps{
-		Title:    v.Title,
-		Subtitle: "Applications' outbound mail: the platform decides each delivery against the controls and sends it through the configured providers.",
-	})
+	@listHeading(v.Title)
 	if v.Error != "" {
 		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Error, Class: "mb-4"})
 	}

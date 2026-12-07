@@ -302,7 +302,7 @@ func TestDispatchJobQueryRoundTrip(t *testing.T) {
 func TestDispatchJobsList(t *testing.T) {
 	h := newDJHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs"})
-	mustContain(t, body, "<title>Dispatch Jobs · FlowCatalyst</title>", "Monitor webhook dispatch jobs and delivery status",
+	mustContain(t, body, "<title>Dispatch Jobs · FlowCatalyst</title>", `<h1 class="sr-only">Dispatch Jobs</h1>`,
 		"Notify &lt;billing&gt;", ">acme<", ">platform<", `title="Client id (identifier not resolved)">clt_2<`,
 		`title="Filter by group order-42"`, "tenant=acme-long-ten…", "tenant: acme-long-tenant-name\nregion: eu",
 		`datetime="2026-10-05T11:59:00Z"`, "Showing 3 dispatch jobs (newest first)", `name="size"`, `<option value="200" selected>`,

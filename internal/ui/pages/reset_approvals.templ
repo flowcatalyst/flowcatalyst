@@ -4,11 +4,8 @@ import "github.com/flowcatalyst/framework/go/ui/kit"
 
 templ raPage(v raView) {
 	<div>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Password reset approvals",
-			Subtitle: "Users with no authenticator or passkey who've requested a password reset. Approving emails them a reset link and clears their 2FA so they re-enrol.",
-			Actions:  raRefresh(),
-		})
+		@listHeading("Password reset approvals")
+		<p class="mb-3 text-sm text-muted-foreground">Approving emails them a reset link and clears their 2FA so they re-enrol.</p>
 		@raRegion(v)
 	</div>
 }
@@ -22,6 +19,7 @@ templ raRefresh() {
 // raRegion is what a refresh or a decision patches: the queue.
 templ raRegion(v raView) {
 	<div id={ raRegionID } class="fc-card-flush">
+		@listActionsRow(raRefresh())
 		if len(v.Rows) == 0 {
 			<p class="p-6 text-center text-sm text-muted-foreground" role="status">No pending reset requests.</p>
 		} else {

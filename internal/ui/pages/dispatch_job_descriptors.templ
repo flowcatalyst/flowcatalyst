@@ -61,9 +61,10 @@ func (v djdView) rowActions(row djdRow) []kit.RowAction {
 
 templ djdPage(v djdView) {
 	<div>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Dispatch Job Descriptors", Subtitle: djdAbout, Actions: djdActions(v)})
+		@listHeading("Dispatch Job Descriptors")
+		<p class="mb-3 text-sm text-muted-foreground">{ djdAbout }</p>
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), djdActions(v)))
 			@djdTable(v)
 			@kit.Paginator(v.pager())
 		</div>

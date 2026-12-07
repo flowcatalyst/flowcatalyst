@@ -350,7 +350,7 @@ func TestIngestionsListRendersInsideTheShell(t *testing.T) {
 	body := ingBody(t, h.do(t, ingAdmin(), req{target: "/ui/ingestions"}))
 	mustContain(t, body,
 		`<title>Ingestions · FlowCatalyst</title>`,
-		`<h1 class="fc-page-title">Ingestions</h1>`,
+		`<h1 class="sr-only">Ingestions</h1>`,
 		`href="/ui/ingestions/new"`,
 		`id="ings-list"`, `id="ings-table"`, `id="ings-rows"`,
 		`orders-in`, `nightly-feed`, `route-1`,

@@ -7,10 +7,8 @@ import (
 )
 
 templ usageStatementsPage(v usageStatementsView) {
-	@kit.PageHeader(kit.PageHeaderProps{
-		Title:    "Usage statements",
-		Subtitle: "What a client used in a calendar month (UTC), per application and meter. A month closes three days after it ends; a closed statement never changes.",
-	})
+	@listHeading("Usage statements")
+	<p class="mb-3 text-sm text-muted-foreground">A month closes three days after it ends; a closed statement never changes.</p>
 	if v.Error != "" {
 		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Error, Class: "mb-4"})
 	}

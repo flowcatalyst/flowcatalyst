@@ -205,8 +205,8 @@ func TestConfigList(t *testing.T) {
 	body := h.do(t, cfgAdmin(), req{target: "/ui/platform/config"})
 	mustContain(t, body,
 		`<title>Configuration · FlowCatalyst</title>`,
-		`<a href="/ui/platform/config" class="fc-nav-child" aria-current="page">`,
-		`<h1 class="fc-page-title">Configuration</h1>`, `href="/ui/platform/config/new?app=platform"`, "Add property",
+		`<a href="/ui/platform/config" class="fc-nav-item" title="Configuration" aria-current="page">`,
+		`<h1 class="sr-only">Configuration</h1>`, `href="/ui/platform/config/new?app=platform"`, "Add property",
 		`href="/ui/platform/config?app=orders" aria-selected="false"`, `href="/ui/platform/config?app=platform" aria-selected="true"`,
 		`id="cfg-table"`, "Search section, property, description...",
 		"Acme &lt;Portal&gt;", "About &lt;b&gt;name&lt;/b&gt;", "Global", "acme",
@@ -374,7 +374,7 @@ func TestConfigReveal(t *testing.T) {
 	if native.Code != http.StatusOK || native.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("native: status %d, Cache-Control %q", native.Code, native.Header().Get("Cache-Control"))
 	}
-	mustContain(t, native.Body.String(), `<dialog id="cfg-reveal-value-dialog"`, cfgSecretValue, `<h1 class="fc-page-title">Configuration</h1>`)
+	mustContain(t, native.Body.String(), `<dialog id="cfg-reveal-value-dialog"`, cfgSecretValue, `<h1 class="sr-only">Configuration</h1>`)
 
 	// A refused reveal is uncacheable too, and shows no value.
 	refused := h.rec(t, cfgUser(permCfgView, permCfgUpdate), post)

@@ -66,13 +66,9 @@ func (v permsView) empty() *kit.EmptyStateProps {
 
 templ permsPage(v permsView) {
 	<div>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Permissions",
-			Subtitle: "View all available permissions in the system",
-			Actions:  permsActionsBar(v),
-		})
+		@listHeading("Permissions")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), permsActionsBar(v)))
 			@permsTable(v)
 			@kit.Paginator(v.pager())
 		</div>

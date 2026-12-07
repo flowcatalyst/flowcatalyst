@@ -25,7 +25,7 @@ func TestPortalUsersList(t *testing.T) {
 	mustContain(t, body,
 		`<title>Portal Users · FlowCatalyst</title>`,
 		`href="/ui/portal-users" class="fc-nav-item" title="Portal Users" aria-current="page"`,
-		`<h1 class="fc-page-title">Portal Users</h1>`,
+		`<h1 class="sr-only">Portal Users</h1>`,
 		`href="/ui/portal-users?client=clt_acme" aria-selected="true"`, `<span id="pu-client-summary" class="fc-multiselect-summary">Acme Corp</span>`,
 		"Search email or name (starts with)", `name="client" value="clt_acme"`,
 		"ann@acme.test", "Ann &lt;Admin&gt;", "bob@acme.test", "cy@acme.test",

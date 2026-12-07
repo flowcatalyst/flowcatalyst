@@ -66,7 +66,7 @@ func devListPage(rows []devAppRow) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = kit.PageHeader(kit.PageHeaderProps{Title: "Developer Portal", Subtitle: "API documentation and event types for the applications you have access to."}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = listHeading("Developer Portal").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

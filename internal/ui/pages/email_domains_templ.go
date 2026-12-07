@@ -142,7 +142,7 @@ func edmPage(v edmView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kit.PageHeader(kit.PageHeaderProps{Title: "Email Domain Mappings", Subtitle: "Map email domains to identity providers and define user scope.", Actions: edmActions(v)}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = listHeading("Email Domain Mappings").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -150,7 +150,7 @@ func edmPage(v edmView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kit.TableToolbar(v.toolbar()).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = kit.TableToolbar(withActions(v.toolbar(), edmActions(v))).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

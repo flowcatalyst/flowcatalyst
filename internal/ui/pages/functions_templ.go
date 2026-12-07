@@ -231,7 +231,7 @@ func fnsPage(v fnsView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kit.PageHeader(kit.PageHeaderProps{Title: "Functions", Subtitle: "WebAssembly functions the platform stores, versions and runs", Actions: fnsActions(v)}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = listHeading("Functions").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -239,7 +239,7 @@ func fnsPage(v fnsView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kit.TableToolbar(v.toolbar()).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = kit.TableToolbar(withActions(v.toolbar(), fnsActions(v))).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -161,8 +161,8 @@ func TestEventTypesList(t *testing.T) {
 	h := newETHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/event-types"})
 	mustContain(t, body,
-		`<title>Event Types · FlowCatalyst</title>`, `<h1 class="fc-page-title">Event Types</h1>`,
-		"Manage event type definitions and schemas", "Create Event Type", "Sync Platform Events",
+		`<title>Event Types · FlowCatalyst</title>`, `<h1 class="sr-only">Event Types</h1>`,
+		"Create Event Type", "Sync Platform Events",
 		`href="/ui/event-types/export" class="fc-btn fc-btn-outline" download="event-schemas.zip"`,
 		`<span class="fc-code-seg app">orders</span>`, "Order placed", "An order was &lt;b&gt;placed&lt;/b&gt;",
 		`<span title="FINALISING">`, "No schemas",

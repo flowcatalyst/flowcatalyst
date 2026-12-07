@@ -80,9 +80,9 @@ templ edmScopeTag(scope string) {
 
 templ edmPage(v edmView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Email Domain Mappings", Subtitle: "Map email domains to identity providers and define user scope.", Actions: edmActions(v)})
+		@listHeading("Email Domain Mappings")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), edmActions(v)))
 			@edmTable(v)
 			@kit.Paginator(v.pager())
 		</div>

@@ -65,9 +65,9 @@ func (d cliDetail) appsPicker() PickerProps {
 
 templ clientsPage(v clientsView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Clients", Subtitle: "Manage customer clients and their configurations", Actions: clientsActions(v)})
+		@listHeading("Clients")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), clientsActions(v)))
 			@clientsTable(v)
 			@kit.Paginator(v.pager())
 		</div>

@@ -44,13 +44,9 @@ func (v devUsersView) empty() *kit.EmptyStateProps {
 }
 
 templ devUsersPage(v devUsersView) {
-	@kit.PageHeader(kit.PageHeaderProps{
-		Title:    "Developer Users",
-		Subtitle: "Users who can mint a self-service API credential (client_credentials, as themselves) for local testing against a deployed environment",
-		Actions:  devUsersActions(v),
-	})
+	@listHeading("Developer Users")
 	<div class="fc-card-flush">
-		@kit.TableToolbar(v.toolbar())
+		@kit.TableToolbar(withActions(v.toolbar(), devUsersActions(v)))
 		@devUsersTable(v)
 		@kit.Paginator(v.pager())
 	</div>

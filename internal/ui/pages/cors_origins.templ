@@ -50,9 +50,10 @@ func (v corsView) empty() *kit.EmptyStateProps {
 
 templ corsPage(v corsView) {
 	<div>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "CORS Origins", Subtitle: corsAffects + " " + corsCacheNote, Actions: corsActions(v)})
+		@listHeading("CORS Origins")
+		<p class="mb-3 text-sm text-muted-foreground">{ corsAffects } { corsCacheNote }</p>
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), corsActions(v)))
 			@corsTable(v)
 			@kit.Paginator(v.pager())
 		</div>

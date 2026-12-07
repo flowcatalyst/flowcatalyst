@@ -110,7 +110,7 @@ func TestIngestionSetsList(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	body := rec.Body.String()
 	mustContain(t, body,
-		`<title>Ingestion sets · FlowCatalyst</title>`, `<h1 class="fc-page-title">Ingestion sets</h1>`,
+		`<title>Ingestion sets · FlowCatalyst</title>`, `<h1 class="sr-only">Ingestion sets</h1>`,
 		// The read-only note: applying is done with fcdev.
 		"fcdev ingest apply",
 		`href="/ui/ingestion-sets/billing"`, `href="/ui/ingestion-sets/9-ops"`, `id="ing-sets"`,

@@ -172,7 +172,7 @@ func TestRolesList(t *testing.T) {
 	h := newRolesHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/roles"})
 	mustContain(t, body,
-		`<title>Roles · FlowCatalyst</title>`, `<h1 class="fc-page-title">Roles</h1>`, "Manage roles and their permissions",
+		`<title>Roles · FlowCatalyst</title>`, `<h1 class="sr-only">Roles</h1>`,
 		"Create Role", "Sync Platform Roles",
 		`href="/ui/roles/orders:admin"`, "Orders admin", `orders:viewer`, "Runs &lt;b&gt;orders&lt;/b&gt;",
 		// An empty display name falls back to the short name, as the SPA.
@@ -284,7 +284,7 @@ func TestRolesDrawer(t *testing.T) {
 		"orders:sales:order:view", "orders:sales:order:create", `href="/ui/roles/orders:admin/edit"`, ">Edit<", "2026-10-01 09:00:00 UTC", "selRole")
 	// The colon may arrive percent-encoded; the page opens with the drawer.
 	page := h.do(t, rolesManager(), req{target: "/ui/roles/orders%3Aadmin"})
-	mustContain(t, page, "Role Details", `selRole: &#39;rol_1&#39;`, `<h1 class="fc-page-title">Roles</h1>`)
+	mustContain(t, page, "Role Details", `selRole: &#39;rol_1&#39;`, `<h1 class="sr-only">Roles</h1>`)
 	// No edit link for a code-defined role or without role:update.
 	code := h.do(t, rolesManager(), req{target: "/ui/roles/platform:super-admin", datastar: true})
 	mustContain(t, code, "Code-defined", "platform:*:*:*")

@@ -107,13 +107,9 @@ func (v poolsView) drawerSignals() string {
 
 templ poolsPage(v poolsView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Dispatch Pools",
-			Subtitle: "Manage rate limiting and concurrency for dispatch jobs",
-			Actions:  poolsActions(v),
-		})
+		@listHeading("Dispatch Pools")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), poolsActions(v)))
 			@poolsTable(v)
 			@poolsSummary(v)
 		</div>

@@ -8,12 +8,7 @@ import "github.com/flowcatalyst/framework/go/ui/kit"
 // `fcdev ingest apply`.
 templ ingSetsPage(v ingSetsView) {
 	<div>
-		<header class="fc-page-header">
-			<div>
-				<h1 class="fc-page-title">Ingestion sets</h1>
-				<p class="fc-page-subtitle">Definitions kept in files and applied as a whole, and each apply that changed something, with what it was given.</p>
-			</div>
-		</header>
+		@listHeading("Ingestion sets")
 		<div class="flex flex-col gap-3">
 			@kit.Alert(kit.AlertProps{
 				ID: "ing-sets-readonly", Icon: "info", Title: "Sets are applied from their files with fcdev ingest apply.",

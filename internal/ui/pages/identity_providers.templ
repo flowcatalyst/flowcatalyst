@@ -69,9 +69,9 @@ templ idpTypeTag(t string) {
 
 templ idpPage(v idpView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Identity Providers", Subtitle: "Configure external identity providers for federated authentication.", Actions: idpActions(v)})
+		@listHeading("Identity Providers")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), idpActions(v)))
 			@idpTable(v)
 			@kit.Paginator(v.pager())
 		</div>

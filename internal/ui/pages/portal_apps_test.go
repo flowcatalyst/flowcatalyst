@@ -336,7 +336,7 @@ func TestPortalAppsList(t *testing.T) {
 	mustContain(t, body,
 		`<title>Portal Apps · FlowCatalyst</title>`,
 		`href="/ui/portal-apps" class="fc-nav-item" title="Portal Apps" aria-current="page"`,
-		`<h1 class="fc-page-title">Portal Apps</h1>`,
+		`<h1 class="sr-only">Portal Apps</h1>`,
 		`href="/ui/portal-apps?client=clt_acme" aria-selected="true"`, `<span id="pa-client-summary" class="fc-multiselect-summary">Acme Corp</span>`, `Globex &lt;Inc&gt;`,
 		"Customer Portal", "Customer Portal &lt;portal&gt;", `<code class="font-mono text-[13px]">customers</code>`,
 		`client_cust`, `href="/authentication/oauth-clients/oac_1"`, "Not linked",

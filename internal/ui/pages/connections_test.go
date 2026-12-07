@@ -164,7 +164,7 @@ func TestConnectionsList(t *testing.T) {
 	mustContain(t, body,
 		`<title>Connections · FlowCatalyst</title>`,
 		`href="/ui/connections" class="fc-nav-item" title="Connections" aria-current="page"`,
-		`<h1 class="fc-page-title">Connections</h1>`, "Manage webhook connections for event delivery",
+		`<h1 class="sr-only">Connections</h1>`,
 		`href="/ui/connections/new"`, "Create Connection",
 		`id="conns-table"`, `id="conns-summary"`, "3 connections",
 		`Search connections...`, `<option value="PAUSED">Paused</option>`,

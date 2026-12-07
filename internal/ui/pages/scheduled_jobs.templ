@@ -75,9 +75,9 @@ templ sjTags(status string, variant kit.BadgeVariant, running bool) {
 
 templ sjPage(v sjView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Scheduled Jobs", Subtitle: "Cron-triggered webhook jobs", Actions: sjActions(v)})
+		@listHeading("Scheduled Jobs")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), sjActions(v)))
 			@sjTable(v)
 			@kit.Paginator(v.pager())
 		</div>

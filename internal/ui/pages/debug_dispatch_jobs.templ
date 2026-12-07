@@ -8,7 +8,7 @@ import (
 
 templ dbgDjPage(v dbgDjView) {
 	<div data-signals={ v.signals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Raw Dispatch Jobs", Subtitle: "Debug view of the transactional dispatch job store"})
+		@listHeading("Raw Dispatch Jobs")
 		@kit.Alert(kit.AlertProps{
 			Variant: kit.AlertWarn, Icon: "triangle-alert", Title: "Debug view of the raw dispatch jobs table",
 			Description: "This table is write-optimized with minimal indexes, so there is no filtering or paging. For regular queries use the Dispatch Jobs page, which reads the read-optimized projection.",

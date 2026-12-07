@@ -10,10 +10,7 @@ const pushFilterExpr = "@get(el.action, {contentType: 'form', retryMaxCount: 0})
 const pushRecentChange = "el.form.requestSubmit()"
 
 templ pushRecentPage(v pushRecentView) {
-	@kit.PageHeader(kit.PageHeaderProps{
-		Title:    "Recent pushes",
-		Subtitle: "The newest pushes of an application, read from the push log. The data shows only while a trace window is open.",
-	})
+	@listHeading("Recent pushes")
 	@pushTabsNav("recent", v.Gates.Manage)
 	@pushRecentBody(v)
 }

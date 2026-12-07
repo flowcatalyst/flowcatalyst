@@ -13,9 +13,6 @@ func labels(groups []kit.NavGroup) []string {
 	for _, g := range groups {
 		for _, it := range g.Items {
 			out = append(out, g.Label+"/"+it.Label)
-			for _, c := range it.Children {
-				out = append(out, g.Label+"/"+it.Label+"/"+c.Label)
-			}
 		}
 	}
 	return out
@@ -24,7 +21,7 @@ func labels(groups []kit.NavGroup) []string {
 func TestNavigationVisibility(t *testing.T) {
 	admin := &auth.AuthContext{Scope: auth.ScopeAnchor, Roles: []string{"platform:super-admin"}, Permissions: []string{"platform:*:*:*"}}
 	adminNav := labels(Navigation(admin, "/ui/dispatch-pools"))
-	for _, want := range []string{"Overview/Dashboard", "Identity & Access/Roles", "Platform/Settings/Theme", "Messaging/Dispatch Pools"} {
+	for _, want := range []string{"/Dashboard", "Identity & Access/Users", "Identity & Access/Roles", "Settings/Theme", "Mail/Deliveries", "Messaging/Dispatch Pools"} {
 		if !slices.Contains(adminNav, want) {
 			t.Errorf("admin nav lacks %s", want)
 		}
@@ -81,19 +78,80 @@ func TestInitials(t *testing.T) {
 	}
 }
 
-func TestSectionKeys(t *testing.T) {
-	for in, want := range map[string]string{"Identity & Access": "identity-access", "Client Administration": "client-administration", "Overview": "overview"} {
-		if got := sectionKey(in); got != want {
-			t.Errorf("sectionKey(%q) = %q, want %q", in, got, want)
+// The sidebar is two levels: the dashboard at the top level, everything else in
+// a section with its own icon and a key that is unique (the kit's ids, signal
+// and cookie use it). The collapsed sidebar shows a section as its icon alone,
+// so no two sections share one.
+func TestSections(t *testing.T) {
+	admin := &auth.AuthContext{Scope: auth.ScopeAnchor, Permissions: []string{"platform:*:*:*"}, Roles: []string{"r"}}
+	nav := NavigationWith(admin, "", Features{Ingestion: true})
+	if len(nav) == 0 || nav[0].Label != "" || len(nav[0].Items) != 1 || nav[0].Items[0].Label != "Dashboard" {
+		t.Fatalf("the first group should be the dashboard at the top level: %+v", nav[0])
+	}
+	keys, icons := map[string]string{}, map[string]string{}
+	var order []string
+	for _, g := range nav[1:] {
+		if g.Label == "" {
+			t.Errorf("a second group of top-level pages: %+v", g.Items)
+			continue
+		}
+		order = append(order, g.Label)
+		key := kit.NavKey(g)
+		if other, dup := keys[key]; key == "" || dup {
+			t.Errorf("section %q has an empty or duplicate key %q (%q)", g.Label, key, other)
+		}
+		keys[key] = g.Label
+		if other, dup := icons[g.Icon]; g.Icon == "" || dup {
+			t.Errorf("section %q has no icon of its own: %q (%q)", g.Label, g.Icon, other)
+		}
+		icons[g.Icon] = g.Label
+	}
+	want := []string{"Identity & Access", "Client Administration", "Portal", "Platform", "Messaging", "Push", "Mail", "Usage", "Developer", "Settings", "Debug"}
+	if !slices.Equal(order, want) {
+		t.Errorf("sections = %v, want %v", order, want)
+	}
+	if kit.NavKey(kit.NavGroup{Label: "Identity & Access"}) != "identity-access" {
+		t.Error("the section key is the label's slug")
+	}
+}
+
+// The section holding the current page is the one the kit opens on load,
+// whatever the person left open before.
+func TestCurrentPageOpensItsSection(t *testing.T) {
+	admin := &auth.AuthContext{Scope: auth.ScopeAnchor, Permissions: []string{"platform:*:*:*"}, Roles: []string{"r"}}
+	for path, section := range map[string]string{
+		"/ui/mail/deliveries":          "mail",
+		"/ui/push/applications":        "push",
+		"/ui/applications":             "platform",
+		"/ui/platform/settings/theme":  "settings",
+		"/ui/platform/config":          "settings",
+		"/ui/debug/events":             "debug",
+		"/ui/events":                   "messaging",
+		"/ui/usage/quotas":             "usage",
+		"/ui/developer":                "developer",
+		"/ui/dispatch-pools/dpl_1":     "messaging",
+		"/ui/platform/docs/some/page":  "platform",
+		"/ui/dispatch-job-descriptors": "messaging",
+	} {
+		nav := Navigation(admin, path)
+		if got := kit.NavInitialOpen(nav, "identity-access"); got != section {
+			t.Errorf("%s opens %q, want %q", path, got, section)
+		}
+		current := 0
+		for _, g := range nav {
+			for _, it := range g.Items {
+				if it.Current {
+					current++
+				}
+			}
+		}
+		if current != 1 {
+			t.Errorf("%s marks %d entries current, want 1", path, current)
 		}
 	}
-	admin := &auth.AuthContext{Scope: auth.ScopeAnchor, Permissions: []string{"platform:*:*:*"}, Roles: []string{"r"}}
-	seen := map[string]bool{}
-	for _, g := range Navigation(admin, "") {
-		if g.Key == "" || seen[g.Key] {
-			t.Errorf("section %q has empty or duplicate key %q", g.Label, g.Key)
-		}
-		seen[g.Key] = true
+	// The dashboard is in no section: the stored choice stands.
+	if got := kit.NavInitialOpen(Navigation(admin, "/ui/dashboard"), "mail"); got != "mail" {
+		t.Errorf("the dashboard opens %q, want the stored section", got)
 	}
 }
 

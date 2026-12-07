@@ -112,18 +112,11 @@ func (v usrView) title() string {
 	return "Users"
 }
 
-func (v usrView) subtitle() string {
-	if v.Perms.ClientAdmin {
-		return "Manage users for your client"
-	}
-	return "Manage platform users and their access"
-}
-
 templ usrPage(v usrView) {
 	<div data-signals={ v.signals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: v.title(), Subtitle: v.subtitle(), Actions: usrActions(v)})
+		@listHeading(v.title())
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), usrActions(v)))
 			@usrTable(v)
 			@kit.Paginator(v.pager())
 		</div>

@@ -442,7 +442,7 @@ func TestFieldWorkersList(t *testing.T) {
 	mustContain(t, body,
 		`<title>Field Workers · FlowCatalyst</title>`,
 		`href="/ui/field-workers" class="fc-nav-item" title="Field Workers" aria-current="page"`,
-		`<h1 class="fc-page-title">Field Workers</h1>`,
+		`<h1 class="sr-only">Field Workers</h1>`,
 		"ANN", "Ann &lt;Picker&gt;", "BOB",
 		"Soft locked", "Hard locked", "Suspended", "Warehouse", "Transport",
 		`until <time datetime="`,
@@ -497,7 +497,7 @@ func TestFieldWorkerDrawerAndSignIns(t *testing.T) {
 	mustNotContain(t, body, "Older")
 	// A native visit renders the list with the drawer open.
 	body = fieldBody(t, f, ac, req{target: "/ui/field-workers/fwk_ann"})
-	mustContain(t, body, `id="fw-drawer"`, "Sign-in history", `<h1 class="fc-page-title">Field Workers</h1>`)
+	mustContain(t, body, `id="fw-drawer"`, "Sign-in history", `<h1 class="sr-only">Field Workers</h1>`)
 }
 
 func TestFieldWorkerPermissions(t *testing.T) {
@@ -705,7 +705,7 @@ func TestFieldWorkerPinIsShownOnce(t *testing.T) {
 	if native.Code != http.StatusOK || native.Header().Get("Location") != "" || native.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("native reset: status %d Location %q Cache-Control %q", native.Code, native.Header().Get("Location"), native.Header().Get("Cache-Control"))
 	}
-	mustContain(t, native.Body.String(), tempPin, "will not be shown again", `<h1 class="fc-page-title">Field Workers</h1>`)
+	mustContain(t, native.Body.String(), tempPin, "will not be shown again", `<h1 class="sr-only">Field Workers</h1>`)
 	if strings.Contains(native.Header().Get("Set-Cookie"), tempPin) {
 		t.Error("a cookie carries the PIN")
 	}

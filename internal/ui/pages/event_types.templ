@@ -97,13 +97,9 @@ func (v etView) drawerSignals() string {
 
 templ etPage(v etView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Event Types",
-			Subtitle: "Manage event type definitions and schemas",
-			Actions:  etActions(v),
-		})
+		@listHeading("Event Types")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), etActions(v)))
 			@etTable(v)
 			@kit.Paginator(v.pager())
 		</div>

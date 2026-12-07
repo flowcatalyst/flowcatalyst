@@ -155,7 +155,7 @@ func TestFieldWorkerBadgeIsShownOnce(t *testing.T) {
 	if native.Code != http.StatusOK || native.Header().Get("Location") != "" || native.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("native issue: status %d Location %q Cache-Control %q", native.Code, native.Header().Get("Location"), native.Header().Get("Cache-Control"))
 	}
-	mustContain(t, native.Body.String(), `id="fw-badge-reveal"`, `<h1 class="fc-page-title">Field Workers</h1>`, f.lastTokens[0])
+	mustContain(t, native.Body.String(), `id="fw-badge-reveal"`, `<h1 class="sr-only">Field Workers</h1>`, f.lastTokens[0])
 	// Bob had no badge: nothing was cancelled.
 	mustNotContain(t, native.Body.String(), "previous badge has been cancelled")
 	// A refused issue shows no token.
@@ -501,7 +501,7 @@ func TestFieldWorkerSignInCodeIsShownOnce(t *testing.T) {
 	if native.Code != http.StatusOK || native.Header().Get("Location") != "" || native.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("native sign-in-as: status %d Location %q", native.Code, native.Header().Get("Location"))
 	}
-	mustContain(t, native.Body.String(), `id="fw-sign-in-code"`, `<h1 class="fc-page-title">Field Workers</h1>`)
+	mustContain(t, native.Body.String(), `id="fw-sign-in-code"`, `<h1 class="sr-only">Field Workers</h1>`)
 	// A service account may make a code for a test identity.
 	sa := fieldServiceAccount([]string{"clt_acme"}, permFieldWorkerView, permFieldWorkerManage)
 	f.calls = nil

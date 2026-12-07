@@ -57,7 +57,7 @@ func TestRawEventsList(t *testing.T) {
 	store := newRawEvents()
 	ac := cfgUser(permEventViewRaw)
 	body := rawEventsRec(t, store, ac, req{target: "/ui/debug/events"}).Body.String()
-	mustContain(t, body, "Raw Events", "Debug view of the transactional event store", "Showing the 2 most recent raw events",
+	mustContain(t, body, `<h1 class="sr-only">Raw Events</h1>`, "Showing the 2 most recent raw events",
 		"0EVENTID00...", `href="/ui/debug/events/0EVENTID0000001"`, "orders:sales:order:created", "dedup-0EVE...", `value="200" selected`)
 	if got := store.limits[len(store.limits)-1]; got != 200 {
 		t.Errorf("default size %d", got)
@@ -156,7 +156,7 @@ func TestRawDispatchJobsList(t *testing.T) {
 	store := newRawJobs()
 	ac := cfgUser(permDjViewRaw)
 	body := rawJobsRec(t, store, ac, req{target: "/ui/debug/dispatch-jobs"}).Body.String()
-	mustContain(t, body, "Raw Dispatch Jobs", "Debug view of the transactional dispatch job store", "Showing the 2 most recent raw dispatch jobs",
+	mustContain(t, body, `<h1 class="sr-only">Raw Dispatch Jobs</h1>`, "Showing the 2 most recent raw dispatch jobs",
 		"djb_000000...", `href="/ui/debug/dispatch-jobs/djb_000000001"`, "FAILED", "COMPLETED", "1/3", "11 bytes", "idem-01234...")
 	if got := store.limits[0]; got != 200 {
 		t.Errorf("default size %d", got)

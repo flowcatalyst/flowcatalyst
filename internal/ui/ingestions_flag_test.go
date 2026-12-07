@@ -104,7 +104,7 @@ func TestIngestionPagesFollowTheFeatureFlag(t *testing.T) {
 
 	on := ingestionRouter(t, true)
 	rec := do(t, on, req{method: http.MethodGet, target: "/ui/ingestions", session: "admin"})
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<h1 class="fc-page-title">Ingestions</h1>`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<h1 class="sr-only">Ingestions</h1>`) {
 		t.Fatalf("flag on: status %d", rec.Code)
 	}
 	for _, want := range []string{`href="/ui/ingestions" class="fc-nav-item" title="Ingestions" aria-current="page"`, `href="/ui/ingestion-sets"`} {

@@ -87,9 +87,9 @@ templ procTagList(tags []string) {
 templ procsPage(v procsView) {
 	<div data-signals={ v.drawerSignals() }>
 		<script type="module" src={ uiassets.URL("fc-diagram.js") }></script>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Processes", Subtitle: "Workflow documentation — how events, dispatch jobs, and reactive aggregates compose into a business process.", Actions: procsActions(v)})
+		@listHeading("Processes")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), procsActions(v)))
 			@procsTable(v)
 			@kit.Paginator(v.pager())
 		</div>

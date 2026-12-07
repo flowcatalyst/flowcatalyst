@@ -8,16 +8,17 @@ import (
 	"github.com/flowcatalyst/framework/go/ui/kit"
 )
 
-// The sidebar mirrors the SPA's navigation (frontend/src/config/navigation.ts)
-// and its visibility rules (frontend/src/stores/permissions.ts:
-// ROUTE_PERMISSIONS + canSeeScope). Entries not yet ported link to the SPA
-// route; a ported entry links to its /ui page (Ported). Keep this list in
-// step with navigation.ts until the SPA is retired.
+// The sidebar is two levels (the kit's app shell, app-shell.md "Navigation"):
+// pages at the top level, and sections of pages. A section is an accordion
+// entry on the full sidebar and one icon with a fly-out on the collapsed one,
+// so every page is reachable in both. Entries keep the SPA's routes
+// (frontend/src/config/navigation.ts) and its visibility rules
+// (frontend/src/stores/permissions.ts: ROUTE_PERMISSIONS + canSeeScope); an
+// entry not yet ported links to the SPA route, a ported one to its /ui page.
 //
-// Icons: the Lucide counterpart of each PrimeIcon in navigation.ts (pi-home →
-// house, pi-th-large → layout-grid, pi-sitemap → network, pi-bolt → zap, ...).
-// Every name must be in the kit sprite (assets_test.go checks every icon
-// the UI names).
+// Icons are Lucide names; every one must be in the kit sprite (assets_test.go
+// checks every icon the UI names). A section's icon is the only thing the
+// collapsed sidebar shows of it, so no two sections share one.
 
 type navEntry struct {
 	label string
@@ -29,13 +30,14 @@ type navEntry struct {
 	// scope restricts the entry to anchor or client users ("" = everyone).
 	scope string
 	// feature is the platform feature the entry needs ("" = none).
-	feature  string
-	children []navEntry
+	feature string
 }
 
+// navSection is a run of the sidebar: with a label a section, without one
+// pages at the top level.
 type navSection struct {
-	label   string
-	entries []navEntry
+	label, icon string
+	entries     []navEntry
 }
 
 const (
@@ -73,11 +75,11 @@ func (f Features) has(feature string) bool {
 }
 
 var navigation = []navSection{
-	{"Overview", []navEntry{
+	{entries: []navEntry{
 		{label: "Dashboard", icon: "house", spa: "/dashboard", ui: "/ui/dashboard", permission: "platform:*:*:*", scope: scopeAnchor},
 	}},
-	{"Identity & Access", []navEntry{
-		{label: "User Management", icon: "users", spa: "/users", ui: "/ui/users", permission: "platform:iam:user:view", scope: scopeAnchor},
+	{label: "Identity & Access", icon: "users", entries: []navEntry{
+		{label: "Users", icon: "users", spa: "/users", ui: "/ui/users", permission: "platform:iam:user:view", scope: scopeAnchor},
 		{label: "Service Accounts", icon: "server", spa: "/identity/service-accounts", ui: "/ui/service-accounts", permission: "platform:iam:service-account:view"},
 		{label: "Developer Users", icon: "code", spa: "/identity/developer-users", ui: "/ui/developer-users", scope: scopeAnchor},
 		{label: "Identity Providers", icon: "id-card", spa: "/authentication/identity-providers", ui: "/ui/identity-providers", permission: "platform:iam:identity-provider:view"},
@@ -89,15 +91,15 @@ var navigation = []navSection{
 		{label: "Roles", icon: "shield", spa: "/authorization/roles", ui: "/ui/roles", permission: "platform:iam:role:view", scope: scopeAnchor},
 		{label: "Permissions", icon: "lock", spa: "/authorization/permissions", ui: "/ui/permissions", permission: "platform:iam:permission:view", scope: scopeAnchor},
 	}},
-	{"Client Administration", []navEntry{
+	{label: "Client Administration", icon: "building-2", entries: []navEntry{
 		{label: "User Management", icon: "users", spa: "/client-administration/users", ui: "/ui/users", permission: "platform:iam:user:view", scope: scopeClient},
 		{label: "Reset Approvals", icon: "shield", spa: "/authentication/reset-approvals", ui: "/ui/reset-approvals", permission: "platform:iam:user:update"},
 	}},
-	{"Portal", []navEntry{
+	{label: "Portal", icon: "globe", entries: []navEntry{
 		{label: "Portal Apps", icon: "app-window", spa: "/identity/portal-apps", ui: "/ui/portal-apps", permission: "platform:iam:portal-user:view"},
 		{label: "Portal Users", icon: "globe", spa: "/identity/portal-users", ui: "/ui/portal-users", permission: "platform:iam:portal-user:view"},
 	}},
-	{"Platform", []navEntry{
+	{label: "Platform", icon: "layout-grid", entries: []navEntry{
 		{label: "Applications", icon: "layout-grid", spa: "/applications", ui: "/ui/applications", permission: "platform:admin:application:view"},
 		{label: "Clients", icon: "building-2", spa: "/clients", ui: "/ui/clients", permission: "platform:admin:client:view"},
 		{label: "Ingestions", icon: "download", ui: "/ui/ingestions", permission: "platform:ingestion:ingestion:view", feature: featureIngestion},
@@ -106,35 +108,8 @@ var navigation = []navSection{
 		{label: "Audit Log", icon: "history", spa: "/platform/audit-log", ui: "/ui/audit-log", permission: "platform:admin:audit:view"},
 		{label: "Documentation", icon: "book-open", spa: "/platform/docs", ui: "/ui/platform/docs", scope: scopeAnchor},
 		{label: "Login Attempts", icon: "log-in", spa: "/platform/login-attempts", ui: "/ui/login-attempts", permission: "platform:admin:login-attempt:view"},
-		{label: "Push", icon: "zap", children: []navEntry{
-			{label: "Applications", icon: "layout-grid", ui: "/ui/push/applications", permission: pushViewPerms, scope: scopeAnchor},
-			{label: "Live", icon: "zap", ui: "/ui/push/live", permission: pushViewPerms, scope: scopeAnchor},
-			{label: "Recent pushes", icon: "history", ui: "/ui/push/recent", permission: pushViewPerms, scope: scopeAnchor},
-			{label: "Test send", icon: "send", ui: "/ui/push/test", permission: "platform:admin:push:manage", scope: scopeAnchor},
-		}},
-		{label: "Usage", icon: "database", children: []navEntry{
-			{label: "Statements", icon: "list", ui: "/ui/usage/statements", permission: usageViewPerms, scope: scopeAnchor},
-			{label: "Quotas", icon: "shield-check", ui: "/ui/usage/quotas", permission: usageViewPerms, scope: scopeAnchor},
-		}},
-		{label: "Mail", icon: "mail", children: []navEntry{
-			{label: "Deliveries", icon: "send", ui: "/ui/mail/deliveries", permission: mailViewPerms, scope: scopeAnchor},
-			{label: "Types", icon: "tag", ui: "/ui/mail/types", permission: mailViewPerms, scope: scopeAnchor},
-			{label: "Limits", icon: "shield-check", ui: "/ui/mail/limits", permission: mailViewPerms, scope: scopeAnchor},
-			{label: "Pauses", icon: "pause", ui: "/ui/mail/pauses", permission: mailViewPerms, scope: scopeAnchor},
-			{label: "Senders and domains", icon: "mail", ui: "/ui/mail/senders", permission: mailViewPerms, scope: scopeAnchor},
-			{label: "Suppressions", icon: "ban", ui: "/ui/mail/suppressions", permission: mailViewPerms, scope: scopeAnchor},
-		}},
-		{label: "Settings", icon: "settings", children: []navEntry{
-			{label: "Theme", icon: "palette", spa: "/platform/settings/theme", ui: "/ui/platform/settings/theme", permission: "platform:admin:settings:view"},
-			{label: "Names", icon: "tag", spa: "/platform/settings/names", ui: "/ui/platform/settings/names", permission: "platform:admin:settings:view"},
-			{label: "Configuration", icon: "list", spa: "/platform/settings/config", ui: "/ui/platform/config", permission: "platform:admin:config:view"},
-		}},
-		{label: "Debug", icon: "wrench", children: []navEntry{
-			{label: "Raw Events", icon: "database", spa: "/platform/debug/events", ui: "/ui/debug/events", permission: "platform:messaging:event:view-raw"},
-			{label: "Raw Dispatch Jobs", icon: "database", spa: "/platform/debug/dispatch-jobs", ui: "/ui/debug/dispatch-jobs", permission: "platform:messaging:dispatch-job:view-raw"},
-		}},
 	}},
-	{"Messaging", []navEntry{
+	{label: "Messaging", icon: "inbox", entries: []navEntry{
 		{label: "Events", icon: "inbox", spa: "/events", ui: "/ui/events", permission: "platform:messaging:event:view"},
 		{label: "Event Types", icon: "zap", spa: "/event-types", ui: "/ui/event-types", permission: "platform:messaging:event-type:view"},
 		{label: "Subscriptions", icon: "bell", spa: "/subscriptions", ui: "/ui/subscriptions", permission: "platform:messaging:subscription:view"},
@@ -145,9 +120,36 @@ var navigation = []navSection{
 		{label: "Job Descriptors", icon: "tag", ui: "/ui/dispatch-job-descriptors", permission: "platform:messaging:dispatch-job-descriptor:view"},
 		{label: "Scheduled Jobs", icon: "clock", spa: "/scheduled-jobs", ui: "/ui/scheduled-jobs", permission: "platform:messaging:scheduled-job:view"},
 	}},
-	{"Developer", []navEntry{
+	{label: "Push", icon: "zap", entries: []navEntry{
+		{label: "Applications", icon: "layout-grid", ui: "/ui/push/applications", permission: pushViewPerms, scope: scopeAnchor},
+		{label: "Live", icon: "zap", ui: "/ui/push/live", permission: pushViewPerms, scope: scopeAnchor},
+		{label: "Recent pushes", icon: "history", ui: "/ui/push/recent", permission: pushViewPerms, scope: scopeAnchor},
+		{label: "Test send", icon: "send", ui: "/ui/push/test", permission: "platform:admin:push:manage", scope: scopeAnchor},
+	}},
+	{label: "Mail", icon: "mail", entries: []navEntry{
+		{label: "Deliveries", icon: "send", ui: "/ui/mail/deliveries", permission: mailViewPerms, scope: scopeAnchor},
+		{label: "Types", icon: "tag", ui: "/ui/mail/types", permission: mailViewPerms, scope: scopeAnchor},
+		{label: "Limits", icon: "shield-check", ui: "/ui/mail/limits", permission: mailViewPerms, scope: scopeAnchor},
+		{label: "Pauses", icon: "pause", ui: "/ui/mail/pauses", permission: mailViewPerms, scope: scopeAnchor},
+		{label: "Senders and domains", icon: "mail", ui: "/ui/mail/senders", permission: mailViewPerms, scope: scopeAnchor},
+		{label: "Suppressions", icon: "ban", ui: "/ui/mail/suppressions", permission: mailViewPerms, scope: scopeAnchor},
+	}},
+	{label: "Usage", icon: "database", entries: []navEntry{
+		{label: "Statements", icon: "list", ui: "/ui/usage/statements", permission: usageViewPerms, scope: scopeAnchor},
+		{label: "Quotas", icon: "shield-check", ui: "/ui/usage/quotas", permission: usageViewPerms, scope: scopeAnchor},
+	}},
+	{label: "Developer", icon: "code", entries: []navEntry{
 		{label: "Applications", icon: "book-open", spa: "/developer", ui: "/ui/developer", permission: "platform:developer:application-openapi:view"},
 		{label: "Processes", icon: "network", spa: "/processes", ui: "/ui/processes", permission: "platform:messaging:process:view"},
+	}},
+	{label: "Settings", icon: "settings", entries: []navEntry{
+		{label: "Theme", icon: "palette", spa: "/platform/settings/theme", ui: "/ui/platform/settings/theme", permission: "platform:admin:settings:view"},
+		{label: "Names", icon: "tag", spa: "/platform/settings/names", ui: "/ui/platform/settings/names", permission: "platform:admin:settings:view"},
+		{label: "Configuration", icon: "list", spa: "/platform/settings/config", ui: "/ui/platform/config", permission: "platform:admin:config:view"},
+	}},
+	{label: "Debug", icon: "wrench", entries: []navEntry{
+		{label: "Raw Events", icon: "database", spa: "/platform/debug/events", ui: "/ui/debug/events", permission: "platform:messaging:event:view-raw"},
+		{label: "Raw Dispatch Jobs", icon: "database", spa: "/platform/debug/dispatch-jobs", ui: "/ui/debug/dispatch-jobs", permission: "platform:messaging:dispatch-job:view-raw"},
 	}},
 }
 
@@ -194,56 +196,22 @@ func Navigation(ac *auth.AuthContext, currentPath string) []kit.NavGroup {
 }
 
 // NavigationWith is Navigation with the platform features that are on: an
-// entry that needs a feature is absent without it.
+// entry that needs a feature is absent without it. A section with no entry the
+// caller may see is dropped.
 func NavigationWith(ac *auth.AuthContext, currentPath string, features Features) []kit.NavGroup {
 	var out []kit.NavGroup
 	for _, sec := range navigation {
 		var items []kit.NavItem
 		for _, e := range sec.entries {
-			if len(e.children) > 0 {
-				var kids []kit.NavItem
-				open := false
-				for _, c := range e.children {
-					if !c.visible(ac, features) {
-						continue
-					}
-					cur := c.isCurrent(currentPath)
-					open = open || cur
-					kids = append(kids, kit.NavItem{Label: c.label, Href: c.href(), Icon: c.icon, Current: cur})
-				}
-				if len(kids) > 0 && e.visible(ac, features) {
-					items = append(items, kit.NavItem{Label: e.label, Icon: e.icon, Open: open, Children: kids})
-				}
-				continue
-			}
 			if e.visible(ac, features) {
 				items = append(items, kit.NavItem{Label: e.label, Href: e.href(), Icon: e.icon, Current: e.isCurrent(currentPath)})
 			}
 		}
 		if len(items) > 0 {
-			out = append(out, kit.NavGroup{Label: sec.label, Key: sectionKey(sec.label), Items: items})
+			out = append(out, kit.NavGroup{Label: sec.label, Icon: sec.icon, Items: items})
 		}
 	}
 	return out
-}
-
-// sectionKey is the stable slug that identifies a section in the viewer's
-// stored collapsed-section list ("Identity & Access" -> "identity-access").
-func sectionKey(label string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(label) {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
-			if dash && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			dash = false
-			b.WriteRune(r)
-		} else {
-			dash = true
-		}
-	}
-	return b.String()
 }
 
 // The pages /ui/ prefers to open, in order: the dashboard, then the page /ui/
@@ -267,19 +235,17 @@ func landing(groups []kit.NavGroup) string {
 	first, pools := "", false
 	for _, g := range groups {
 		for _, it := range g.Items {
-			for _, c := range append([]kit.NavItem{it}, it.Children...) {
-				if !strings.HasPrefix(c.Href, "/ui/") {
-					continue
-				}
-				switch c.Href {
-				case landingDashboard:
-					return landingDashboard
-				case landingPools:
-					pools = true
-				}
-				if first == "" {
-					first = c.Href
-				}
+			if !strings.HasPrefix(it.Href, "/ui/") {
+				continue
+			}
+			switch it.Href {
+			case landingDashboard:
+				return landingDashboard
+			case landingPools:
+				pools = true
+			}
+			if first == "" {
+				first = it.Href
 			}
 		}
 	}

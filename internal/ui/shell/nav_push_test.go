@@ -17,13 +17,13 @@ func TestPushNavigationNeedsAnchorAndThePermissions(t *testing.T) {
 	pushLabels := func(ac *auth.AuthContext) []string {
 		var out []string
 		for _, l := range labels(Navigation(ac, "")) {
-			if len(l) > 0 && slices.Contains([]string{"Platform/Push/Applications", "Platform/Push/Live", "Platform/Push/Recent pushes", "Platform/Push/Test send"}, l) {
+			if len(l) > 0 && slices.Contains([]string{"Push/Applications", "Push/Live", "Push/Recent pushes", "Push/Test send"}, l) {
 				out = append(out, l)
 			}
 		}
 		return out
 	}
-	all := []string{"Platform/Push/Applications", "Platform/Push/Live", "Platform/Push/Recent pushes", "Platform/Push/Test send"}
+	all := []string{"Push/Applications", "Push/Live", "Push/Recent pushes", "Push/Test send"}
 	read := all[:3]
 
 	if got := pushLabels(anchor("platform:*:*:*")); !slices.Equal(got, all) {

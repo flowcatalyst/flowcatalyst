@@ -97,15 +97,14 @@ func (s *Shell) render(w http.ResponseWriter, r *http.Request, status int, page 
 		Brand:         brand.Logo,
 		LogoHref:      "/ui/",
 		Nav:           NavigationWith(ac, page.Path, s.Features),
+		NavOpen:       kit.NavOpenFromRequest(r),
+		NavScroll:     kit.NavScrollFromRequest(r),
 		User:          s.user(r.Context(), ac),
 		Version:       orDev(s.Version),
 		ProfileHref:   ProfilePath,
 		SignOutAction: SignOutPath,
 	}
-	collapsed := false
-	if c, err := r.Cookie(kit.SidebarCookie); err == nil && c.Value == "collapsed" {
-		collapsed = true
-	}
+	collapsed := kit.SidebarCollapsed(r)
 	flashes := s.takeFlash(w, r)
 	theme := resolveTheme(r)
 	props.Theme = theme.choice

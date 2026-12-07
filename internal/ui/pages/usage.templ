@@ -6,10 +6,7 @@ import (
 )
 
 templ usageQuotasPage(v usageQuotasView) {
-	@kit.PageHeader(kit.PageHeaderProps{
-		Title:    "Usage quotas",
-		Subtitle: "What a client may use of a meter per UTC hour, day and month. Applications check a quota before the work; recording usage never fails because of one.",
-	})
+	@listHeading("Usage quotas")
 	if v.Error != "" {
 		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Error, Class: "mb-4"})
 	}

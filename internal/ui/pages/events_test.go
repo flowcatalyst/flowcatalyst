@@ -103,7 +103,7 @@ const evViewPermTest = "platform:messaging:event:view"
 func TestEventsList(t *testing.T) {
 	store := newEvStore()
 	body := evRec(t, store, anchorAdmin(), req{target: "/ui/events"}).Body.String()
-	mustContain(t, body, "<title>Events · FlowCatalyst</title>", "Browse events from the event store",
+	mustContain(t, body, "<title>Events · FlowCatalyst</title>", `<h1 class="sr-only">Events</h1>`,
 		`href="/ui/events/0EVENTID0000001"`, ">0EVENTID00...<", `title="0EVENTID0000001"`, "fc-tag-info", "orders:sales:order:created",
 		"orders-service", "order/42", `title="clt_1">clt_1<`, `datetime="2026-10-06T08:29:00Z"`, "Showing the 3 most recent events",
 		`id="ev-filter-types-field"`, `value="crm"`, `name="size"`, `href="/ui/events" class="fc-nav-item" title="Events" aria-current="page"`)

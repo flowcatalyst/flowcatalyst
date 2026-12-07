@@ -1,0 +1,33 @@
+package pages
+
+import "github.com/flowcatalyst/framework/go/ui/kit"
+
+// A list page (a sidebar entry whose main content is a table or card list)
+// has no visible title and no subtitle: the selected sidebar entry and the
+// browser tab name it. It keeps one h1 for screen-reader navigation, hidden
+// from sight, and its header buttons sit at the right end of the toolbar.
+// Every other page keeps kit.PageHeader. See docs/ui/README.md.
+
+// listHeading is the hidden h1 of a list page.
+templ listHeading(title string) {
+	<h1 class="sr-only">{ title }</h1>
+}
+
+// withActions is the toolbar with the page's buttons at its right end. Call it
+// in the page template only: a handler that patches the toolbar by itself
+// must keep rendering the bare form, so it never calls this.
+func withActions(tb kit.TableToolbarProps, actions templ.Component) kit.TableToolbarProps {
+	tb.Actions = actions
+	return tb
+}
+
+// listActionsRow holds the page's buttons at the top of a list card that has
+// no toolbar of its own.
+templ listActionsRow(actions templ.Component) {
+	<div class="fc-toolbar-row">
+		<div class="flex-1"></div>
+		<div class="fc-toolbar-actions">
+			@actions
+		</div>
+	</div>
+}

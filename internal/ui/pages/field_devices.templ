@@ -60,17 +60,16 @@ func (v fieldDevicesView) newHref() string {
 
 templ fieldDevicesPage(v fieldDevicesView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Field Devices",
-			Subtitle: "Devices enrolled for a client's field apps. Enrolment is optional: a worker can sign in from any device with a worker code and PIN, unless the client's policy requires an enrolled device. Enrolling adds a device record you can restrict to applications, suspend or revoke, and biometric unlock on a personal device.",
-			Actions:  fieldDevicesActions(v),
-		})
+		@listHeading("Field Devices")
+		<p class="mb-3 text-sm text-muted-foreground">Enrolment is optional: a worker can sign in from any device with a worker code and PIN, unless the client's policy requires an enrolled device. Enrolling adds a device record you can restrict to applications, suspend or revoke, and biometric unlock on a personal device.</p>
 		<div class="mb-4">
 			@kit.SearchSelect(v.clientSelect())
 		</div>
 		<div class="fc-card-flush">
 			if v.Client != "" {
-				@kit.TableToolbar(v.toolbar())
+				@kit.TableToolbar(withActions(v.toolbar(), fieldDevicesActions(v)))
+			} else {
+				@listActionsRow(fieldDevicesActions(v))
 			}
 			@fieldDevicesRegion(v)
 			if v.Client != "" {

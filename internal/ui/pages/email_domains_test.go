@@ -140,7 +140,7 @@ const (
 func TestEmailDomainsList(t *testing.T) {
 	h := newEdmHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/email-domains"})
-	mustContain(t, body, `<title>Email Domains · FlowCatalyst</title>`, "Map email domains to identity providers and define user scope.", "Add Domain Mapping",
+	mustContain(t, body, `<title>Email Domains · FlowCatalyst</title>`, `<h1 class="sr-only">Email Domain Mappings</h1>`, "Add Domain Mapping",
 		`href="/ui/email-domains/new"`, "acme.com", "Entra &lt;ID&gt;", ">ANCHOR<", ">PARTNER<", ">CLIENT<", "Acme &lt;Corp&gt;", "Unknown",
 		"Showing 1 to 4 of 4 email domain mappings", `<dialog id="edm-delete"`, `<aside id="edm-drawer"`, `Filter by provider name`, `<option value="PARTNER">Partner</option>`)
 	mustContain(t, body, `href="/ui/email-domains" class="fc-nav-item" title="Email Domains" aria-current="page"`)

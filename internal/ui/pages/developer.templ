@@ -17,7 +17,7 @@ templ devStatusTag(status string) {
 
 // ── applications list ──────────────────────────────────────────────────
 templ devListPage(rows []devAppRow) {
-	@kit.PageHeader(kit.PageHeaderProps{Title: "Developer Portal", Subtitle: "API documentation and event types for the applications you have access to."})
+	@listHeading("Developer Portal")
 	<div class="fc-card-flush">
 		@kit.DataTable(kit.DataTableProps{
 			ID: "dev-apps-table", BodyID: "dev-apps-rows",

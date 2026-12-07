@@ -430,7 +430,7 @@ func TestUsersListRendersTheSPAsColumns(t *testing.T) {
 	h := newUsrHarness()
 	body := usrBody(t, h.do(t, anchorAdmin(), req{target: "/ui/users"}))
 	mustContain(t, body,
-		"Manage platform users and their access", "Search by name or email...",
+		`<h1 class="sr-only">Users</h1>`, "Search by name or email...",
 		`href="/ui/users/prn_2"`, "Bob &lt;Builder&gt;", "bob@acme.test",
 		// The SPA's type tags, client cell and role tags.
 		"Anchor", "Partner", "All Clients", "Acme Corp", "approver", "+1 more",
@@ -482,8 +482,8 @@ func TestUsersListPermissionAndScope(t *testing.T) {
 	// no client filter with one client.
 	ca := usrClientAdmin(usrPermView, usrPermCreate, usrPermUpdate)
 	body = usrBody(t, h.do(t, ca, req{target: "/ui/users"}))
-	mustContain(t, body, "User Management", "Manage users for your client", `href="/ui/users/new"`, `href="/ui/users/import"`)
-	mustNotContain(t, body, ">Type<", `name="client"`, "Manage platform users and their access")
+	mustContain(t, body, "User Management", `<h1 class="sr-only">User Management</h1>`, `href="/ui/users/new"`, `href="/ui/users/import"`)
+	mustNotContain(t, body, ">Type<", `name="client"`, `<h1 class="sr-only">Users</h1>`)
 }
 
 // ── drawer ─────────────────────────────────────────────────────────────

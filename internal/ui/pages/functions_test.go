@@ -353,7 +353,7 @@ func TestFunctionsListRendersInsideTheShell(t *testing.T) {
 	mustContain(t, body,
 		`<title>Functions · FlowCatalyst</title>`,
 		`href="/ui/functions" class="fc-nav-item" title="Functions" aria-current="page"`,
-		`<h1 class="fc-page-title">Functions</h1>`,
+		`<h1 class="sr-only">Functions</h1>`,
 		`href="/ui/functions/new"`,
 		`id="fns-list"`, `id="fns-table"`, `id="fns-rows"`,
 		`billing.invoice-pdf`, `acme.orders`, `acme.feed`,

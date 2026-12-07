@@ -161,6 +161,29 @@ flash key. Failures follow "Datastar errors" below. POST routes are mounted behi
 reads, so a field read afterwards is silently empty (found in the browser: the drawer did not
 refresh after an action; `httptest` does not reproduce it).
 
+### Page headers
+
+A list page is a page reached from a sidebar entry whose main content is a table or a card
+list (a toolbar, a table and a pager in `fc-card-flush`). It has no visible title and no
+subtitle: the selected sidebar entry and the browser tab name it.
+
+- The page starts with `@listHeading("Roles")`, a hidden `<h1 class="sr-only">`. Every page has
+  exactly one `h1`, and the rule lives in that one helper (`list_heading.templ`).
+- The header's buttons go in the toolbar's `Actions` slot, at its right end, the primary button
+  last: `@kit.TableToolbar(withActions(v.toolbar(), rolesActions(v)))`. Keep the ids on the
+  actions, because live patches target them. Call `withActions` in the page template only. A
+  handler that patches the toolbar on its own keeps rendering the bare `v.toolbar()`.
+- A list page with buttons and no toolbar puts `@listActionsRow(actions)` at the top of the card.
+- A subtitle stays only when it tells the person something they must know to use the page (a
+  warning or a rule about the data). Then it is `<p class="mb-3 text-sm text-muted-foreground">`
+  above the card. A description of what the page is for is dropped.
+- Every other page keeps `kit.PageHeader`: the dashboard, the profile, a detail page, a form
+  page, a settings page, the documentation, the sign-in pages and the error pages, and anything
+  in a drawer or a dialog. A header that carries more than buttons (tags, a back link) stays too.
+
+`TestListPagesHaveOnlyAHiddenHeading` walks the sidebar an administrator sees. A new sidebar
+page must be added to its `listPages` (a list) or `headerPages` (not a list, with the reason).
+
 ### Forms and actions (dispatch pools is the reference; connections follows it)
 
 | URL | GET (navigation) | GET (Datastar) | POST |
@@ -285,6 +308,17 @@ dismissed and are `role="alert"`. The fallback shows at most one message of each
   script being allowed: in system mode a browser's first page (and the first page after the OS
   scheme changes) renders light and turns dark when Datastar runs; every later page is right on
   first paint (`TestResolveTheme`, `TestPageRendersTheThemeAndTheMobileShell`).
+- **Sidebar** (`internal/ui/shell/nav.go`; the kit's `app-shell.md`, "Navigation"): two levels.
+  The Dashboard is a page at the top level; every other page is in a section (Identity & Access,
+  Client Administration, Portal, Platform, Messaging, Push, Mail, Usage, Developer, Settings,
+  Debug). One section is open at a time: the one holding the current page, else the one the
+  person last left open (cookie `fc_nav`), else the first. On the collapsed sidebar a section
+  is its icon, which opens a fly-out of its pages, so each section has an icon of its own
+  (`TestSections`). A page belongs in a section; there is no third level. The server renders the
+  open section, the collapsed class and the navigation's scroll offset (cookie `fc_nav_scroll`)
+  into the page (`kit.NavOpenFromRequest`, `kit.NavScrollFromRequest`, and `kit.HTMLAttrs`
+  joining the theme's and the shell's `<html>` attributes), so nothing moves when a page loads
+  and the entry just clicked stays where it was.
 - **Narrow screens** (< 768px): the kit's top bar and off-canvas sidebar (`$sidebarMobileOpen`, always
   closed on load); collapse applies only on wide screens. Tables scroll inside their card; the
   page itself has no horizontal scroll at 390px (checked in headless Chrome, both pages, light and
@@ -720,8 +754,9 @@ change (spec, Props table, gallery, fixtures, a new `go/ui` tag), then `go get` 
 1. `internal/ui/pages/<area>.go` (struct, `Mount`, handler as above) and `<area>.templ`.
 2. Mount it in `internal/ui/ui.go`; add its dependency to `ui.Config` and pass it in
    `internal/server/wire_ui.go`.
-3. In `internal/ui/shell/nav.go` set the entry's `ui` path, so the sidebar links to the new page
-   (only `/ui`'s own sidebar changes; the SPA is not touched).
+3. In `internal/ui/shell/nav.go` add the entry to its section (or set its `ui` path), so the
+   sidebar links to the new page (only `/ui`'s own sidebar changes; the SPA is not touched), and
+   add the page to `listPages` or `headerPages` in `list_pages_test.go` (Page headers, above).
 4. A handler test with a fake repository (full page, Datastar patches, permission denied,
    client scoping); see `dispatch_pools_test.go`.
 5. `make ui-generate ui-kit-sync` (new Tailwind classes need the stylesheet rebuilt), then

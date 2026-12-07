@@ -89,8 +89,8 @@ github.com/fergusstrange/embedded-postgres v1.34.0 h1:c6RKhPKFsLVU+Tdxsx8q0UxCHs
 github.com/fergusstrange/embedded-postgres v1.34.0/go.mod h1:w0YvnCgf19o6tskInrOOACtnqfVlOvluz3hlNLY7tRk=
 github.com/flowcatalyst/framework/go v0.5.0 h1:saWOXheVanl9cN6Baj1cv8v+wcPm3zMQpn15sesNa1I=
 github.com/flowcatalyst/framework/go v0.5.0/go.mod h1:Ro8AqQXqyyoqC7tNztNDnE7R7TSw3M45I4+hMlxEdqY=
-github.com/flowcatalyst/framework/go/ui v0.9.0 h1:4UcFWKdrrZZ+tIJVssoCUcpahTztTSo2tSX7sLSSpCg=
-github.com/flowcatalyst/framework/go/ui v0.9.0/go.mod h1:BxfjPeClqpMsKr3nySpANrrrWShdGfQnKgpjPlkMluQ=
+github.com/flowcatalyst/framework/go/ui v0.10.0 h1:jbQNSr/lva0IoMx0UY4sJJk3dDfiK2MYaCHIcD1I65M=
+github.com/flowcatalyst/framework/go/ui v0.10.0/go.mod h1:BxfjPeClqpMsKr3nySpANrrrWShdGfQnKgpjPlkMluQ=
 github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/fxamacker/cbor/v2 v2.9.6 h1:NHZPxuUjJXQjX9itA785y/5NKSlI4HQ+S7noZsmI7hs=

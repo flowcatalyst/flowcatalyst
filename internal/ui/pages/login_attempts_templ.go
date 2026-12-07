@@ -95,11 +95,11 @@ func loginPage(v loginView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kit.PageHeader(kit.PageHeaderProps{Title: "Login Attempts", Subtitle: "Authentication attempt history for users and service accounts"}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = listHeading("Login Attempts").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<p class=\"-mt-4 mb-4 max-w-4xl text-xs text-muted-foreground\">SSO sign-ins appear when the platform accepts or refuses the identity provider's response. Failures at the identity provider itself (wrong password, MFA) are only in that provider's logs.</p><div class=\"fc-card-flush\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<p class=\"mb-3 text-sm text-muted-foreground\">SSO sign-ins appear when the platform accepts or refuses the identity provider's response. Failures at the identity provider itself (wrong password, MFA) are only in that provider's logs.</p><div class=\"fc-card-flush\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

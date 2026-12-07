@@ -100,7 +100,8 @@ const (
 
 	djdLiveGet = "@get('/ui/dispatch-job-descriptors', {contentType: 'form'})"
 
-	djdAbout = "Names for dispatch job codes. A job raised by a subscription shows the subscription's name; any other job shows the name catalogued here for its code."
+	// djdAbout is the rule a person needs to use the page: when a name catalogued here is shown.
+	djdAbout = "A job raised by a subscription shows the subscription's name; any other job shows the name catalogued here for its code."
 )
 
 var djdList = &listSpec{

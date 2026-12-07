@@ -81,17 +81,15 @@ func (v fieldWorkersView) newHref() string {
 
 templ fieldWorkersPage(v fieldWorkersView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Field Workers",
-			Subtitle: "Drivers, pickers and yard staff who sign in to a client's field apps with a worker code and PIN. A separate population from platform users and portal users.",
-			Actions:  fieldWorkersActions(v),
-		})
+		@listHeading("Field Workers")
 		<div class="mb-4">
 			@kit.SearchSelect(v.clientSelect())
 		</div>
 		<div class="fc-card-flush">
 			if v.Client != "" {
-				@kit.TableToolbar(v.toolbar())
+				@kit.TableToolbar(withActions(v.toolbar(), fieldWorkersActions(v)))
+			} else {
+				@listActionsRow(fieldWorkersActions(v))
 			}
 			@fieldWorkersRegion(v)
 			if v.Client != "" {

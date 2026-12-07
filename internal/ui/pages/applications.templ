@@ -80,9 +80,9 @@ templ appActiveTag(active bool) {
 
 templ appsPage(v appsView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Applications", Subtitle: "Manage applications in the platform ecosystem", Actions: appsActions(v)})
+		@listHeading("Applications")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), appsActions(v)))
 			@appsTable(v)
 			@kit.Paginator(v.pager())
 		</div>

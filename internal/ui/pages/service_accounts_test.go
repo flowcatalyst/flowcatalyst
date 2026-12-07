@@ -243,7 +243,7 @@ const (
 func TestServiceAccountsList(t *testing.T) {
 	h := newSAHarness()
 	body := h.do(t, saAdmin(), req{target: "/ui/service-accounts"})
-	mustContain(t, body, `<title>Service Accounts · FlowCatalyst</title>`, "Manage service accounts and webhook credentials", "Add Service Account",
+	mustContain(t, body, `<title>Service Accounts · FlowCatalyst</title>`, `<h1 class="sr-only">Service Accounts</h1>`, "Add Service Account",
 		"Orders &lt;service&gt;", `<code class="font-mono text-[13px]">orders-svc</code>`, ">BEARER_TOKEN<", ">Inactive<",
 		"Acme &lt;Corp&gt;", ">All<", "Showing 1 to 3 of 3 service accounts", `href="/ui/service-accounts/new"`,
 		`<dialog id="sa-regen-token"`, `<dialog id="sa-delete"`, `data-signals="{selSa: &#39;&#39;}"`)

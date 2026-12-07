@@ -20,10 +20,7 @@ templ pushTabsC(active string, tabs []pushTab) {
 }
 
 templ pushAppsPage(v pushAppsView) {
-	@kit.PageHeader(kit.PageHeaderProps{
-		Title:    "Push applications",
-		Subtitle: "The applications that use the push gateway: what they synced, and the limits the operator set.",
-	})
+	@listHeading("Push applications")
 	@pushTabsNav("applications", v.Gates.Manage)
 	if v.Error != "" {
 		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Error, Class: "mb-4"})

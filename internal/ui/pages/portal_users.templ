@@ -55,10 +55,7 @@ func (v portalUsersView) pager() kit.PaginatorProps {
 
 templ portalUsersPage(v portalUsersView) {
 	<div>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Portal Users",
-			Subtitle: "The end users of a client's portals — separate identities from platform users. Portals invite their own users; manage access here.",
-		})
+		@listHeading("Portal Users")
 		<div class="mb-4">
 			@kit.SearchSelect(v.clientSelect())
 		</div>

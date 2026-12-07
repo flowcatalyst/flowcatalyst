@@ -89,9 +89,9 @@ templ fnsWarmBadge(warm bool) {
 
 templ fnsPage(v fnsView) {
 	<div data-signals={ v.signals() }>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Functions", Subtitle: "WebAssembly functions the platform stores, versions and runs", Actions: fnsActions(v)})
+		@listHeading("Functions")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), fnsActions(v)))
 			@fnsTable(v)
 			@kit.Paginator(v.pager())
 		</div>

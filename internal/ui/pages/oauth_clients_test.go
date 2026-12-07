@@ -178,7 +178,7 @@ var ocRowIDs = regexp.MustCompile(`id="oc-oc_\d"`)
 func TestOAuthClientsList(t *testing.T) {
 	h := newOCHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/oauth-clients"})
-	mustContain(t, body, `<title>OAuth Clients · FlowCatalyst</title>`, "Manage OAuth2/OIDC client registrations", "Add OAuth Client",
+	mustContain(t, body, `<title>OAuth Clients · FlowCatalyst</title>`, `<h1 class="sr-only">OAuth Clients</h1>`, "Add OAuth Client",
 		"Orders &lt;web&gt;", `<code class="font-mono text-[12px]">oac_orders</code>`, ">CONFIDENTIAL<", ">PUBLIC<", ">Inactive<", ">Active<",
 		"Showing 1 to 3 of 3 OAuth clients", `href="/ui/oauth-clients/new"`, "No restrictions",
 		// The SPA's first three application tags and a count.

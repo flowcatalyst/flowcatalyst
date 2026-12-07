@@ -140,7 +140,7 @@ const (
 func TestIdentityProvidersList(t *testing.T) {
 	h := newIdpHarness()
 	body := h.do(t, anchorAdmin(), req{target: "/ui/identity-providers"})
-	mustContain(t, body, `<title>Identity Providers · FlowCatalyst</title>`, "Configure external identity providers for federated authentication.",
+	mustContain(t, body, `<title>Identity Providers · FlowCatalyst</title>`, `<h1 class="sr-only">Identity Providers</h1>`,
 		"Add Identity Provider", `href="/ui/identity-providers/new"`, "Entra &lt;ID&gt;", `<code class="font-mono text-[13px]">entra</code>`,
 		">OIDC<", ">INTERNAL<", "https://login.example.com/&lt;tenant&gt;/v2.0", "acme.com", "+1 more", "All domains",
 		"Showing 1 to 3 of 3 identity providers", `<dialog id="idp-delete"`, `<aside id="idp-drawer"`, `data-signals="{selIdp: &#39;&#39;}"`)

@@ -108,7 +108,7 @@ func (v djView) empty() *kit.EmptyStateProps {
 templ djPage(v djView) {
 	<div data-signals={ v.signals() }>
 		<script defer src={ uiassets.URL("fc-code-editor.js") }></script>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Dispatch Jobs", Subtitle: "Monitor webhook dispatch jobs and delivery status"})
+		@listHeading("Dispatch Jobs")
 		<div class="fc-card-flush">
 			@djWindowBar(v)
 			@kit.TableToolbar(v.toolbar())

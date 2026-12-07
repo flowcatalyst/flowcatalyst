@@ -107,9 +107,9 @@ templ ingsStateTags(active, draft bool, set string) {
 templ ingsPage(v ingsView) {
 	<div data-signals={ v.signals() }>
 		<script defer src={ uiassets.URL("fc-code-editor.js") }></script>
-		@kit.PageHeader(kit.PageHeaderProps{Title: "Ingestions", Subtitle: "Where each client's data comes from, how it is split, and what each record becomes", Actions: ingsActions(v)})
+		@listHeading("Ingestions")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), ingsActions(v)))
 			@ingsTable(v)
 			@kit.CursorPager(v.pager())
 		</div>

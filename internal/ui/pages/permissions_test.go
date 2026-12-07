@@ -15,7 +15,7 @@ func TestPermissionsList(t *testing.T) {
 	h.cat.entries = append(h.cat.entries, rolesPerm("platform:messaging:dispatch-job:retry", "Retry <dispatch> jobs"))
 	body := h.do(t, anchorAdmin(), req{target: "/ui/permissions"})
 	mustContain(t, body,
-		`<title>Permissions · FlowCatalyst</title>`, `<h1 class="fc-page-title">Permissions</h1>`, "View all available permissions in the system",
+		`<title>Permissions · FlowCatalyst</title>`, `<h1 class="sr-only">Permissions</h1>`,
 		"Create Permission", "orders:sales:order:view", "View orders", "Retry &lt;dispatch&gt; jobs",
 		`id="perm-filter-app-summary" class="fc-multiselect-summary">All Applications<`, `name="action" value="retry"`,
 		"Showing 1 to 6 of 6 permissions", `href="/ui/permissions" class="fc-nav-item" title="Permissions" aria-current="page"`,

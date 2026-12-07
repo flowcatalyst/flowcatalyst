@@ -129,7 +129,7 @@ func TestIngestionTabsSetsAndTestsFollowTheFeatureFlag(t *testing.T) {
 
 	on := ingestionAreasRouter(t, true)
 	rec := serveIngestion(on, http.MethodGet, "/ui/ingestion-sets")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<h1 class="fc-page-title">Ingestion sets</h1>`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<h1 class="sr-only">Ingestion sets</h1>`) {
 		t.Fatalf("flag on, sets: status %d", rec.Code)
 	}
 	for _, target := range []string{"/ui/ingestions/ing_1/activity", "/ui/ingestion-tests/itr_1/stream", "/ui/ingestion-sets/billing"} {

@@ -66,11 +66,8 @@ func (v cfgView) pager() kit.PaginatorProps {
 
 templ cfgPage(v cfgView) {
 	<div>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Configuration",
-			Subtitle: "Platform configuration per application. Secret values are write-only here and are never shown unless you reveal one, which is audited.",
-			Actions:  cfgActions(v),
-		})
+		@listHeading("Configuration")
+		<p class="mb-3 text-sm text-muted-foreground">Secret values are write-only here and are never shown unless you reveal one, which is audited.</p>
 		<div class="fc-card-flush">
 			<form id="cfg-app-form" method="get" action={ cfgPath } class="flex flex-wrap items-center gap-3 px-4 pt-4">
 				@kit.SearchSelect(kit.SearchSelectProps{
@@ -84,7 +81,7 @@ templ cfgPage(v cfgView) {
 					OptionAttrs: templ.Attributes{"data-on:click__prevent": liveLink},
 				})
 			</form>
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), cfgActions(v)))
 			@cfgTable(v)
 			@kit.Paginator(v.pager())
 		</div>

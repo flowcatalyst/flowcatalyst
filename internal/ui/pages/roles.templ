@@ -80,13 +80,9 @@ func (v rolesView) drawerSignals() string {
 
 templ rolesPage(v rolesView) {
 	<div data-signals={ v.drawerSignals() }>
-		@kit.PageHeader(kit.PageHeaderProps{
-			Title:    "Roles",
-			Subtitle: "Manage roles and their permissions",
-			Actions:  rolesActions(v),
-		})
+		@listHeading("Roles")
 		<div class="fc-card-flush">
-			@kit.TableToolbar(v.toolbar())
+			@kit.TableToolbar(withActions(v.toolbar(), rolesActions(v)))
 			@rolesTable(v)
 			@kit.Paginator(v.pager())
 		</div>
