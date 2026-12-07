@@ -14,7 +14,10 @@ import "github.com/prometheus/client_golang/prometheus"
 //	fc_payload_store_errors_total{operation}   store failures: put, get
 //	fc_payload_inline_fallback_total           payloads kept in the database because the store could not be written
 //	fc_payload_cache_hits_total                resolutions served by the cache
+//	fc_payload_shared_cache_hits_total         resolutions served by the shared Valkey/Redis cache
+//	fc_payload_shared_cache_errors_total{op}   shared cache errors: get, set (non-fatal)
 //	fc_payload_missing_total                   payloads that could not be produced (ErrMissing)
+//	fc_payload_segment_items                   offloaded payloads packed into one segment write
 //
 // Labels never carry a key, an id or a payload.
 var MetricsRegistry = prometheus.NewRegistry()
@@ -25,6 +28,7 @@ const (
 	formStored = "stored"
 	opPut      = "put"
 	opGet      = "get"
+	opSet      = "set"
 )
 
 var (
@@ -58,9 +62,22 @@ var (
 		Name: "fc_payload_cache_hits_total",
 		Help: "Offloaded payloads resolved from the in-process cache.",
 	})
+	sharedCacheHitsTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "fc_payload_shared_cache_hits_total",
+		Help: "Offloaded payloads resolved from the shared Valkey/Redis hot cache (avoiding an object-store GET).",
+	})
+	sharedCacheErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "fc_payload_shared_cache_errors_total",
+		Help: "Shared Valkey/Redis hot cache errors, by operation (get, set). Non-fatal; callers fall back to the object store.",
+	}, []string{"operation"})
 	missingTotal = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "fc_payload_missing_total",
 		Help: "Stored payloads that could not be produced: row or object gone, or the bytes did not match the reference.",
+	})
+	segmentItems = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "fc_payload_segment_items",
+		Help:    "Number of offloaded payloads packed into one segment write.",
+		Buckets: []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000},
 	})
 )
 
@@ -71,6 +88,10 @@ func init() {
 	for _, op := range []string{opPut, opGet} {
 		storeErrors.WithLabelValues(op)
 	}
+	for _, op := range []string{opGet, opSet} {
+		sharedCacheErrors.WithLabelValues(op)
+	}
 	MetricsRegistry.MustRegister(offloadedTotal, offloadedBytes, storePutSeconds, storeGetSeconds,
-		storeErrors, inlineFallbackTotal, cacheHitsTotal, missingTotal)
+		storeErrors, inlineFallbackTotal, cacheHitsTotal, sharedCacheHitsTotal, sharedCacheErrors,
+		missingTotal, segmentItems)
 }

@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 )
 
 // Defaults and bounds of the configuration (docs/payload-offload-design.md,
@@ -51,6 +52,32 @@ const (
 	// for the rest of its request, over twice the largest payload
 	// (PayloadRequestMaxBytes).
 	PayloadRequestOverhead int64 = 64 << 10
+	// DefaultCoalesceWindow is how long concurrent Prepare calls for the same
+	// client wait to share one segment write (FC_PAYLOAD_COALESCE_WINDOW_MS).
+	// 0 disables coalescing.
+	DefaultCoalesceWindow = 10 * time.Millisecond
+	// MaxCoalesceWindow caps CoalesceWindow so a misconfiguration cannot stall
+	// ingest requests.
+	MaxCoalesceWindow = time.Second
+	// DefaultCoalesceMaxBytes flushes a coalesced segment early once its
+	// compressed bytes reach this size (FC_PAYLOAD_COALESCE_MAX_BYTES).
+	DefaultCoalesceMaxBytes = 2 << 20
+	// DefaultCoalesceMaxItems flushes a coalesced segment early once it holds
+	// this many payloads (FC_PAYLOAD_COALESCE_MAX_ITEMS).
+	DefaultCoalesceMaxItems = 256
+	// DefaultRedisCacheTTL is how long offloaded compressed payloads stay in
+	// the shared Valkey/Redis hot cache (FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS).
+	// Kept short (2 minutes) so ElastiCache Serverless memory stays small while
+	// absorbing ~99% of delivery-time S3 GetObject calls.
+	DefaultRedisCacheTTL = 2 * time.Minute
+	// MaxRedisCacheTTL caps RedisCacheTTL so a misconfiguration cannot bloat
+	// cache memory.
+	MaxRedisCacheTTL = time.Hour
+	// DefaultRedisCacheMaxEntryBytes caps the compressed payload size written
+	// to the shared Valkey/Redis hot cache (FC_PAYLOAD_REDIS_CACHE_MAX_ENTRY_BYTES).
+	// Above 64 KiB compressed (~200–250 KiB raw JSON), ElastiCache Serverless
+	// per-KB ECPU and memory costs exceed S3's flat GetObject fee.
+	DefaultRedisCacheMaxEntryBytes = 64 << 10
 	// maxSize is the largest value msg_payloads.size (INTEGER) holds.
 	maxSize = math.MaxInt32
 )
@@ -98,11 +125,38 @@ type Config struct {
 	// string, and escaping lengthens it. Zero means
 	// DefaultIngestBatchMaxBytes.
 	IngestBatchMaxBytes int64
+	// CoalesceWindow is how long concurrent Prepare calls for the same client
+	// coalesce into one segment PutObject (FC_PAYLOAD_COALESCE_WINDOW_MS).
+	// Zero disables coalescing (each Prepare writes its own segment per
+	// client); DefaultConfig sets DefaultCoalesceWindow.
+	CoalesceWindow time.Duration
+	// CoalesceMaxBytes is the compressed byte target at which a coalesced
+	// segment flushes without waiting for CoalesceWindow
+	// (FC_PAYLOAD_COALESCE_MAX_BYTES). Zero means DefaultCoalesceMaxBytes.
+	CoalesceMaxBytes int
+	// CoalesceMaxItems is the payload count at which a coalesced segment
+	// flushes without waiting for CoalesceWindow
+	// (FC_PAYLOAD_COALESCE_MAX_ITEMS). Zero means DefaultCoalesceMaxItems.
+	CoalesceMaxItems int
+	// RedisCacheURL is the optional Valkey/Redis URL (redis:// or rediss://)
+	// for the shared hot cache in front of the object store
+	// (FC_PAYLOAD_REDIS_URL, falling back to FC_REDIS_URL / REDIS_URL). Empty
+	// disables the shared cache.
+	RedisCacheURL string
+	// RedisCacheTTL is how long compressed offloaded payloads stay in the
+	// shared Valkey/Redis hot cache (FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS). Zero
+	// disables the shared cache even when RedisCacheURL is set; DefaultConfig
+	// sets DefaultRedisCacheTTL.
+	RedisCacheTTL time.Duration
+	// RedisCacheMaxEntryBytes caps the compressed byte length written to the
+	// shared hot cache (FC_PAYLOAD_REDIS_CACHE_MAX_ENTRY_BYTES). Zero means
+	// DefaultRedisCacheMaxEntryBytes.
+	RedisCacheMaxEntryBytes int
 }
 
 // DefaultConfig is the configuration with every default of section 4 and no
-// store. IngestBatchMaxBytes is left zero, which means its default,
-// DefaultIngestBatchMaxBytes.
+// store. IngestBatchMaxBytes, CoalesceMaxBytes, CoalesceMaxItems and
+// RedisCacheMaxEntryBytes are left zero, which means their defaults.
 func DefaultConfig() Config {
 	return Config{
 		OffloadMinBytes: DefaultOffloadMinBytes,
@@ -110,6 +164,8 @@ func DefaultConfig() Config {
 		MaxBytes:        DefaultMaxBytes,
 		Codec:           CodecZstd,
 		CacheBytes:      DefaultCacheBytes,
+		CoalesceWindow:  DefaultCoalesceWindow,
+		RedisCacheTTL:   DefaultRedisCacheTTL,
 	}
 }
 
@@ -126,6 +182,15 @@ func (c Config) withDefaults() Config {
 	}
 	if c.IngestBatchMaxBytes == 0 {
 		c.IngestBatchMaxBytes = DefaultIngestBatchMaxBytes
+	}
+	if c.CoalesceMaxBytes == 0 {
+		c.CoalesceMaxBytes = DefaultCoalesceMaxBytes
+	}
+	if c.CoalesceMaxItems == 0 {
+		c.CoalesceMaxItems = DefaultCoalesceMaxItems
+	}
+	if c.RedisCacheMaxEntryBytes == 0 {
+		c.RedisCacheMaxEntryBytes = DefaultRedisCacheMaxEntryBytes
 	}
 	return c
 }
@@ -173,6 +238,23 @@ func (c Config) validate(hasStore bool) error {
 	}
 	if c.CacheBytes < 0 {
 		errs = append(errs, fmt.Errorf("FC_PAYLOAD_CACHE_BYTES=%d is negative", c.CacheBytes))
+	}
+	if c.CoalesceWindow < 0 || c.CoalesceWindow > MaxCoalesceWindow {
+		errs = append(errs, fmt.Errorf("FC_PAYLOAD_COALESCE_WINDOW_MS=%d is out of range: 0 to %d",
+			c.CoalesceWindow.Milliseconds(), MaxCoalesceWindow.Milliseconds()))
+	}
+	if c.CoalesceMaxBytes < 0 {
+		errs = append(errs, fmt.Errorf("FC_PAYLOAD_COALESCE_MAX_BYTES=%d is negative", c.CoalesceMaxBytes))
+	}
+	if c.CoalesceMaxItems < 0 {
+		errs = append(errs, fmt.Errorf("FC_PAYLOAD_COALESCE_MAX_ITEMS=%d is negative", c.CoalesceMaxItems))
+	}
+	if c.RedisCacheTTL < 0 || c.RedisCacheTTL > MaxRedisCacheTTL {
+		errs = append(errs, fmt.Errorf("FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS=%d is out of range: 0 to %d",
+			int64(c.RedisCacheTTL/time.Second), int64(MaxRedisCacheTTL/time.Second)))
+	}
+	if c.RedisCacheMaxEntryBytes < 0 {
+		errs = append(errs, fmt.Errorf("FC_PAYLOAD_REDIS_CACHE_MAX_ENTRY_BYTES=%d is negative", c.RedisCacheMaxEntryBytes))
 	}
 	// A batch must carry at least one payload of the largest size: the
 	// outbox processor sends data as a JSON string, and escaping makes it

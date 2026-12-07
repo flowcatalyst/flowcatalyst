@@ -750,6 +750,56 @@ func parsePayloadConfig(getenv func(string) string) (payloadstore.Config, error)
 		c.MaxBytes = clampInt(n)
 	})
 	num("FC_PAYLOAD_CACHE_BYTES", func(n int64) { c.CacheBytes = n })
+	num("FC_PAYLOAD_COALESCE_WINDOW_MS", func(n int64) {
+		if n < 0 {
+			errs = append(errs, fmt.Errorf("FC_PAYLOAD_COALESCE_WINDOW_MS=%d is negative", n))
+			return
+		}
+		if n > payloadstore.MaxCoalesceWindow.Milliseconds() {
+			errs = append(errs, fmt.Errorf("FC_PAYLOAD_COALESCE_WINDOW_MS=%d exceeds max %d", n, payloadstore.MaxCoalesceWindow.Milliseconds()))
+			return
+		}
+		c.CoalesceWindow = time.Duration(n) * time.Millisecond
+	})
+	num("FC_PAYLOAD_COALESCE_MAX_BYTES", func(n int64) {
+		if n <= 0 {
+			errs = append(errs, fmt.Errorf("FC_PAYLOAD_COALESCE_MAX_BYTES=%d must be positive", n))
+			return
+		}
+		c.CoalesceMaxBytes = clampInt(n)
+	})
+	num("FC_PAYLOAD_COALESCE_MAX_ITEMS", func(n int64) {
+		if n <= 0 {
+			errs = append(errs, fmt.Errorf("FC_PAYLOAD_COALESCE_MAX_ITEMS=%d must be positive", n))
+			return
+		}
+		c.CoalesceMaxItems = clampInt(n)
+	})
+	for _, k := range []string{"FC_PAYLOAD_REDIS_URL", "FC_REDIS_URL", "REDIS_URL"} {
+		if v := strings.TrimSpace(getenv(k)); v != "" {
+			c.RedisCacheURL = v
+			break
+		}
+	}
+	num("FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS", func(n int64) {
+		if n < 0 {
+			errs = append(errs, fmt.Errorf("FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS=%d is negative", n))
+			return
+		}
+		maxSec := int64(payloadstore.MaxRedisCacheTTL / time.Second)
+		if n > maxSec {
+			errs = append(errs, fmt.Errorf("FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS=%d exceeds max %d", n, maxSec))
+			return
+		}
+		c.RedisCacheTTL = time.Duration(n) * time.Second
+	})
+	num("FC_PAYLOAD_REDIS_CACHE_MAX_ENTRY_BYTES", func(n int64) {
+		if n <= 0 {
+			errs = append(errs, fmt.Errorf("FC_PAYLOAD_REDIS_CACHE_MAX_ENTRY_BYTES=%d must be positive", n))
+			return
+		}
+		c.RedisCacheMaxEntryBytes = clampInt(n)
+	})
 	// The batch routes' request cap (section 8); Validate refuses one smaller
 	// than twice the largest payload.
 	num("FC_INGEST_BATCH_MAX_BYTES", func(n int64) {

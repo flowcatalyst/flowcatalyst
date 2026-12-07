@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
 )
@@ -25,12 +26,18 @@ func TestParsePayloadConfig(t *testing.T) {
 	}
 
 	c, err = parsePayloadConfig(env(map[string]string{
-		"FC_PAYLOAD_STORE":             " s3://bucket/fc ",
-		"FC_PAYLOAD_OFFLOAD_MIN_BYTES": "0",
-		"FC_PAYLOAD_INLINE_MAX_BYTES":  "2097152",
-		"FC_PAYLOAD_MAX_BYTES":         "4000000",
-		"FC_PAYLOAD_CODEC":             "none",
-		"FC_PAYLOAD_CACHE_BYTES":       "0",
+		"FC_PAYLOAD_STORE":                       " s3://bucket/fc ",
+		"FC_PAYLOAD_OFFLOAD_MIN_BYTES":           "0",
+		"FC_PAYLOAD_INLINE_MAX_BYTES":            "2097152",
+		"FC_PAYLOAD_MAX_BYTES":                   "4000000",
+		"FC_PAYLOAD_CODEC":                       "none",
+		"FC_PAYLOAD_CACHE_BYTES":                 "0",
+		"FC_PAYLOAD_COALESCE_WINDOW_MS":          "25",
+		"FC_PAYLOAD_COALESCE_MAX_BYTES":          "1048576",
+		"FC_PAYLOAD_COALESCE_MAX_ITEMS":          "128",
+		"FC_PAYLOAD_REDIS_URL":                   " rediss://cache.example:6379 ",
+		"FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS":     "180",
+		"FC_PAYLOAD_REDIS_CACHE_MAX_ENTRY_BYTES": "32768",
 	}))
 	if err != nil {
 		t.Fatalf("values: %v", err)
@@ -38,21 +45,45 @@ func TestParsePayloadConfig(t *testing.T) {
 	want := payloadstore.Config{
 		Store: "s3://bucket/fc", OffloadMinBytes: 0, InlineMaxBytes: 2097152,
 		MaxBytes: 4000000, Codec: payloadstore.CodecNone, CacheBytes: 0,
+		CoalesceWindow: 25 * time.Millisecond, CoalesceMaxBytes: 1048576, CoalesceMaxItems: 128,
+		RedisCacheURL: "rediss://cache.example:6379", RedisCacheTTL: 180 * time.Second, RedisCacheMaxEntryBytes: 32768,
 	}
 	if c != want {
 		t.Errorf("values = %+v, want %+v", c, want)
 	}
 
+	// Fallback chain: FC_REDIS_URL then REDIS_URL when FC_PAYLOAD_REDIS_URL is unset.
+	c, err = parsePayloadConfig(env(map[string]string{"REDIS_URL": "rediss://shared:6379", "FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS": "0"}))
+	if err != nil || c.RedisCacheURL != "rediss://shared:6379" || c.RedisCacheTTL != 0 {
+		t.Errorf("REDIS_URL fallback: got %+v, %v", c, err)
+	}
+
+	c, err = parsePayloadConfig(env(map[string]string{"FC_PAYLOAD_COALESCE_WINDOW_MS": "0"}))
+	if err != nil || c.CoalesceWindow != 0 {
+		t.Errorf("FC_PAYLOAD_COALESCE_WINDOW_MS=0: got %v, %v", c.CoalesceWindow, err)
+	}
+
 	for name, value := range map[string]string{
-		"FC_PAYLOAD_OFFLOAD_MIN_BYTES": "5k",
-		"FC_PAYLOAD_INLINE_MAX_BYTES":  "0",
-		"FC_PAYLOAD_MAX_BYTES":         "-1",
-		"FC_PAYLOAD_CACHE_BYTES":       "1.5",
-		"FC_PAYLOAD_CODEC":             "gzip",
+		"FC_PAYLOAD_OFFLOAD_MIN_BYTES":           "5k",
+		"FC_PAYLOAD_INLINE_MAX_BYTES":            "0",
+		"FC_PAYLOAD_MAX_BYTES":                   "-1",
+		"FC_PAYLOAD_CACHE_BYTES":                 "1.5",
+		"FC_PAYLOAD_CODEC":                       "gzip",
+		"FC_PAYLOAD_COALESCE_WINDOW_MS":          "-1",
+		"FC_PAYLOAD_COALESCE_MAX_BYTES":          "0",
+		"FC_PAYLOAD_COALESCE_MAX_ITEMS":          "0",
+		"FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS":     "-1",
+		"FC_PAYLOAD_REDIS_CACHE_MAX_ENTRY_BYTES": "0",
 	} {
 		if _, err := parsePayloadConfig(env(map[string]string{name: value})); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s=%q: err = %v, want a refusal naming the variable", name, value, err)
 		}
+	}
+	if _, err := parsePayloadConfig(env(map[string]string{"FC_PAYLOAD_COALESCE_WINDOW_MS": "5000"})); err == nil || !strings.Contains(err.Error(), "FC_PAYLOAD_COALESCE_WINDOW_MS") {
+		t.Errorf("FC_PAYLOAD_COALESCE_WINDOW_MS=5000: err = %v, want refusal", err)
+	}
+	if _, err := parsePayloadConfig(env(map[string]string{"FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS": "9999"})); err == nil || !strings.Contains(err.Error(), "FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS") {
+		t.Errorf("FC_PAYLOAD_REDIS_CACHE_TTL_SECONDS=9999: err = %v, want refusal", err)
 	}
 
 	// A value in range for the parser but refused by the rules of section 4

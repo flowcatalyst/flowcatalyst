@@ -13,10 +13,12 @@ import (
 // Service packs, stores and resolves payloads. Built once at startup and
 // shared; safe for concurrent use.
 type Service struct {
-	cfg   Config      // validated, with defaults filled
-	store ObjectStore // nil: no store, nothing is offloaded
-	q     *dbq.Queries
-	cache *cache
+	cfg         Config            // validated, with defaults filled
+	store       ObjectStore       // nil: no store, nothing is offloaded
+	coalescer   *segmentCoalescer // nil when store is nil or CoalesceWindow is 0
+	sharedCache SharedCache       // nil: no distributed hot cache (Valkey/Redis)
+	q           *dbq.Queries
+	cache       *cache
 	// health records the outcomes of the store's operations (Health).
 	health *health
 	now    func() time.Time
@@ -41,8 +43,26 @@ func New(ctx context.Context, cfg Config, db dbq.DBTX) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	if store != nil && s.cfg.RedisCacheURL != "" && s.cfg.RedisCacheTTL > 0 {
+		sc, rerr := openRedisSharedCache(ctx, s.cfg.RedisCacheURL)
+		if rerr != nil {
+			slog.Warn("payload store: shared Valkey/Redis cache unreachable; continuing with object store only", "err", rerr)
+		} else {
+			s.sharedCache = sc
+			slog.Info("payload store: shared Valkey/Redis hot cache enabled",
+				"ttl_seconds", int64(s.cfg.RedisCacheTTL/time.Second),
+				"max_entry_bytes", s.cfg.RedisCacheMaxEntryBytes)
+		}
+	}
 	s.checkAtStartup(ctx)
 	return s, nil
+}
+
+// UseSharedCache attaches an explicit SharedCache (for tests or a caller-owned
+// Valkey/Redis client). Nil disables the shared cache.
+func (s *Service) UseSharedCache(c SharedCache) *Service {
+	s.sharedCache = c
+	return s
 }
 
 // NewWithStore is New with the store given (nil for none) instead of opened
@@ -59,6 +79,9 @@ func NewWithStore(cfg Config, store ObjectStore, db dbq.DBTX) (*Service, error) 
 		health: &health{},
 		now:    func() time.Time { return time.Now().UTC() },
 		newID:  tsid.GenerateUntyped,
+	}
+	if store != nil && cfg.CoalesceWindow > 0 {
+		s.coalescer = newSegmentCoalescer(s, cfg.CoalesceWindow, cfg.CoalesceMaxBytes, cfg.CoalesceMaxItems)
 	}
 	if db != nil {
 		s.q = dbq.New(db)
@@ -78,6 +101,8 @@ func (s *Service) logConfig() {
 	slog.Info("payload store: configured", "store_kind", kind, "location", location,
 		"offload_min_bytes", s.cfg.OffloadMinBytes, "inline_max_bytes", s.cfg.InlineMaxBytes,
 		"max_bytes", s.cfg.MaxBytes, "codec", string(s.cfg.Codec), "cache_bytes", s.cfg.CacheBytes,
+		"coalesce_window_ms", s.cfg.CoalesceWindow.Milliseconds(),
+		"coalesce_max_bytes", s.cfg.CoalesceMaxBytes, "coalesce_max_items", s.cfg.CoalesceMaxItems,
 		"table_writes", s.cfg.TableWrites, "largest_payload_bytes", s.MaxPayloadBytes(),
 		"ingest_batch_max_bytes", s.cfg.IngestBatchMaxBytes)
 }

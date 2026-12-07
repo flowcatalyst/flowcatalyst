@@ -137,6 +137,19 @@ func (s *Service) Resolve(ctx context.Context, p Stored) ([]byte, error) {
 	if err != nil {
 		return nil, s.missing(p.ID, "", err.Error())
 	}
+	// Shared Valkey/Redis hot cache: populated write-through on Prepare with
+	// compressed bytes and a short TTL, absorbing ~99% of delivery-time S3 GETs
+	// across replicas. Every hit is still verified against ref.Length,
+	// ref.CRC32C and p.Size; any mismatch falls through to the object store.
+	if cached, ok := s.getSharedCache(ctx, p.ID); ok {
+		if int64(len(cached)) == ref.Length && crc32.Checksum(cached, castagnoli) == ref.CRC32C {
+			if payload, derr := decode(ref.Codec, cached, p.Size); derr == nil {
+				sharedCacheHitsTotal.Inc()
+				s.cache.put(p.ID, payload)
+				return payload, nil
+			}
+		}
+	}
 	start := time.Now()
 	stored, err := s.store.GetRange(ctx, ref.Key, ref.Offset, ref.Length)
 	storeGetSeconds.Observe(time.Since(start).Seconds())
@@ -161,6 +174,11 @@ func (s *Service) Resolve(ctx context.Context, p Stored) ([]byte, error) {
 		return nil, s.missing(p.ID, ref.Key, err.Error())
 	}
 	s.cache.put(p.ID, payload) // the cache keeps a copy of its own
+	// Backfill the shared cache on an S3 miss so fan-out siblings and retries
+	// on other replicas avoid repeat S3 GETs.
+	if s.sharedCache != nil && len(stored) <= s.cfg.RedisCacheMaxEntryBytes {
+		s.putSharedCache(ctx, []sharedCacheEntry{{id: p.ID, data: stored}})
+	}
 	return payload, nil
 }
 

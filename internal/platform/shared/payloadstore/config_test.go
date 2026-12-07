@@ -3,6 +3,7 @@ package payloadstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,8 @@ func TestConfig_ZeroAndDefaultsAreValid(t *testing.T) {
 	assert.Equal(t, 5000000, d.MaxBytes)
 	assert.Equal(t, CodecZstd, d.Codec)
 	assert.Equal(t, int64(64<<20), d.CacheBytes)
+	assert.Equal(t, DefaultCoalesceWindow, d.CoalesceWindow)
+	assert.Equal(t, DefaultRedisCacheTTL, d.RedisCacheTTL)
 }
 
 func TestConfig_Validate(t *testing.T) {
@@ -36,6 +39,8 @@ func TestConfig_Validate(t *testing.T) {
 		"max equals inline":    ok(func(c *Config) { c.MaxBytes = c.InlineMaxBytes }),
 		"codec none":           ok(func(c *Config) { c.Codec = CodecNone }),
 		"cache off":            ok(func(c *Config) { c.CacheBytes = 0 }),
+		"coalesce off":         ok(func(c *Config) { c.CoalesceWindow = 0 }),
+		"coalesce at max":      ok(func(c *Config) { c.CoalesceWindow = MaxCoalesceWindow }),
 		// The batch cap is at least twice the largest payload, here the
 		// 10 MiB inline maximum.
 		"no store, max ignored":         {InlineMaxBytes: 10 << 20, MaxBytes: 1 << 20, IngestBatchMaxBytes: 20 << 20},
@@ -54,7 +59,14 @@ func TestConfig_Validate(t *testing.T) {
 		"inline negative":      ok(func(c *Config) { c.InlineMaxBytes = -1 }),
 		"max over INTEGER":     ok(func(c *Config) { c.MaxBytes = maxSize + 1 }),
 		"unknown codec":        ok(func(c *Config) { c.Codec = "gzip" }),
-		"cache negative":       ok(func(c *Config) { c.CacheBytes = -1 }),
+		"cache negative":          ok(func(c *Config) { c.CacheBytes = -1 }),
+		"coalesce negative":       ok(func(c *Config) { c.CoalesceWindow = -time.Millisecond }),
+		"coalesce over max":       ok(func(c *Config) { c.CoalesceWindow = MaxCoalesceWindow + time.Millisecond }),
+		"coalesce bytes negative": ok(func(c *Config) { c.CoalesceMaxBytes = -1 }),
+		"coalesce items negative":  ok(func(c *Config) { c.CoalesceMaxItems = -1 }),
+		"redis ttl negative":       ok(func(c *Config) { c.RedisCacheTTL = -time.Second }),
+		"redis ttl over max":       ok(func(c *Config) { c.RedisCacheTTL = MaxRedisCacheTTL + time.Second }),
+		"redis max entry negative": ok(func(c *Config) { c.RedisCacheMaxEntryBytes = -1 }),
 		"batch cap negative":   ok(func(c *Config) { c.IngestBatchMaxBytes = -1 }),
 		// Less than twice the largest payload: 5 MB while offloading, the
 		// inline maximum otherwise.

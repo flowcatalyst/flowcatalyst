@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"log/slog"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -83,11 +84,35 @@ func (s *Service) Prepare(ctx context.Context, items []Item) []Prepared {
 	}
 
 	date := s.now().UTC().Format("2006-01-02")
+	type clientResult struct {
+		refs    []Ref
+		entries []encodedEntry
+		err     error
+	}
+	results := make([]clientResult, len(order))
+	if len(order) > 1 && s.coalescer != nil {
+		// Submit all clients concurrently so a multi-client batch waits at most
+		// one coalesce window instead of one per client.
+		var wg sync.WaitGroup
+		wg.Add(len(order))
+		for pos, client := range order {
+			go func(pos int, client string) {
+				defer wg.Done()
+				results[pos].refs, results[pos].entries, results[pos].err = s.storeClientPayloads(ctx, client, date, items, groups[client])
+			}(pos, client)
+		}
+		wg.Wait()
+	} else {
+		for pos, client := range order {
+			results[pos].refs, results[pos].entries, results[pos].err = s.storeClientPayloads(ctx, client, date, items, groups[client])
+		}
+	}
+
 	var failures storeFailures
-	for _, client := range order {
+	var toCache []sharedCacheEntry
+	for pos, client := range order {
 		idx := groups[client]
-		key := "v1/" + clientSegment(client) + "/" + date + "/" + s.newID()
-		refs, err := s.writeSegment(ctx, key, items, idx)
+		refs, entries, err := results[pos].refs, results[pos].entries, results[pos].err
 		if err != nil {
 			failures.add(err)
 			for _, i := range idx {
@@ -109,7 +134,13 @@ func (s *Service) Prepare(ctx context.Context, items []Item) []Prepared {
 			offloadedTotal.Inc()
 			offloadedBytes.WithLabelValues(formRaw).Add(float64(len(items[i].Data)))
 			offloadedBytes.WithLabelValues(formStored).Add(float64(ref.Length))
+			if s.sharedCache != nil && len(entries[j].data) <= s.cfg.RedisCacheMaxEntryBytes {
+				toCache = append(toCache, sharedCacheEntry{id: out[i].Row.ID, data: entries[j].data})
+			}
 		}
+	}
+	if len(toCache) > 0 {
+		s.putSharedCache(ctx, toCache)
 	}
 	failures.log()
 	return out
@@ -151,29 +182,58 @@ func checkText(b []byte) error {
 	return nil
 }
 
-// writeSegment compresses the payloads items[idx...] one after the other into
-// one segment, writes it under key and returns each payload's reference.
-func (s *Service) writeSegment(ctx context.Context, key string, items []Item, idx []int) ([]Ref, error) {
-	total := 0
-	for _, i := range idx {
-		total += len(items[i].Data)
+// storeClientPayloads compresses items[idx...] and writes them to the store,
+// coalescing with concurrent callers for the same client when configured and
+// the batch is smaller than the early-flush target.
+func (s *Service) storeClientPayloads(ctx context.Context, client, date string, items []Item, idx []int) ([]Ref, []encodedEntry, error) {
+	entries, totalEncoded, err := s.encodeEntries(items, idx)
+	if err != nil {
+		return nil, nil, err
 	}
-	// Compressed JSON is smaller than its source; the buffer grows if not.
-	seg := make([]byte, 0, total/2+64)
-	refs := make([]Ref, len(idx))
+	var refs []Ref
+	if s.coalescer != nil && totalEncoded < s.coalescer.maxBytes && len(entries) < s.coalescer.maxItems {
+		refs, err = s.coalescer.submit(ctx, client, date, entries, totalEncoded)
+		return refs, entries, err
+	}
+	key := "v1/" + clientSegment(client) + "/" + date + "/" + s.newID()
+	refs, err = s.writeEncodedSegment(ctx, key, entries, totalEncoded)
+	return refs, entries, err
+}
+
+// encodeEntries compresses each payload in items[idx...] on its own and
+// computes its CRC-32C checksum.
+func (s *Service) encodeEntries(items []Item, idx []int) ([]encodedEntry, int, error) {
+	entries := make([]encodedEntry, len(idx))
+	totalEncoded := 0
 	for j, i := range idx {
-		off := len(seg)
-		var err error
-		seg, err = encodeAppend(s.cfg.Codec, seg, items[i].Data)
+		enc, err := encodeAppend(s.cfg.Codec, nil, items[i].Data)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
+		entries[j] = encodedEntry{
+			data:   enc,
+			codec:  s.cfg.Codec,
+			crc32c: crc32.Checksum(enc, castagnoli),
+		}
+		totalEncoded += len(enc)
+	}
+	return entries, totalEncoded, nil
+}
+
+// writeEncodedSegment concatenates pre-compressed entries into one segment,
+// writes it under key and returns each payload's reference.
+func (s *Service) writeEncodedSegment(ctx context.Context, key string, entries []encodedEntry, totalEncoded int) ([]Ref, error) {
+	seg := make([]byte, 0, totalEncoded)
+	refs := make([]Ref, len(entries))
+	for j, e := range entries {
+		off := len(seg)
+		seg = append(seg, e.data...)
 		refs[j] = Ref{
 			Key:    key,
 			Offset: int64(off),
-			Length: int64(len(seg) - off),
-			Codec:  s.cfg.Codec,
-			CRC32C: crc32.Checksum(seg[off:], castagnoli),
+			Length: int64(len(e.data)),
+			Codec:  e.codec,
+			CRC32C: e.crc32c,
 		}
 	}
 	start := time.Now()
@@ -184,6 +244,7 @@ func (s *Service) writeSegment(ctx context.Context, key string, items []Item, id
 		s.health.failure(s.now(), HealthOpPut)
 		return nil, err
 	}
+	segmentItems.Observe(float64(len(entries)))
 	s.health.success(s.now())
 	return refs, nil
 }
