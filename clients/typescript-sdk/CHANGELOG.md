@@ -5,6 +5,14 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
 
 ## Unreleased
 
+### Security
+- `PgSessionStore` / `RedisSessionStore` now store only `h1:` + base64url
+  SHA-256 of the session id (the `sid` column / Redis key), never the id the
+  cookie carries. Existing raw-keyed sessions are re-keyed on first read
+  (`acceptLegacySessionIds`, default `true`; set `false` one session lifetime
+  after upgrading). The stored payload still holds access/refresh tokens in
+  clear; protect the table/keyspace accordingly.
+
 ### Added
 - `CreateDispatchJobDto.of(code, targetUrl)`: the framework write-path entry
   point the shared outbox conformance vector pins (kind `TASK`, source = the

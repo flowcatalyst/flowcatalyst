@@ -662,6 +662,19 @@ client. With a server-side store, the cookie contains an opaque session id
 only and the payload (including any size of `sessionData`) lives in the
 backend.
 
+The cookie carries the raw session id; the backend never does. The `sid`
+column (Postgres) and the Redis key hold `h1:` + base64url(SHA-256(session
+id)), so reading the table or keyspace does not let anyone replay a stored
+value as a cookie. **The session row still holds the user's access and refresh
+tokens in clear** (the payload is not encrypted), so the session table or Redis
+keyspace must be access-controlled like a credentials store.
+
+Upgrading needs no action: rows and keys written by older SDK versions (keyed
+by the raw id) are still accepted once and re-keyed to the hashed form on that
+read. This is transitional: pass `acceptLegacySessionIds: false` to
+`PgSessionStore` / `RedisSessionStore` one session lifetime after upgrading
+(it will default to `false` in a later release).
+
 `PgSessionStore` mints a fresh sid on every `write()` (including the
 mid-session token refresh the plugin performs automatically), deleting the
 row it supersedes in the same round trip — a long-lived session never
