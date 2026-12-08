@@ -56,6 +56,12 @@ class CreateEventTypeRequest implements AdditionalPropertiesInterface
      */
     protected $schema;
     /**
+     * Storage mode: DURABLE (default) or STREAM (ephemeral telemetry)
+     *
+     * @var string|null
+     */
+    protected $storageMode;
+    /**
      * A URL to the JSON Schema for this object.
      *
      * @return string|null
@@ -205,8 +211,30 @@ class CreateEventTypeRequest implements AdditionalPropertiesInterface
         $this->schema = $schema;
         return $this;
     }
+    /**
+     * Storage mode: DURABLE (default) or STREAM (ephemeral telemetry)
+     *
+     * @return string|null
+     */
+    public function getStorageMode(): ?string
+    {
+        return $this->storageMode;
+    }
+    /**
+     * Storage mode: DURABLE (default) or STREAM (ephemeral telemetry)
+     *
+     * @param string|null $storageMode
+     *
+     * @return self
+     */
+    public function setStorageMode(?string $storageMode): self
+    {
+        $this->initialized['storageMode'] = true;
+        $this->storageMode = $storageMode;
+        return $this;
+    }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'clientId' => ['clientId', 'getClientId', 'setClientId'], 'clientScoped' => ['clientScoped', 'getClientScoped', 'setClientScoped'], 'code' => ['code', 'getCode', 'setCode'], 'description' => ['description', 'getDescription', 'setDescription'], 'name' => ['name', 'getName', 'setName'], 'schema' => ['schema', 'getSchema', 'setSchema']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'clientId' => ['clientId', 'getClientId', 'setClientId'], 'clientScoped' => ['clientScoped', 'getClientScoped', 'setClientScoped'], 'code' => ['code', 'getCode', 'setCode'], 'description' => ['description', 'getDescription', 'setDescription'], 'name' => ['name', 'getName', 'setName'], 'schema' => ['schema', 'getSchema', 'setSchema'], 'storageMode' => ['storageMode', 'getStorageMode', 'setStorageMode']];
     }
 }

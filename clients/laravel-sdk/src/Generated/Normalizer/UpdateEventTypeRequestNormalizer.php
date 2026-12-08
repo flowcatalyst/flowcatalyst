@@ -72,6 +72,14 @@ class UpdateEventTypeRequestNormalizer implements DenormalizerInterface, Normali
             $object->setName(null);
             unset($data['name']);
         }
+        if (\array_key_exists('storageMode', $data) && $data['storageMode'] !== null) {
+            $object->setStorageMode($data['storageMode']);
+            unset($data['storageMode']);
+        }
+        elseif (\array_key_exists('storageMode', $data) && $data['storageMode'] === null) {
+            $object->setStorageMode(null);
+            unset($data['storageMode']);
+        }
         foreach ($data as $key => $value) {
             if (preg_match('/.*/', (string) $key)) {
                 $object[$key] = $value;
@@ -89,6 +97,9 @@ class UpdateEventTypeRequestNormalizer implements DenormalizerInterface, Normali
             $dataArray['description'] = $data->getDescription();
         }
         $dataArray['name'] = $data->getName();
+        if ($data->isInitialized('storageMode') && null !== $data->getStorageMode()) {
+            $dataArray['storageMode'] = $data->getStorageMode();
+        }
         foreach ($data->additionalPropertyEntries() as $key => $value) {
             if (preg_match('/.*/', (string) $key)) {
                 $dataArray[$key] = $value;

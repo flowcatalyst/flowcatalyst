@@ -30,6 +30,12 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\AddSchemaRequest::class => \FlowCatalyst\Generated\Normalizer\AddSchemaRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\AdjustmentRequest::class => \FlowCatalyst\Generated\Normalizer\AdjustmentRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\AdjustmentResponse::class => \FlowCatalyst\Generated\Normalizer\AdjustmentResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\AdjustmentsResponse::class => \FlowCatalyst\Generated\Normalizer\AdjustmentsResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\AliasResponse::class => \FlowCatalyst\Generated\Normalizer\AliasResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\AllowedOriginResponse::class => \FlowCatalyst\Generated\Normalizer\AllowedOriginResponseNormalizer::class,
@@ -37,6 +43,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\AnchorDomainListResponse::class => \FlowCatalyst\Generated\Normalizer\AnchorDomainListResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\AnchorDomainResponse::class => \FlowCatalyst\Generated\Normalizer\AnchorDomainResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\AnnounceOffboardingRequest::class => \FlowCatalyst\Generated\Normalizer\AnnounceOffboardingRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\AppBinaryCheckResponse::class => \FlowCatalyst\Generated\Normalizer\AppBinaryCheckResponseNormalizer::class,
         
@@ -67,6 +75,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\ApplicationAccessResponse::class => \FlowCatalyst\Generated\Normalizer\ApplicationAccessResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\ApplicationFilterListResponse::class => \FlowCatalyst\Generated\Normalizer\ApplicationFilterListResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ApplicationFlagListResponse::class => \FlowCatalyst\Generated\Normalizer\ApplicationFlagListResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\ApplicationInvitation::class => \FlowCatalyst\Generated\Normalizer\ApplicationInvitationNormalizer::class,
         
@@ -156,6 +166,16 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\CheckEmailDomainResponse::class => \FlowCatalyst\Generated\Normalizer\CheckEmailDomainResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\CheckRequest::class => \FlowCatalyst\Generated\Normalizer\CheckRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\CheckResponse::class => \FlowCatalyst\Generated\Normalizer\CheckResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ClaimOffboardingResponse::class => \FlowCatalyst\Generated\Normalizer\ClaimOffboardingResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\Clause::class => \FlowCatalyst\Generated\Normalizer\ClauseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ClauseDTO::class => \FlowCatalyst\Generated\Normalizer\ClauseDTONormalizer::class,
+        
         \FlowCatalyst\Generated\Model\ClientAccessGrantListResponse::class => \FlowCatalyst\Generated\Normalizer\ClientAccessGrantListResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\ClientAccessGrantResponse::class => \FlowCatalyst\Generated\Normalizer\ClientAccessGrantResponseNormalizer::class,
@@ -170,9 +190,21 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\ClientConfigResponse::class => \FlowCatalyst\Generated\Normalizer\ClientConfigResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\ClientFlagItemResponse::class => \FlowCatalyst\Generated\Normalizer\ClientFlagItemResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ClientFlagListResponse::class => \FlowCatalyst\Generated\Normalizer\ClientFlagListResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\ClientListResponse::class => \FlowCatalyst\Generated\Normalizer\ClientListResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\ClientOverrideResponse::class => \FlowCatalyst\Generated\Normalizer\ClientOverrideResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\ClientResponse::class => \FlowCatalyst\Generated\Normalizer\ClientResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ClientStateListResponse::class => \FlowCatalyst\Generated\Normalizer\ClientStateListResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ClientStateOffboarding::class => \FlowCatalyst\Generated\Normalizer\ClientStateOffboardingNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ClientStateResponse::class => \FlowCatalyst\Generated\Normalizer\ClientStateResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\CompleteInstanceRequest::class => \FlowCatalyst\Generated\Normalizer\CompleteInstanceRequestNormalizer::class,
         
@@ -230,6 +262,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\CreateJobsResponse::class => \FlowCatalyst\Generated\Normalizer\CreateJobsResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\CreateMailDomainRequest::class => \FlowCatalyst\Generated\Normalizer\CreateMailDomainRequestNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\CreateMappingRequest::class => \FlowCatalyst\Generated\Normalizer\CreateMappingRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\CreateOAuthClientRequest::class => \FlowCatalyst\Generated\Normalizer\CreateOAuthClientRequestNormalizer::class,
@@ -261,6 +295,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\CreatedEvent::class => \FlowCatalyst\Generated\Normalizer\CreatedEventNormalizer::class,
         
         \FlowCatalyst\Generated\Model\CreatedResponse::class => \FlowCatalyst\Generated\Normalizer\CreatedResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\DNSRecord::class => \FlowCatalyst\Generated\Normalizer\DNSRecordNormalizer::class,
         
         \FlowCatalyst\Generated\Model\DeleteClientPhotosResponse::class => \FlowCatalyst\Generated\Normalizer\DeleteClientPhotosResponseNormalizer::class,
         
@@ -400,6 +436,12 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\FireNowResponse::class => \FlowCatalyst\Generated\Normalizer\FireNowResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\FlagDetailResponse::class => \FlowCatalyst\Generated\Normalizer\FlagDetailResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FlagListResponse::class => \FlowCatalyst\Generated\Normalizer\FlagListResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\FlagSummaryResponse::class => \FlowCatalyst\Generated\Normalizer\FlagSummaryResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\_Function::class => \FlowCatalyst\Generated\Normalizer\FunctionNormalizer::class,
         
         \FlowCatalyst\Generated\Model\FunctionResponse::class => \FlowCatalyst\Generated\Normalizer\FunctionResponseNormalizer::class,
@@ -417,6 +459,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\GrantPermissionRequest::class => \FlowCatalyst\Generated\Normalizer\GrantPermissionRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\Heartbeat::class => \FlowCatalyst\Generated\Normalizer\HeartbeatNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\IDResponse::class => \FlowCatalyst\Generated\Normalizer\IDResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\IdentityProviderListResponse::class => \FlowCatalyst\Generated\Normalizer\IdentityProviderListResponseNormalizer::class,
         
@@ -524,9 +568,53 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\ListOutputBody::class => \FlowCatalyst\Generated\Normalizer\ListOutputBodyNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\ListResourcesOutputBody::class => \FlowCatalyst\Generated\Normalizer\ListResourcesOutputBodyNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\LoginAttemptListResponse::class => \FlowCatalyst\Generated\Normalizer\LoginAttemptListResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\LoginAttemptResponse::class => \FlowCatalyst\Generated\Normalizer\LoginAttemptResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailAddress::class => \FlowCatalyst\Generated\Normalizer\MailAddressNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailBatchRequest::class => \FlowCatalyst\Generated\Normalizer\MailBatchRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailBatchResponse::class => \FlowCatalyst\Generated\Normalizer\MailBatchResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailDeliveriesResponse::class => \FlowCatalyst\Generated\Normalizer\MailDeliveriesResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailDeliveryResponse::class => \FlowCatalyst\Generated\Normalizer\MailDeliveryResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailDomainResponse::class => \FlowCatalyst\Generated\Normalizer\MailDomainResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailDomainsResponse::class => \FlowCatalyst\Generated\Normalizer\MailDomainsResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailItem::class => \FlowCatalyst\Generated\Normalizer\MailItemNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailLimitResponse::class => \FlowCatalyst\Generated\Normalizer\MailLimitResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailLimitsResponse::class => \FlowCatalyst\Generated\Normalizer\MailLimitsResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailPauseResponse::class => \FlowCatalyst\Generated\Normalizer\MailPauseResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailPausesResponse::class => \FlowCatalyst\Generated\Normalizer\MailPausesResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailResult::class => \FlowCatalyst\Generated\Normalizer\MailResultNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailSenderResponse::class => \FlowCatalyst\Generated\Normalizer\MailSenderResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailSendersResponse::class => \FlowCatalyst\Generated\Normalizer\MailSendersResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailSettings::class => \FlowCatalyst\Generated\Normalizer\MailSettingsNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailSuppressionResponse::class => \FlowCatalyst\Generated\Normalizer\MailSuppressionResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailSuppressionsResponse::class => \FlowCatalyst\Generated\Normalizer\MailSuppressionsResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailTypeResponse::class => \FlowCatalyst\Generated\Normalizer\MailTypeResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailTypeSettingsRequest::class => \FlowCatalyst\Generated\Normalizer\MailTypeSettingsRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MailTypesResponse::class => \FlowCatalyst\Generated\Normalizer\MailTypesResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\MappingListResponse::class => \FlowCatalyst\Generated\Normalizer\MappingListResponseNormalizer::class,
         
@@ -537,6 +625,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\MatchEmailsResponse::class => \FlowCatalyst\Generated\Normalizer\MatchEmailsResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\MetadataDTO::class => \FlowCatalyst\Generated\Normalizer\MetadataDTONormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MeterResponse::class => \FlowCatalyst\Generated\Normalizer\MeterResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\MetersResponse::class => \FlowCatalyst\Generated\Normalizer\MetersResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\MissingFilesRequest::class => \FlowCatalyst\Generated\Normalizer\MissingFilesRequestNormalizer::class,
         
@@ -554,6 +646,12 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\OAuthClientResponse::class => \FlowCatalyst\Generated\Normalizer\OAuthClientResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\OAuthResourceResponse::class => \FlowCatalyst\Generated\Normalizer\OAuthResourceResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\OffboardingListResponse::class => \FlowCatalyst\Generated\Normalizer\OffboardingListResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\OffboardingResponse::class => \FlowCatalyst\Generated\Normalizer\OffboardingResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\OffsetPageAppBinaryResponse::class => \FlowCatalyst\Generated\Normalizer\OffsetPageAppBinaryResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\OffsetPageAppUpdateResponse::class => \FlowCatalyst\Generated\Normalizer\OffsetPageAppUpdateResponseNormalizer::class,
@@ -565,6 +663,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\OffsetPageScheduledJobResponse::class => \FlowCatalyst\Generated\Normalizer\OffsetPageScheduledJobResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\PatchFieldPolicyOverrideRequest::class => \FlowCatalyst\Generated\Normalizer\PatchFieldPolicyOverrideRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\PauseMailRequest::class => \FlowCatalyst\Generated\Normalizer\PauseMailRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\PermissionListResponse::class => \FlowCatalyst\Generated\Normalizer\PermissionListResponseNormalizer::class,
         
@@ -662,6 +762,12 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\QueueConfig::class => \FlowCatalyst\Generated\Normalizer\QueueConfigNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\QuotaResponse::class => \FlowCatalyst\Generated\Normalizer\QuotaResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\QuotaSetResponse::class => \FlowCatalyst\Generated\Normalizer\QuotaSetResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\QuotasResponse::class => \FlowCatalyst\Generated\Normalizer\QuotasResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\RegenerateAuthTokenResponse::class => \FlowCatalyst\Generated\Normalizer\RegenerateAuthTokenResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\RegenerateSigningSecretResponse::class => \FlowCatalyst\Generated\Normalizer\RegenerateSigningSecretResponseNormalizer::class,
@@ -677,6 +783,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\ReleaseRequest::class => \FlowCatalyst\Generated\Normalizer\ReleaseRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\ReleaseResponse::class => \FlowCatalyst\Generated\Normalizer\ReleaseResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ReportOffboardingRequest::class => \FlowCatalyst\Generated\Normalizer\ReportOffboardingRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\ReportOffboardingResponse::class => \FlowCatalyst\Generated\Normalizer\ReportOffboardingResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\ReportRequest::class => \FlowCatalyst\Generated\Normalizer\ReportRequestNormalizer::class,
         
@@ -722,6 +832,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\RollbackResponse::class => \FlowCatalyst\Generated\Normalizer\RollbackResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\Rollout::class => \FlowCatalyst\Generated\Normalizer\RolloutNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\RolloutDTO::class => \FlowCatalyst\Generated\Normalizer\RolloutDTONormalizer::class,
+        
         \FlowCatalyst\Generated\Model\RotateOAuthClientSecretRequest::class => \FlowCatalyst\Generated\Normalizer\RotateOAuthClientSecretRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\RotateOAuthClientSecretResponse::class => \FlowCatalyst\Generated\Normalizer\RotateOAuthClientSecretResponseNormalizer::class,
@@ -733,6 +847,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\RouteState::class => \FlowCatalyst\Generated\Normalizer\RouteStateNormalizer::class,
         
         \FlowCatalyst\Generated\Model\RouterConfig::class => \FlowCatalyst\Generated\Normalizer\RouterConfigNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\Rule::class => \FlowCatalyst\Generated\Normalizer\RuleNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\RuleDTO::class => \FlowCatalyst\Generated\Normalizer\RuleDTONormalizer::class,
         
         \FlowCatalyst\Generated\Model\RunnerCapabilities::class => \FlowCatalyst\Generated\Normalizer\RunnerCapabilitiesNormalizer::class,
         
@@ -778,13 +896,21 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\SetChange::class => \FlowCatalyst\Generated\Normalizer\SetChangeNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\SetClientOverrideRequest::class => \FlowCatalyst\Generated\Normalizer\SetClientOverrideRequestNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\SetDeveloperCredentialResponse::class => \FlowCatalyst\Generated\Normalizer\SetDeveloperCredentialResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SetFile::class => \FlowCatalyst\Generated\Normalizer\SetFileNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SetIngestionConfigRequest::class => \FlowCatalyst\Generated\Normalizer\SetIngestionConfigRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\SetMailLimitRequest::class => \FlowCatalyst\Generated\Normalizer\SetMailLimitRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SetMailSenderRequest::class => \FlowCatalyst\Generated\Normalizer\SetMailSenderRequestNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\SetPropertyRequest::class => \FlowCatalyst\Generated\Normalizer\SetPropertyRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SetQuotaRequest::class => \FlowCatalyst\Generated\Normalizer\SetQuotaRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SetRolloutRequest::class => \FlowCatalyst\Generated\Normalizer\SetRolloutRequestNormalizer::class,
         
@@ -792,9 +918,23 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\SkippedJobResponse::class => \FlowCatalyst\Generated\Normalizer\SkippedJobResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\Snapshot::class => \FlowCatalyst\Generated\Normalizer\SnapshotNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SnapshotClientOverride::class => \FlowCatalyst\Generated\Normalizer\SnapshotClientOverrideNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SnapshotFlagState::class => \FlowCatalyst\Generated\Normalizer\SnapshotFlagStateNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\SpecVersionResponse::class => \FlowCatalyst\Generated\Normalizer\SpecVersionResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\StateValue::class => \FlowCatalyst\Generated\Normalizer\StateValueNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\StatementLineResponse::class => \FlowCatalyst\Generated\Normalizer\StatementLineResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\StatementResponse::class => \FlowCatalyst\Generated\Normalizer\StatementResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\StatementSummary::class => \FlowCatalyst\Generated\Normalizer\StatementSummaryNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\StatementsResponse::class => \FlowCatalyst\Generated\Normalizer\StatementsResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\StatusChangeRequest::class => \FlowCatalyst\Generated\Normalizer\StatusChangeRequestNormalizer::class,
         
@@ -824,6 +964,20 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\SyncEventTypesRequest::class => \FlowCatalyst\Generated\Normalizer\SyncEventTypesRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\SyncFlagRequestItem::class => \FlowCatalyst\Generated\Normalizer\SyncFlagRequestItemNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncFlagsRequest::class => \FlowCatalyst\Generated\Normalizer\SyncFlagsRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncFlagsResponse::class => \FlowCatalyst\Generated\Normalizer\SyncFlagsResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncMailTypeRequest::class => \FlowCatalyst\Generated\Normalizer\SyncMailTypeRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncMailTypesRequest::class => \FlowCatalyst\Generated\Normalizer\SyncMailTypesRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncMeterRequest::class => \FlowCatalyst\Generated\Normalizer\SyncMeterRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncMetersRequest::class => \FlowCatalyst\Generated\Normalizer\SyncMetersRequestNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\SyncOpenApiSpecResponse::class => \FlowCatalyst\Generated\Normalizer\SyncOpenApiSpecResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SyncOpenapiRequest::class => \FlowCatalyst\Generated\Normalizer\SyncOpenapiRequestNormalizer::class,
@@ -845,6 +999,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\SyncPushRequest::class => \FlowCatalyst\Generated\Normalizer\SyncPushRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SyncPushRuleRequest::class => \FlowCatalyst\Generated\Normalizer\SyncPushRuleRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncResourceRequest::class => \FlowCatalyst\Generated\Normalizer\SyncResourceRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncResourcesRequest::class => \FlowCatalyst\Generated\Normalizer\SyncResourcesRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SyncResultResponse::class => \FlowCatalyst\Generated\Normalizer\SyncResultResponseNormalizer::class,
         
@@ -914,6 +1072,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\UpdateFieldWorkerRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateFieldWorkerRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\UpdateFlagRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateFlagRequestNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\UpdateFunctionRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateFunctionRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\UpdateIdentityProviderRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateIdentityProviderRequestNormalizer::class,
@@ -937,6 +1097,14 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\UpdateServiceAccountRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateServiceAccountRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\UpdateSubscriptionRequest::class => \FlowCatalyst\Generated\Normalizer\UpdateSubscriptionRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\UsageBatchRequest::class => \FlowCatalyst\Generated\Normalizer\UsageBatchRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\UsageBatchResponse::class => \FlowCatalyst\Generated\Normalizer\UsageBatchResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\UsageItem::class => \FlowCatalyst\Generated\Normalizer\UsageItemNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\UsageResult::class => \FlowCatalyst\Generated\Normalizer\UsageResultNormalizer::class,
         
         \FlowCatalyst\Generated\Model\Version::class => \FlowCatalyst\Generated\Normalizer\VersionNormalizer::class,
         

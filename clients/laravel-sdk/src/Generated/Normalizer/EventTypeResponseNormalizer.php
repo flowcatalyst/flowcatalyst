@@ -137,6 +137,12 @@ class EventTypeResponseNormalizer implements DenormalizerInterface, NormalizerIn
         elseif (\array_key_exists('status', $data) && $data['status'] === null) {
             $object->setStatus(null);
         }
+        if (\array_key_exists('storageMode', $data) && $data['storageMode'] !== null) {
+            $object->setStorageMode($data['storageMode']);
+        }
+        elseif (\array_key_exists('storageMode', $data) && $data['storageMode'] === null) {
+            $object->setStorageMode(null);
+        }
         if (\array_key_exists('subdomain', $data) && $data['subdomain'] !== null) {
             $object->setSubdomain($data['subdomain']);
         }
@@ -189,6 +195,7 @@ class EventTypeResponseNormalizer implements DenormalizerInterface, NormalizerIn
         }
         $dataArray['specVersions'] = $values;
         $dataArray['status'] = $data->getStatus();
+        $dataArray['storageMode'] = $data->getStorageMode();
         $dataArray['subdomain'] = $data->getSubdomain();
         $dataArray['updatedAt'] = $data->getUpdatedAt()->format('Y-m-d\TH:i:sP');
         return $dataArray;

@@ -36,6 +36,12 @@ class UpdateEventTypeRequest implements AdditionalPropertiesInterface
      */
     protected $name;
     /**
+     * Storage mode: DURABLE or STREAM; absent leaves it unchanged
+     *
+     * @var string|null
+     */
+    protected $storageMode;
+    /**
      * A URL to the JSON Schema for this object.
      *
      * @return string|null
@@ -115,8 +121,30 @@ class UpdateEventTypeRequest implements AdditionalPropertiesInterface
         $this->name = $name;
         return $this;
     }
+    /**
+     * Storage mode: DURABLE or STREAM; absent leaves it unchanged
+     *
+     * @return string|null
+     */
+    public function getStorageMode(): ?string
+    {
+        return $this->storageMode;
+    }
+    /**
+     * Storage mode: DURABLE or STREAM; absent leaves it unchanged
+     *
+     * @param string|null $storageMode
+     *
+     * @return self
+     */
+    public function setStorageMode(?string $storageMode): self
+    {
+        $this->initialized['storageMode'] = true;
+        $this->storageMode = $storageMode;
+        return $this;
+    }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'clientScoped' => ['clientScoped', 'getClientScoped', 'setClientScoped'], 'description' => ['description', 'getDescription', 'setDescription'], 'name' => ['name', 'getName', 'setName']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'clientScoped' => ['clientScoped', 'getClientScoped', 'setClientScoped'], 'description' => ['description', 'getDescription', 'setDescription'], 'name' => ['name', 'getName', 'setName'], 'storageMode' => ['storageMode', 'getStorageMode', 'setStorageMode']];
     }
 }

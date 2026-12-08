@@ -73,6 +73,10 @@ class EventTypeResponse
     /**
      * @var string|null
      */
+    protected $storageMode;
+    /**
+     * @var string|null
+     */
     protected $subdomain;
     /**
      * @var \DateTime|null
@@ -332,6 +336,24 @@ class EventTypeResponse
     {
         $this->initialized['status'] = true;
         $this->status = $status;
+        return $this;
+    }
+    /**
+     * @return string|null
+     */
+    public function getStorageMode(): ?string
+    {
+        return $this->storageMode;
+    }
+    /**
+     * @param string|null $storageMode
+     *
+     * @return self
+     */
+    public function setStorageMode(?string $storageMode): self
+    {
+        $this->initialized['storageMode'] = true;
+        $this->storageMode = $storageMode;
         return $this;
     }
     /**

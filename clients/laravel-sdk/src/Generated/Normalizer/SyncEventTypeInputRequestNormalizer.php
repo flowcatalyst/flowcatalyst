@@ -55,6 +55,12 @@ class SyncEventTypeInputRequestNormalizer implements DenormalizerInterface, Norm
         elseif (\array_key_exists('name', $data) && $data['name'] === null) {
             $object->setName(null);
         }
+        if (\array_key_exists('storageMode', $data) && $data['storageMode'] !== null) {
+            $object->setStorageMode($data['storageMode']);
+        }
+        elseif (\array_key_exists('storageMode', $data) && $data['storageMode'] === null) {
+            $object->setStorageMode(null);
+        }
         return $object;
     }
     public function normalize(mixed $data, ?string $format = null, array $context = []): array|string|int|float|bool|\ArrayObject|null
@@ -65,6 +71,9 @@ class SyncEventTypeInputRequestNormalizer implements DenormalizerInterface, Norm
             $dataArray['description'] = $data->getDescription();
         }
         $dataArray['name'] = $data->getName();
+        if ($data->isInitialized('storageMode') && null !== $data->getStorageMode()) {
+            $dataArray['storageMode'] = $data->getStorageMode();
+        }
         return $dataArray;
     }
     public function getSupportedTypes(?string $format = null): array

@@ -27,6 +27,12 @@ class SyncEventTypeInputRequest
      */
     protected $name;
     /**
+     * Storage mode: DURABLE (default) or STREAM
+     *
+     * @var string|null
+     */
+    protected $storageMode;
+    /**
      * Full code (application:subdomain:aggregate:event)
      *
      * @return string|null
@@ -82,6 +88,28 @@ class SyncEventTypeInputRequest
     {
         $this->initialized['name'] = true;
         $this->name = $name;
+        return $this;
+    }
+    /**
+     * Storage mode: DURABLE (default) or STREAM
+     *
+     * @return string|null
+     */
+    public function getStorageMode(): ?string
+    {
+        return $this->storageMode;
+    }
+    /**
+     * Storage mode: DURABLE (default) or STREAM
+     *
+     * @param string|null $storageMode
+     *
+     * @return self
+     */
+    public function setStorageMode(?string $storageMode): self
+    {
+        $this->initialized['storageMode'] = true;
+        $this->storageMode = $storageMode;
         return $this;
     }
 }

@@ -96,6 +96,14 @@ class CreateEventTypeRequestNormalizer implements DenormalizerInterface, Normali
             $object->setSchema(null);
             unset($data['schema']);
         }
+        if (\array_key_exists('storageMode', $data) && $data['storageMode'] !== null) {
+            $object->setStorageMode($data['storageMode']);
+            unset($data['storageMode']);
+        }
+        elseif (\array_key_exists('storageMode', $data) && $data['storageMode'] === null) {
+            $object->setStorageMode(null);
+            unset($data['storageMode']);
+        }
         foreach ($data as $key => $value) {
             if (preg_match('/.*/', (string) $key)) {
                 $object[$key] = $value;
@@ -119,6 +127,9 @@ class CreateEventTypeRequestNormalizer implements DenormalizerInterface, Normali
         $dataArray['name'] = $data->getName();
         if ($data->isInitialized('schema') && null !== $data->getSchema()) {
             $dataArray['schema'] = $data->getSchema();
+        }
+        if ($data->isInitialized('storageMode') && null !== $data->getStorageMode()) {
+            $dataArray['storageMode'] = $data->getStorageMode();
         }
         foreach ($data->additionalPropertyEntries() as $key => $value) {
             if (preg_match('/.*/', (string) $key)) {

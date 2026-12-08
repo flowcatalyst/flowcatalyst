@@ -69,6 +69,63 @@ export type AddSchemaRequest = {
     [key: string]: unknown | string | undefined;
 };
 
+export type AdjustmentRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The client's id or identifier
+     */
+    clientId: string;
+    /**
+     * The month corrected, YYYY-MM; the adjustment lands on its statement while that is open, else on the current month's
+     */
+    forPeriod?: string;
+    /**
+     * The meter's code
+     */
+    meter: string;
+    /**
+     * Non-zero, at most 1000000000000 either way; negative takes usage off
+     */
+    quantity: number;
+    /**
+     * 1 to 500 characters
+     */
+    reason: string;
+    [key: string]: unknown | string | number | undefined;
+};
+
+export type AdjustmentResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    clientId: string;
+    clientIdentifier?: string;
+    createdAt?: string;
+    createdBy?: string;
+    forPeriod?: string;
+    id: string;
+    meter: string;
+    /**
+     * The statement it lands on, YYYY-MM
+     */
+    period: string;
+    quantity: number;
+    reason?: string;
+    unit?: string;
+};
+
+export type AdjustmentsResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    adjustments: Array<AdjustmentResponse>;
+};
+
 export type AliasResponse = {
     functionId: string;
     name: string;
@@ -103,6 +160,26 @@ export type AnchorDomainResponse = {
     domain: string;
     id: string;
     updatedAt: string;
+};
+
+export type AnnounceOffboardingRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Every application enabled for the client now, one offboarding each
+     */
+    allApplications?: boolean;
+    /**
+     * The applications to offboard the client from; each must be enabled for it
+     */
+    applicationIds?: Array<string>;
+    /**
+     * By when the applications must have destroyed the client's data; at least the minimum notice ahead
+     */
+    offboardDate: string;
+    [key: string]: unknown | string | boolean | Array<string> | undefined;
 };
 
 export type AppBinaryCheckResponse = {
@@ -357,6 +434,16 @@ export type ApplicationFilterListResponse = {
      */
     readonly $schema?: string;
     applicationCodes: Array<string>;
+};
+
+export type ApplicationFlagListResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    applicationCode: string;
+    items: Array<FlagSummaryResponse>;
+    revision: string;
 };
 
 export type ApplicationInvitation = {
@@ -835,6 +922,83 @@ export type CheckEmailDomainResponse = {
     warning: string | null;
 };
 
+export type CheckRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The client's identifier (or its clt_ id)
+     */
+    clientCode: string;
+    /**
+     * A synced meter of the caller's application
+     */
+    meter: string;
+    /**
+     * What the work would use, 1 to 1000000000000
+     */
+    quantity: number;
+    [key: string]: unknown | string | number | undefined;
+};
+
+export type CheckResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    meter: string;
+    outcome: 'ALLOWED' | 'EXCEEDED';
+    quantity: number;
+    /**
+     * EXCEEDED: the window's quota
+     */
+    quota?: number;
+    /**
+     * ALLOWED: quota - used - quantity in the tightest window
+     */
+    remaining?: number;
+    /**
+     * EXCEEDED: what the client used in the window
+     */
+    used?: number;
+    /**
+     * The UTC window the answer is about
+     */
+    window?: 'HOUR' | 'DAY' | 'MONTH';
+    /**
+     * When the window ends: an EXCEEDED caller can retry then
+     */
+    windowEndsAt?: string;
+};
+
+export type ClaimOffboardingResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * With ACCEPTED: when it was first claimed
+     */
+    claimedAt?: string;
+    /**
+     * ACCEPTED: purge; CANCELLED: the operator cancelled it, do not purge; UNKNOWN: no such offboarding of this application
+     */
+    result: 'ACCEPTED' | 'CANCELLED' | 'UNKNOWN';
+};
+
+export type Clause = {
+    attribute: string;
+    op: string;
+    values: Array<string>;
+};
+
+export type ClauseDto = {
+    attribute: string;
+    op: string;
+    values: Array<string>;
+};
+
 export type ClientAccessGrantListResponse = {
     /**
      * A URL to the JSON Schema for this object.
@@ -912,6 +1076,34 @@ export type ClientConfigResponse = {
     updatedAt: string;
 };
 
+export type ClientFlagItemResponse = {
+    allowedValues: Array<string>;
+    applicationCode: string;
+    applicationId: string;
+    codeDefault: unknown;
+    defaultOverride: unknown;
+    description: string;
+    effectiveReason: string;
+    effectiveValue: unknown;
+    governance: string;
+    inCode: boolean;
+    key: string;
+    killed: boolean;
+    lifecycle: string;
+    override?: ClientOverrideResponse;
+    valueType: string;
+};
+
+export type ClientFlagListResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    clientId: string;
+    clientIdentifier: string;
+    items: Array<ClientFlagItemResponse>;
+};
+
 export type ClientListResponse = {
     /**
      * A URL to the JSON Schema for this object.
@@ -919,6 +1111,24 @@ export type ClientListResponse = {
     readonly $schema?: string;
     clients: Array<ClientResponse>;
     total: number;
+};
+
+export type ClientOverrideResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    clientId: string;
+    clientIdentifier?: string;
+    clientName?: string;
+    createdAt: string;
+    flagId: string;
+    id: string;
+    locked: boolean;
+    subRules: Array<RuleDto>;
+    updatedAt: string;
+    value: unknown;
+    version: number;
 };
 
 export type ClientResponse = {
@@ -935,6 +1145,68 @@ export type ClientResponse = {
     statusChangedAt?: string;
     statusReason?: string;
     updatedAt: string;
+};
+
+export type ClientStateListResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items: Array<ClientStateResponse>;
+};
+
+export type ClientStateOffboarding = {
+    /**
+     * When the operator announced it
+     */
+    announcedAt: string;
+    /**
+     * When the application claimed it; absent before a claim
+     */
+    claimedAt?: string;
+    /**
+     * The offboarding's id (cof_...)
+     */
+    id: string;
+    /**
+     * By when the application must have destroyed the client's data and key
+     */
+    offboardDate: string;
+};
+
+export type ClientStateResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The client's id (clt_...)
+     */
+    clientId: string;
+    /**
+     * The application is enabled for the client
+     */
+    enabled: boolean;
+    /**
+     * When the entitlement row was created
+     */
+    entitledAt: string;
+    /**
+     * The client's identifier; it cannot be changed
+     */
+    identifier: string;
+    /**
+     * The open offboarding of this client for this application; absent when there is none, or once it is cancelled or reported
+     */
+    offboarding?: ClientStateOffboarding;
+    /**
+     * Rises with every change to any member of this answer; 0 when it has not changed since revisions began
+     */
+    revision: number;
+    /**
+     * The client's status
+     */
+    status: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
 };
 
 export type CompleteInstanceRequest = {
@@ -1283,6 +1555,10 @@ export type CreateEventTypeRequest = {
      * Optional JSON Schema for the initial spec version
      */
     schema?: unknown;
+    /**
+     * Storage mode: DURABLE (default) or STREAM (ephemeral telemetry)
+     */
+    storageMode?: string;
     [key: string]: unknown | string | boolean | undefined;
 };
 
@@ -1459,6 +1735,19 @@ export type CreateJobsResponse = {
      */
     kind: 'DISPATCH_JOB' | 'EVENT';
     results: Array<JobResult>;
+};
+
+export type CreateMailDomainRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The client whose domain it is (id or identifier); absent: the platform's own
+     */
+    clientId?: string;
+    domain: string;
+    [key: string]: unknown | string | undefined;
 };
 
 export type CreateMappingRequest = {
@@ -1791,6 +2080,14 @@ export type CreatedResponse = {
      */
     readonly $schema?: string;
     id: string;
+};
+
+export type DnsRecord = {
+    name: string;
+    provider: string;
+    purpose: string;
+    type: string;
+    value: string;
 };
 
 export type DeleteClientPhotosResponse = {
@@ -2297,6 +2594,7 @@ export type EventTypeResponse = {
     source: string;
     specVersions: Array<SpecVersionResponse>;
     status: string;
+    storageMode: string;
     subdomain: string;
     updatedAt: string;
 };
@@ -2821,6 +3119,67 @@ export type FireNowResponse = {
     scheduledJobId: string;
 };
 
+export type FlagDetailResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    allowedValues: Array<string>;
+    applicationCode: string;
+    applicationId: string;
+    clientOverrides: Array<ClientOverrideResponse>;
+    codeDefault: unknown;
+    createdAt: string;
+    defaultOverride: unknown;
+    description: string;
+    exposeToClient: boolean;
+    governance: string;
+    id: string;
+    inCode: boolean;
+    key: string;
+    killed: boolean;
+    lifecycle: string;
+    pastReview: boolean;
+    reviewAfter?: string;
+    rules: Array<RuleDto>;
+    salt: string;
+    updatedAt: string;
+    valueType: string;
+    version: number;
+};
+
+export type FlagListResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items: Array<FlagSummaryResponse>;
+};
+
+export type FlagSummaryResponse = {
+    allowedValues: Array<string>;
+    applicationCode: string;
+    applicationId: string;
+    codeDefault: unknown;
+    createdAt: string;
+    defaultOverride: unknown;
+    description: string;
+    exposeToClient: boolean;
+    governance: string;
+    id: string;
+    inCode: boolean;
+    key: string;
+    killed: boolean;
+    lifecycle: string;
+    overrideCount: number;
+    pastReview: boolean;
+    reviewAfter?: string;
+    ruleCount: number;
+    updatedAt: string;
+    valueType: string;
+    version: number;
+};
+
 export type Function = {
     address: string;
     applicationId: string;
@@ -2934,6 +3293,14 @@ export type Heartbeat = {
     startedAt: string;
     versions: Array<VersionReport>;
     [key: string]: unknown | string | BudgetReport | RunnerCapabilities | number | Array<VersionReport> | undefined;
+};
+
+export type IdResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    id: string;
 };
 
 export type IdentityProviderListResponse = {
@@ -3833,6 +4200,14 @@ export type ListOutputBody = {
     requests: Array<RequestDto>;
 };
 
+export type ListResourcesOutputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    resources: Array<OAuthResourceResponse>;
+};
+
 export type LoginAttemptListResponse = {
     /**
      * A URL to the JSON Schema for this object.
@@ -3853,6 +4228,297 @@ export type LoginAttemptResponse = {
     outcome: string;
     principalId: string | null;
     userAgent: string | null;
+};
+
+export type MailAddress = {
+    address?: string;
+    name?: string;
+    [key: string]: unknown | string | undefined;
+};
+
+export type MailBatchRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items: Array<MailItem>;
+    [key: string]: unknown | string | Array<MailItem> | undefined;
+};
+
+export type MailBatchResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    results: Array<MailResult>;
+};
+
+export type MailDeliveriesResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    deliveries: Array<MailDeliveryResponse>;
+};
+
+export type MailDeliveryResponse = {
+    attempts: number;
+    bouncedAt?: string;
+    clientId?: string;
+    createdAt: string;
+    deliveredAt?: string;
+    droppedAt?: string;
+    id: string;
+    lastError?: string;
+    messageId: string;
+    provider?: string;
+    reason?: string;
+    recipient: string;
+    reference?: string;
+    role: string;
+    sentAt?: string;
+    status: string;
+    subject: string;
+    type: string;
+};
+
+export type MailDomainResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    checkedAt?: string;
+    /**
+     * Absent: a domain of the platform's own
+     */
+    clientId?: string;
+    domain: string;
+    id: string;
+    ownershipFound: boolean;
+    /**
+     * Each provider's status for the domain
+     */
+    providers: {
+        [key: string]: string;
+    };
+    /**
+     * The DNS records to publish
+     */
+    records: Array<DnsRecord>;
+    status: 'PENDING' | 'VERIFIED';
+    verifiedAt?: string;
+};
+
+export type MailDomainsResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    domains: Array<MailDomainResponse>;
+};
+
+export type MailItem = {
+    bcc?: Array<MailAddress>;
+    cc?: Array<MailAddress>;
+    /**
+     * The client's identifier (or its clt_ id); absent: a mail with no client
+     */
+    clientCode?: string;
+    /**
+     * 1 to 100 characters
+     */
+    correlationId?: string;
+    /**
+     * RFC 3339: a delivery not sent by then is dropped EXPIRED
+     */
+    expiresAt?: string;
+    html?: string;
+    /**
+     * The message's id, 1 to 64 characters [0-9A-Za-z_-]: an item whose id the application already sent is answered DUPLICATE
+     */
+    id?: string;
+    /**
+     * Optional, at most 100 bytes: a second item with the key is DUPLICATE
+     */
+    idempotencyKey?: string;
+    /**
+     * Optional, at most 255 characters, no line break
+     */
+    reference?: string;
+    replyTo?: string;
+    /**
+     * A sender code of the application ([a-z][a-z0-9-]*); default when absent
+     */
+    sender?: string;
+    /**
+     * 1 to 255 characters, no line break
+     */
+    subject?: string;
+    text?: string;
+    /**
+     * At least one; to, cc and bcc together at most 50
+     */
+    to?: Array<MailAddress>;
+    /**
+     * A synced mail type of an application the caller reaches
+     */
+    type?: string;
+    [key: string]: unknown | Array<MailAddress> | Array<MailAddress> | string | Array<MailAddress> | undefined;
+};
+
+export type MailLimitResponse = {
+    action: string;
+    applicationId?: string;
+    /**
+     * Absent: every client, each counted on its own
+     */
+    clientId?: string;
+    id: string;
+    level: string;
+    perDay: number | null;
+    perHour: number | null;
+    perMonth: number | null;
+    subdomain?: string;
+    typeId?: string;
+    updatedAt: string;
+};
+
+export type MailLimitsResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    limits: Array<MailLimitResponse>;
+};
+
+export type MailPauseResponse = {
+    applicationId: string;
+    clientId?: string;
+    createdAt: string;
+    id: string;
+    reason: 'OPERATOR' | 'SURGE';
+    typeId?: string;
+};
+
+export type MailPausesResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    pauses: Array<MailPauseResponse>;
+};
+
+export type MailResult = {
+    code: 'ACCEPTED' | 'DUPLICATE' | 'TYPE_NOT_FOUND' | 'TYPE_NOT_OWNED' | 'SENDER_NOT_FOUND' | 'CLIENT_NOT_FOUND' | 'CLIENT_FORBIDDEN' | 'INVALID_ITEM';
+    error?: string;
+    id: string;
+    status: 'SUCCESS' | 'BAD_REQUEST' | 'FORBIDDEN';
+};
+
+export type MailSenderResponse = {
+    applicationId: string;
+    clientId?: string;
+    code: string;
+    displayName?: string;
+    domainId: string;
+    id: string;
+    localPart: string;
+};
+
+export type MailSendersResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    senders: Array<MailSenderResponse>;
+};
+
+export type MailSettings = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Default 500
+     */
+    ingestBurst: number | null;
+    /**
+     * Answer 429 to the application's MAIL batches (its outbox keeps the rows)
+     */
+    ingestPaused: boolean;
+    /**
+     * Messages a second, per process (default 50)
+     */
+    ingestRate: number | null;
+    /**
+     * Deliveries to one address a day (default 100)
+     */
+    recipientPerDay: number | null;
+    /**
+     * Deliveries to one address an hour (default 20)
+     */
+    recipientPerHour: number | null;
+    [key: string]: unknown | string | number | null | boolean | number | null | number | null | number | null | undefined;
+};
+
+export type MailSuppressionResponse = {
+    address: string;
+    /**
+     * Empty for mail with no client
+     */
+    clientId: string;
+    createdAt: string;
+    deliveryId?: string;
+    id: string;
+    provider?: string;
+    reason: 'BOUNCE' | 'COMPLAINT';
+};
+
+export type MailSuppressionsResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    suppressions: Array<MailSuppressionResponse>;
+};
+
+export type MailTypeResponse = {
+    applicationCode: string;
+    code: string;
+    declaredRepeatWindowSeconds: number;
+    description?: string;
+    essential: boolean;
+    id: string;
+    meterId: string;
+    name: string;
+    /**
+     * The operator's window; null: the declared one is in force
+     */
+    repeatWindowSeconds: number | null;
+};
+
+export type MailTypeSettingsRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Skips the per-recipient cap and the limits (and nothing else)
+     */
+    essential: boolean;
+    /**
+     * 0 to 86400; null returns to the declared window; 0 turns repeat protection off
+     */
+    repeatWindowSeconds: number | null;
+    [key: string]: unknown | string | boolean | number | null | undefined;
+};
+
+export type MailTypesResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    types: Array<MailTypeResponse>;
 };
 
 export type MappingListResponse = {
@@ -3915,6 +4581,26 @@ export type MatchEmailsResponse = {
 export type MetadataDto = {
     key: string;
     value: string;
+};
+
+export type MeterResponse = {
+    applicationCode: string;
+    code: string;
+    description?: string;
+    id: string;
+    name: string;
+    retired: boolean;
+    subdomain: string;
+    unit: string;
+    updatedAt: string;
+};
+
+export type MetersResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    meters: Array<MeterResponse>;
 };
 
 export type MissingFilesRequest = {
@@ -4019,6 +4705,63 @@ export type OAuthClientResponse = {
     updatedAt: string;
 };
 
+export type OAuthResourceResponse = {
+    applicationCode: string;
+    applicationId: string;
+    createdAt: string;
+    id: string;
+    name: string;
+    updatedAt: string;
+    uri: string;
+};
+
+export type OffboardingListResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items: Array<OffboardingResponse>;
+};
+
+export type OffboardingResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    announcedAt: string;
+    /**
+     * The operator who announced it
+     */
+    announcedBy?: string;
+    /**
+     * The application's code; absent when the application no longer exists
+     */
+    applicationCode?: string;
+    applicationId: string;
+    cancelledAt?: string;
+    cancelledBy?: string;
+    claimedAt?: string;
+    clientId: string;
+    /**
+     * When the platform removed the entitlement and the application's values for the client
+     */
+    entitlementRemovedAt?: string;
+    /**
+     * The offboarding's id (cof_...)
+     */
+    id: string;
+    keyDestroyedAt?: string;
+    noCopyAfter?: string;
+    /**
+     * By when the application must have destroyed the client's data and key
+     */
+    offboardDate: string;
+    purgeStartedAt?: string;
+    purgedAt?: string;
+    reportedAt?: string;
+    status: 'OPEN' | 'CLAIMED' | 'CANCELLED' | 'REPORTED';
+};
+
 export type OffsetPageAppBinaryResponse = {
     /**
      * A URL to the JSON Schema for this object.
@@ -4090,6 +4833,26 @@ export type PatchFieldPolicyOverrideRequest = {
     clear?: Array<'unlockKeysEnabled' | 'requireEnrolledDevice' | 'badgeOnlyLogin' | 'sharedIdleSecs' | 'personalIdleSecs' | 'shiftMaxSecs' | 'unenrolledIdleSecs' | 'photosEnabled'>;
     set?: FieldPolicyOverrideValues;
     [key: string]: unknown | string | Array<'unlockKeysEnabled' | 'requireEnrolledDevice' | 'badgeOnlyLogin' | 'sharedIdleSecs' | 'personalIdleSecs' | 'shiftMaxSecs' | 'unenrolledIdleSecs' | 'photosEnabled'> | FieldPolicyOverrideValues | undefined;
+};
+
+export type PauseMailRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The application (or give typeCode)
+     */
+    applicationCode?: string;
+    /**
+     * Only this client (its id or identifier)
+     */
+    clientId?: string;
+    /**
+     * Pause only this type (the application receives platform:mail:type:paused)
+     */
+    typeCode?: string;
+    [key: string]: unknown | string | undefined;
 };
 
 export type PermissionListResponse = {
@@ -4815,6 +5578,37 @@ export type QueueConfig = {
     visibilityTimeout: number;
 };
 
+export type QuotaResponse = {
+    clientId: string;
+    clientIdentifier: string;
+    clientName: string;
+    id: string;
+    meter: string;
+    meterName: string;
+    perDay?: number;
+    perHour?: number;
+    perMonth?: number;
+    unit: string;
+    updatedAt: string;
+    updatedBy?: string;
+};
+
+export type QuotaSetResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    id: string;
+};
+
+export type QuotasResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    quotas: Array<QuotaResponse>;
+};
+
 export type RegenerateAuthTokenResponse = {
     /**
      * A URL to the JSON Schema for this object.
@@ -4903,6 +5697,41 @@ export type ReleaseResponse = {
      * How many of the named leases the runtime held and now has ended
      */
     released: number;
+};
+
+export type ReportOffboardingRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When the client's data key was destroyed; absent when the application held none
+     */
+    keyDestroyedAt?: string;
+    /**
+     * After this no copy of the data remains (backups included)
+     */
+    noCopyAfter: string;
+    /**
+     * When the purge began
+     */
+    purgeStartedAt: string;
+    /**
+     * When the last of the client's rows was removed
+     */
+    purgedAt: string;
+    [key: string]: unknown | string | undefined;
+};
+
+export type ReportOffboardingResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When the platform recorded the report; a repeat answers the first
+     */
+    reportedAt: string;
 };
 
 export type ReportRequest = {
@@ -5378,6 +6207,16 @@ export type RollbackResponse = {
     update: AppUpdateResponse;
 };
 
+export type Rollout = {
+    bucketBy?: string;
+    percent: number;
+};
+
+export type RolloutDto = {
+    bucketBy?: string;
+    percent: number;
+};
+
 export type RotateOAuthClientSecretRequest = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5439,6 +6278,20 @@ export type RouterConfig = {
     readonly $schema?: string;
     processingPools: Array<PoolConfig>;
     queues: Array<QueueConfig>;
+};
+
+export type Rule = {
+    clauses: Array<Clause>;
+    id: string;
+    rollout?: Rollout;
+    value: unknown;
+};
+
+export type RuleDto = {
+    clauses: Array<ClauseDto>;
+    id: string;
+    rollout?: RolloutDto;
+    value: unknown;
 };
 
 export type RunnerCapabilities = {
@@ -5738,6 +6591,18 @@ export type SetChange = {
     warnings?: Array<string>;
 };
 
+export type SetClientOverrideRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    clearValue?: boolean;
+    locked?: boolean;
+    subRules?: Array<RuleDto>;
+    value?: unknown;
+    [key: string]: unknown | string | boolean | Array<RuleDto> | undefined;
+};
+
 export type SetDeveloperCredentialResponse = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5784,6 +6649,58 @@ export type SetIngestionConfigRequest = {
     } | undefined;
 };
 
+export type SetMailLimitRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * DROP (the default) or HOLD until the window allows it
+     */
+    action?: 'DROP' | 'HOLD';
+    /**
+     * APPLICATION and SUBDOMAIN
+     */
+    applicationCode?: string;
+    /**
+     * The client's id or identifier; absent: every client, each counted on its own
+     */
+    clientId?: string;
+    level: 'CLIENT' | 'APPLICATION' | 'SUBDOMAIN' | 'TYPE';
+    perDay?: number;
+    perHour?: number;
+    perMonth?: number;
+    /**
+     * SUBDOMAIN
+     */
+    subdomain?: string;
+    /**
+     * TYPE
+     */
+    typeCode?: string;
+    [key: string]: unknown | string | 'DROP' | 'HOLD' | 'CLIENT' | 'APPLICATION' | 'SUBDOMAIN' | 'TYPE' | number | undefined;
+};
+
+export type SetMailSenderRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    applicationCode: string;
+    /**
+     * The client (id or identifier); absent: the platform sender, on a platform domain
+     */
+    clientId?: string;
+    /**
+     * [a-z][a-z0-9-]*; default is the default sender
+     */
+    code: string;
+    displayName?: string;
+    domainId: string;
+    localPart: string;
+    [key: string]: unknown | string | undefined;
+};
+
 export type SetPropertyRequest = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5797,6 +6714,34 @@ export type SetPropertyRequest = {
      */
     valueType?: string;
     [key: string]: unknown | string | undefined;
+};
+
+export type SetQuotaRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The client's id or identifier
+     */
+    clientId: string;
+    /**
+     * The meter's code
+     */
+    meter: string;
+    /**
+     * The limit per UTC day; omitted is none
+     */
+    perDay?: number;
+    /**
+     * The limit per UTC hour; omitted is none
+     */
+    perHour?: number;
+    /**
+     * The limit per UTC calendar month; omitted is none
+     */
+    perMonth?: number;
+    [key: string]: unknown | string | number | undefined;
 };
 
 export type SetRolloutRequest = {
@@ -5828,6 +6773,35 @@ export type SkippedJobResponse = {
     status: string;
 };
 
+export type Snapshot = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    application?: string;
+    flags: Array<SnapshotFlagState>;
+    revision: string;
+};
+
+export type SnapshotClientOverride = {
+    clientIdentifier?: string;
+    locked?: boolean;
+    subRules?: Array<Rule>;
+    value: unknown;
+};
+
+export type SnapshotFlagState = {
+    clientOverrides?: {
+        [key: string]: SnapshotClientOverride;
+    };
+    defaultValue: unknown;
+    key: string;
+    killed: boolean;
+    rules?: Array<Rule>;
+    salt?: string;
+    valueType: string;
+};
+
 export type SpecVersionResponse = {
     createdAt: string;
     schema: unknown;
@@ -5842,6 +6816,67 @@ export type StateValue = {
     readonly $schema?: string;
     value: string;
     [key: string]: unknown | string | string | undefined;
+};
+
+export type StatementLineResponse = {
+    /**
+     * The sum of the adjustments landed on this statement, apart from quantity
+     */
+    adjustmentQuantity: number;
+    adjustments: number;
+    applicationCode: string;
+    entries: number;
+    lateEntries: number;
+    /**
+     * The part of quantity that arrived late (it happened in an earlier, closed month, or too far ahead)
+     */
+    lateQuantity: number;
+    meter: string;
+    meterName: string;
+    /**
+     * Counted in the month, late entries included
+     */
+    quantity: number;
+    subdomain: string;
+    unit: string;
+};
+
+export type StatementResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    clientId: string;
+    clientIdentifier: string;
+    closedAt?: string;
+    /**
+     * Set when CLOSED
+     */
+    id?: string;
+    lines: Array<StatementLineResponse>;
+    /**
+     * YYYY-MM (UTC)
+     */
+    period: string;
+    status: 'OPEN' | 'CLOSING' | 'CLOSED';
+};
+
+export type StatementSummary = {
+    clientId: string;
+    clientIdentifier: string;
+    clientName: string;
+    closedAt: string;
+    id: string;
+    lines: number;
+    period: string;
+};
+
+export type StatementsResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    statements: Array<StatementSummary>;
 };
 
 export type StatusChangeRequest = {
@@ -5988,6 +7023,10 @@ export type SyncEventTypeInputRequest = {
     code: string;
     description?: string;
     name: string;
+    /**
+     * Storage mode: DURABLE (default) or STREAM
+     */
+    storageMode?: string;
 };
 
 export type SyncEventTypesRequest = {
@@ -5997,6 +7036,96 @@ export type SyncEventTypesRequest = {
     readonly $schema?: string;
     eventTypes: Array<SyncEventTypeInputRequest>;
     [key: string]: unknown | string | Array<SyncEventTypeInputRequest> | undefined;
+};
+
+export type SyncFlagRequestItem = {
+    allowedValues?: Array<string>;
+    defaultValue: unknown;
+    description?: string;
+    exposeToClient?: boolean;
+    governance?: string;
+    key: string;
+    lifecycle?: string;
+    reviewAfter?: string;
+    valueType: string;
+};
+
+export type SyncFlagsRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    flags: Array<SyncFlagRequestItem>;
+    [key: string]: unknown | string | Array<SyncFlagRequestItem> | undefined;
+};
+
+export type SyncFlagsResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    applicationCode: string;
+    created: number;
+    orphaned: number;
+    revision: string;
+    syncedKeys: Array<string>;
+    updated: number;
+};
+
+export type SyncMailTypeRequest = {
+    /**
+     * {application}:{subdomain}:{aggregate}:{message}; the first segment is the application of the path
+     */
+    code: string;
+    /**
+     * At most 1000 characters
+     */
+    description?: string;
+    /**
+     * 1 to 100 characters, shown on the operator's pages
+     */
+    name: string;
+    /**
+     * The declared repeat window, 0 (off) to 86400; an operator's value overrides it and is kept
+     */
+    repeatWindowSeconds: number;
+};
+
+export type SyncMailTypesRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    mailTypes: Array<SyncMailTypeRequest>;
+    [key: string]: unknown | string | Array<SyncMailTypeRequest> | undefined;
+};
+
+export type SyncMeterRequest = {
+    /**
+     * {application}:{subdomain}:{aggregate}:{meter}; the first segment is the application of the path
+     */
+    code: string;
+    /**
+     * At most 1000 characters
+     */
+    description?: string;
+    /**
+     * 1 to 100 characters, shown on the operator's pages and statements
+     */
+    name: string;
+    /**
+     * [a-z][a-z0-9-]{0,31}, such as count, bytes or seconds; never changes once synced
+     */
+    unit: string;
+};
+
+export type SyncMetersRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    meters: Array<SyncMeterRequest>;
+    [key: string]: unknown | string | Array<SyncMeterRequest> | undefined;
 };
 
 export type SyncOpenApiSpecResponse = {
@@ -6142,6 +7271,26 @@ export type SyncPushRuleRequest = {
      * Permissions the subscriber must all hold
      */
     requires?: Array<string>;
+};
+
+export type SyncResourceRequest = {
+    /**
+     * 1 to 100 characters, shown on the page where a person approves an agent
+     */
+    name: string;
+    /**
+     * The resource's URI, such as the application's MCP endpoint: https (http only on a loopback host), no query, no fragment. Stored and compared in canonical form (lower-case scheme and host, no default port)
+     */
+    uri: string;
+};
+
+export type SyncResourcesRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    resources: Array<SyncResourceRequest>;
+    [key: string]: unknown | string | Array<SyncResourceRequest> | undefined;
 };
 
 export type SyncResultResponse = {
@@ -6630,6 +7779,10 @@ export type UpdateEventTypeRequest = {
     clientScoped?: boolean;
     description?: string;
     name: string;
+    /**
+     * Storage mode: DURABLE or STREAM; absent leaves it unchanged
+     */
+    storageMode?: string;
     [key: string]: unknown | string | boolean | undefined;
 };
 
@@ -6650,6 +7803,19 @@ export type UpdateFieldWorkerRequest = {
      */
     phone?: string;
     [key: string]: unknown | string | boolean | undefined;
+};
+
+export type UpdateFlagRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    clearDefaultOverride?: boolean;
+    defaultOverride?: unknown;
+    killed?: boolean;
+    rotateSalt?: boolean;
+    rules?: Array<RuleDto>;
+    [key: string]: unknown | string | boolean | Array<RuleDto> | undefined;
 };
 
 export type UpdateFunctionRequest = {
@@ -6897,6 +8063,62 @@ export type UpdateSubscriptionRequest = {
     [key: string]: unknown | string | Array<ConfigEntryDto> | boolean | number | Array<EventTypeBindingDto> | undefined;
 };
 
+export type UsageBatchRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items: Array<UsageItem>;
+    [key: string]: unknown | string | Array<UsageItem> | undefined;
+};
+
+export type UsageBatchResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    results: Array<UsageResult>;
+};
+
+export type UsageItem = {
+    /**
+     * The client's identifier (or its clt_ id); the caller must reach it and the meter's application serve it
+     */
+    clientCode?: string;
+    /**
+     * 1 to 100 characters
+     */
+    correlationId?: string;
+    /**
+     * The entry's id, 1 to 64 characters [0-9A-Za-z_-]: an item whose id and occurredAt the application already sent is answered DUPLICATE and counted once
+     */
+    id?: string;
+    /**
+     * A synced meter of the caller's application, {application}:{subdomain}:{aggregate}:{meter}
+     */
+    meter?: string;
+    /**
+     * RFC 3339; decides the UTC hour, day and month the usage is counted in
+     */
+    occurredAt?: string;
+    /**
+     * A JSON integer from 1 to 1000000000000
+     */
+    quantity?: unknown;
+    /**
+     * Optional, at most 200 characters: the id of the thing the usage is for, never personal data
+     */
+    reference?: string;
+    [key: string]: unknown | string | undefined;
+};
+
+export type UsageResult = {
+    code: 'ACCEPTED' | 'DUPLICATE' | 'METER_NOT_FOUND' | 'METER_NOT_OWNED' | 'CLIENT_NOT_FOUND' | 'CLIENT_FORBIDDEN' | 'INVALID_ITEM';
+    error?: string;
+    id: string;
+    status: 'SUCCESS' | 'BAD_REQUEST' | 'FORBIDDEN';
+};
+
 export type Version = {
     abi: number;
     describe: unknown;
@@ -7041,6 +8263,51 @@ export type AddSchemaRequestWritable = {
     [key: string]: unknown | string;
 };
 
+export type AdjustmentRequestWritable = {
+    /**
+     * The client's id or identifier
+     */
+    clientId: string;
+    /**
+     * The month corrected, YYYY-MM; the adjustment lands on its statement while that is open, else on the current month's
+     */
+    forPeriod?: string;
+    /**
+     * The meter's code
+     */
+    meter: string;
+    /**
+     * Non-zero, at most 1000000000000 either way; negative takes usage off
+     */
+    quantity: number;
+    /**
+     * 1 to 500 characters
+     */
+    reason: string;
+    [key: string]: unknown | string | number | undefined;
+};
+
+export type AdjustmentResponseWritable = {
+    clientId: string;
+    clientIdentifier?: string;
+    createdAt?: string;
+    createdBy?: string;
+    forPeriod?: string;
+    id: string;
+    meter: string;
+    /**
+     * The statement it lands on, YYYY-MM
+     */
+    period: string;
+    quantity: number;
+    reason?: string;
+    unit?: string;
+};
+
+export type AdjustmentsResponseWritable = {
+    adjustments: Array<AdjustmentResponseWritable>;
+};
+
 export type AllowedOriginResponseWritable = {
     createdAt: string;
     createdBy?: string;
@@ -7052,6 +8319,22 @@ export type AllowedOriginResponseWritable = {
 
 export type AnchorDomainListResponseWritable = {
     items: Array<AnchorDomainResponse>;
+};
+
+export type AnnounceOffboardingRequestWritable = {
+    /**
+     * Every application enabled for the client now, one offboarding each
+     */
+    allApplications?: boolean;
+    /**
+     * The applications to offboard the client from; each must be enabled for it
+     */
+    applicationIds?: Array<string>;
+    /**
+     * By when the applications must have destroyed the client's data; at least the minimum notice ahead
+     */
+    offboardDate: string;
+    [key: string]: unknown | boolean | Array<string> | string | undefined;
 };
 
 export type AppBinaryCheckResponseWritable = {
@@ -7181,6 +8464,12 @@ export type ApplicationAccessListResponseWritable = {
 
 export type ApplicationFilterListResponseWritable = {
     applicationCodes: Array<string>;
+};
+
+export type ApplicationFlagListResponseWritable = {
+    applicationCode: string;
+    items: Array<FlagSummaryResponse>;
+    revision: string;
 };
 
 export type ApplicationInvitationListWritable = {
@@ -7408,6 +8697,59 @@ export type CheckEmailDomainResponseWritable = {
     warning: string | null;
 };
 
+export type CheckRequestWritable = {
+    /**
+     * The client's identifier (or its clt_ id)
+     */
+    clientCode: string;
+    /**
+     * A synced meter of the caller's application
+     */
+    meter: string;
+    /**
+     * What the work would use, 1 to 1000000000000
+     */
+    quantity: number;
+    [key: string]: unknown | string | number;
+};
+
+export type CheckResponseWritable = {
+    meter: string;
+    outcome: 'ALLOWED' | 'EXCEEDED';
+    quantity: number;
+    /**
+     * EXCEEDED: the window's quota
+     */
+    quota?: number;
+    /**
+     * ALLOWED: quota - used - quantity in the tightest window
+     */
+    remaining?: number;
+    /**
+     * EXCEEDED: what the client used in the window
+     */
+    used?: number;
+    /**
+     * The UTC window the answer is about
+     */
+    window?: 'HOUR' | 'DAY' | 'MONTH';
+    /**
+     * When the window ends: an EXCEEDED caller can retry then
+     */
+    windowEndsAt?: string;
+};
+
+export type ClaimOffboardingResponseWritable = {
+    /**
+     * With ACCEPTED: when it was first claimed
+     */
+    claimedAt?: string;
+    /**
+     * ACCEPTED: purge; CANCELLED: the operator cancelled it, do not purge; UNKNOWN: no such offboarding of this application
+     */
+    result: 'ACCEPTED' | 'CANCELLED' | 'UNKNOWN';
+};
+
 export type ClientAccessGrantListResponseWritable = {
     grants: Array<ClientAccessGrantResponseWritable>;
 };
@@ -7451,9 +8793,47 @@ export type ClientConfigResponseWritable = {
     updatedAt: string;
 };
 
+export type ClientFlagItemResponseWritable = {
+    allowedValues: Array<string>;
+    applicationCode: string;
+    applicationId: string;
+    codeDefault: unknown;
+    defaultOverride: unknown;
+    description: string;
+    effectiveReason: string;
+    effectiveValue: unknown;
+    governance: string;
+    inCode: boolean;
+    key: string;
+    killed: boolean;
+    lifecycle: string;
+    override?: ClientOverrideResponseWritable;
+    valueType: string;
+};
+
+export type ClientFlagListResponseWritable = {
+    clientId: string;
+    clientIdentifier: string;
+    items: Array<ClientFlagItemResponseWritable>;
+};
+
 export type ClientListResponseWritable = {
     clients: Array<ClientResponseWritable>;
     total: number;
+};
+
+export type ClientOverrideResponseWritable = {
+    clientId: string;
+    clientIdentifier?: string;
+    clientName?: string;
+    createdAt: string;
+    flagId: string;
+    id: string;
+    locked: boolean;
+    subRules: Array<RuleDto>;
+    updatedAt: string;
+    value: unknown;
+    version: number;
 };
 
 export type ClientResponseWritable = {
@@ -7466,6 +8846,41 @@ export type ClientResponseWritable = {
     statusChangedAt?: string;
     statusReason?: string;
     updatedAt: string;
+};
+
+export type ClientStateListResponseWritable = {
+    items: Array<ClientStateResponseWritable>;
+};
+
+export type ClientStateResponseWritable = {
+    /**
+     * The client's id (clt_...)
+     */
+    clientId: string;
+    /**
+     * The application is enabled for the client
+     */
+    enabled: boolean;
+    /**
+     * When the entitlement row was created
+     */
+    entitledAt: string;
+    /**
+     * The client's identifier; it cannot be changed
+     */
+    identifier: string;
+    /**
+     * The open offboarding of this client for this application; absent when there is none, or once it is cancelled or reported
+     */
+    offboarding?: ClientStateOffboarding;
+    /**
+     * Rises with every change to any member of this answer; 0 when it has not changed since revisions began
+     */
+    revision: number;
+    /**
+     * The client's status
+     */
+    status: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE';
 };
 
 export type CompleteInstanceRequestWritable = {
@@ -7732,6 +9147,10 @@ export type CreateEventTypeRequestWritable = {
      * Optional JSON Schema for the initial spec version
      */
     schema?: unknown;
+    /**
+     * Storage mode: DURABLE (default) or STREAM (ephemeral telemetry)
+     */
+    storageMode?: string;
     [key: string]: unknown | string | boolean | undefined;
 };
 
@@ -7876,6 +9295,15 @@ export type CreateJobsResponseWritable = {
      */
     kind: 'DISPATCH_JOB' | 'EVENT';
     results: Array<JobResult>;
+};
+
+export type CreateMailDomainRequestWritable = {
+    /**
+     * The client whose domain it is (id or identifier); absent: the platform's own
+     */
+    clientId?: string;
+    domain: string;
+    [key: string]: unknown | string | undefined;
 };
 
 export type CreateMappingRequestWritable = {
@@ -8423,6 +9851,7 @@ export type EventTypeResponseWritable = {
     source: string;
     specVersions: Array<SpecVersionResponse>;
     status: string;
+    storageMode: string;
     subdomain: string;
     updatedAt: string;
 };
@@ -8636,6 +10065,35 @@ export type FireNowResponseWritable = {
     scheduledJobId: string;
 };
 
+export type FlagDetailResponseWritable = {
+    allowedValues: Array<string>;
+    applicationCode: string;
+    applicationId: string;
+    clientOverrides: Array<ClientOverrideResponseWritable>;
+    codeDefault: unknown;
+    createdAt: string;
+    defaultOverride: unknown;
+    description: string;
+    exposeToClient: boolean;
+    governance: string;
+    id: string;
+    inCode: boolean;
+    key: string;
+    killed: boolean;
+    lifecycle: string;
+    pastReview: boolean;
+    reviewAfter?: string;
+    rules: Array<RuleDto>;
+    salt: string;
+    updatedAt: string;
+    valueType: string;
+    version: number;
+};
+
+export type FlagListResponseWritable = {
+    items: Array<FlagSummaryResponse>;
+};
+
 export type FunctionResponseWritable = {
     address: string;
     applicationCode: string;
@@ -8696,6 +10154,10 @@ export type HeartbeatWritable = {
     startedAt: string;
     versions: Array<VersionReport>;
     [key: string]: unknown | BudgetReport | RunnerCapabilities | string | number | Array<VersionReport> | undefined;
+};
+
+export type IdResponseWritable = {
+    id: string;
 };
 
 export type IdentityProviderListResponseWritable = {
@@ -9145,10 +10607,110 @@ export type ListOutputBodyWritable = {
     requests: Array<RequestDto>;
 };
 
+export type ListResourcesOutputBodyWritable = {
+    resources: Array<OAuthResourceResponse>;
+};
+
 export type LoginAttemptListResponseWritable = {
     hasMore: boolean;
     items: Array<LoginAttemptResponse>;
     nextCursor?: string;
+};
+
+export type MailBatchRequestWritable = {
+    items: Array<MailItem>;
+    [key: string]: unknown | Array<MailItem>;
+};
+
+export type MailBatchResponseWritable = {
+    results: Array<MailResult>;
+};
+
+export type MailDeliveriesResponseWritable = {
+    deliveries: Array<MailDeliveryResponse>;
+};
+
+export type MailDomainResponseWritable = {
+    checkedAt?: string;
+    /**
+     * Absent: a domain of the platform's own
+     */
+    clientId?: string;
+    domain: string;
+    id: string;
+    ownershipFound: boolean;
+    /**
+     * Each provider's status for the domain
+     */
+    providers: {
+        [key: string]: string;
+    };
+    /**
+     * The DNS records to publish
+     */
+    records: Array<DnsRecord>;
+    status: 'PENDING' | 'VERIFIED';
+    verifiedAt?: string;
+};
+
+export type MailDomainsResponseWritable = {
+    domains: Array<MailDomainResponseWritable>;
+};
+
+export type MailLimitsResponseWritable = {
+    limits: Array<MailLimitResponse>;
+};
+
+export type MailPausesResponseWritable = {
+    pauses: Array<MailPauseResponse>;
+};
+
+export type MailSendersResponseWritable = {
+    senders: Array<MailSenderResponse>;
+};
+
+export type MailSettingsWritable = {
+    /**
+     * Default 500
+     */
+    ingestBurst: number | null;
+    /**
+     * Answer 429 to the application's MAIL batches (its outbox keeps the rows)
+     */
+    ingestPaused: boolean;
+    /**
+     * Messages a second, per process (default 50)
+     */
+    ingestRate: number | null;
+    /**
+     * Deliveries to one address a day (default 100)
+     */
+    recipientPerDay: number | null;
+    /**
+     * Deliveries to one address an hour (default 20)
+     */
+    recipientPerHour: number | null;
+    [key: string]: unknown | number | null | boolean | number | null | number | null | number | null;
+};
+
+export type MailSuppressionsResponseWritable = {
+    suppressions: Array<MailSuppressionResponse>;
+};
+
+export type MailTypeSettingsRequestWritable = {
+    /**
+     * Skips the per-recipient cap and the limits (and nothing else)
+     */
+    essential: boolean;
+    /**
+     * 0 to 86400; null returns to the declared window; 0 turns repeat protection off
+     */
+    repeatWindowSeconds: number | null;
+    [key: string]: unknown | boolean | number | null;
+};
+
+export type MailTypesResponseWritable = {
+    types: Array<MailTypeResponse>;
 };
 
 export type MappingListResponseWritable = {
@@ -9190,6 +10752,10 @@ export type MatchEmailsResponseWritable = {
     invalid: Array<string>;
     matches: Array<PrincipalResponseWritable>;
     unmatched: Array<string>;
+};
+
+export type MetersResponseWritable = {
+    meters: Array<MeterResponse>;
 };
 
 export type MissingFilesRequestWritable = {
@@ -9258,6 +10824,45 @@ export type OAuthClientResponseWritable = {
     updatedAt: string;
 };
 
+export type OffboardingListResponseWritable = {
+    items: Array<OffboardingResponseWritable>;
+};
+
+export type OffboardingResponseWritable = {
+    announcedAt: string;
+    /**
+     * The operator who announced it
+     */
+    announcedBy?: string;
+    /**
+     * The application's code; absent when the application no longer exists
+     */
+    applicationCode?: string;
+    applicationId: string;
+    cancelledAt?: string;
+    cancelledBy?: string;
+    claimedAt?: string;
+    clientId: string;
+    /**
+     * When the platform removed the entitlement and the application's values for the client
+     */
+    entitlementRemovedAt?: string;
+    /**
+     * The offboarding's id (cof_...)
+     */
+    id: string;
+    keyDestroyedAt?: string;
+    noCopyAfter?: string;
+    /**
+     * By when the application must have destroyed the client's data and key
+     */
+    offboardDate: string;
+    purgeStartedAt?: string;
+    purgedAt?: string;
+    reportedAt?: string;
+    status: 'OPEN' | 'CLAIMED' | 'CANCELLED' | 'REPORTED';
+};
+
 export type OffsetPageAppBinaryResponseWritable = {
     data: Array<AppBinaryResponseWritable>;
     page: number;
@@ -9305,6 +10910,22 @@ export type PatchFieldPolicyOverrideRequestWritable = {
     clear?: Array<'unlockKeysEnabled' | 'requireEnrolledDevice' | 'badgeOnlyLogin' | 'sharedIdleSecs' | 'personalIdleSecs' | 'shiftMaxSecs' | 'unenrolledIdleSecs' | 'photosEnabled'>;
     set?: FieldPolicyOverrideValues;
     [key: string]: unknown | Array<'unlockKeysEnabled' | 'requireEnrolledDevice' | 'badgeOnlyLogin' | 'sharedIdleSecs' | 'personalIdleSecs' | 'shiftMaxSecs' | 'unenrolledIdleSecs' | 'photosEnabled'> | FieldPolicyOverrideValues | undefined;
+};
+
+export type PauseMailRequestWritable = {
+    /**
+     * The application (or give typeCode)
+     */
+    applicationCode?: string;
+    /**
+     * Only this client (its id or identifier)
+     */
+    clientId?: string;
+    /**
+     * Pause only this type (the application receives platform:mail:type:paused)
+     */
+    typeCode?: string;
+    [key: string]: unknown | string | undefined;
 };
 
 export type PermissionListResponseWritable = {
@@ -9796,6 +11417,14 @@ export type PutSettingRequestWritable = {
     [key: string]: unknown | string;
 };
 
+export type QuotaSetResponseWritable = {
+    id: string;
+};
+
+export type QuotasResponseWritable = {
+    quotas: Array<QuotaResponse>;
+};
+
 export type RegenerateAuthTokenResponseWritable = {
     authToken?: string;
     id: string;
@@ -9852,6 +11481,33 @@ export type ReleaseResponseWritable = {
      * How many of the named leases the runtime held and now has ended
      */
     released: number;
+};
+
+export type ReportOffboardingRequestWritable = {
+    /**
+     * When the client's data key was destroyed; absent when the application held none
+     */
+    keyDestroyedAt?: string;
+    /**
+     * After this no copy of the data remains (backups included)
+     */
+    noCopyAfter: string;
+    /**
+     * When the purge began
+     */
+    purgeStartedAt: string;
+    /**
+     * When the last of the client's rows was removed
+     */
+    purgedAt: string;
+    [key: string]: unknown | string | undefined;
+};
+
+export type ReportOffboardingResponseWritable = {
+    /**
+     * When the platform recorded the report; a repeat answers the first
+     */
+    reportedAt: string;
 };
 
 export type ReportRequestWritable = {
@@ -10401,6 +12057,14 @@ export type SetApplicationAccessResponseWritable = {
     removed: number;
 };
 
+export type SetClientOverrideRequestWritable = {
+    clearValue?: boolean;
+    locked?: boolean;
+    subRules?: Array<RuleDto>;
+    value?: unknown;
+    [key: string]: unknown | boolean | Array<RuleDto> | undefined;
+};
+
 export type SetDeveloperCredentialResponseWritable = {
     clientSecret?: string;
     id: string;
@@ -10434,6 +12098,50 @@ export type SetIngestionConfigRequestWritable = {
     } | undefined;
 };
 
+export type SetMailLimitRequestWritable = {
+    /**
+     * DROP (the default) or HOLD until the window allows it
+     */
+    action?: 'DROP' | 'HOLD';
+    /**
+     * APPLICATION and SUBDOMAIN
+     */
+    applicationCode?: string;
+    /**
+     * The client's id or identifier; absent: every client, each counted on its own
+     */
+    clientId?: string;
+    level: 'CLIENT' | 'APPLICATION' | 'SUBDOMAIN' | 'TYPE';
+    perDay?: number;
+    perHour?: number;
+    perMonth?: number;
+    /**
+     * SUBDOMAIN
+     */
+    subdomain?: string;
+    /**
+     * TYPE
+     */
+    typeCode?: string;
+    [key: string]: unknown | 'DROP' | 'HOLD' | string | 'CLIENT' | 'APPLICATION' | 'SUBDOMAIN' | 'TYPE' | number | undefined;
+};
+
+export type SetMailSenderRequestWritable = {
+    applicationCode: string;
+    /**
+     * The client (id or identifier); absent: the platform sender, on a platform domain
+     */
+    clientId?: string;
+    /**
+     * [a-z][a-z0-9-]*; default is the default sender
+     */
+    code: string;
+    displayName?: string;
+    domainId: string;
+    localPart: string;
+    [key: string]: unknown | string | undefined;
+};
+
 export type SetPropertyRequestWritable = {
     clientId?: string;
     description?: string;
@@ -10443,6 +12151,30 @@ export type SetPropertyRequestWritable = {
      */
     valueType?: string;
     [key: string]: unknown | string | undefined;
+};
+
+export type SetQuotaRequestWritable = {
+    /**
+     * The client's id or identifier
+     */
+    clientId: string;
+    /**
+     * The meter's code
+     */
+    meter: string;
+    /**
+     * The limit per UTC day; omitted is none
+     */
+    perDay?: number;
+    /**
+     * The limit per UTC hour; omitted is none
+     */
+    perHour?: number;
+    /**
+     * The limit per UTC calendar month; omitted is none
+     */
+    perMonth?: number;
+    [key: string]: unknown | string | number | undefined;
 };
 
 export type SetRolloutRequestWritable = {
@@ -10457,9 +12189,35 @@ export type SettingResponseWritable = {
     value?: string;
 };
 
+export type SnapshotWritable = {
+    application?: string;
+    flags: Array<SnapshotFlagState>;
+    revision: string;
+};
+
 export type StateValueWritable = {
     value: string;
     [key: string]: unknown | string;
+};
+
+export type StatementResponseWritable = {
+    clientId: string;
+    clientIdentifier: string;
+    closedAt?: string;
+    /**
+     * Set when CLOSED
+     */
+    id?: string;
+    lines: Array<StatementLineResponse>;
+    /**
+     * YYYY-MM (UTC)
+     */
+    period: string;
+    status: 'OPEN' | 'CLOSING' | 'CLOSED';
+};
+
+export type StatementsResponseWritable = {
+    statements: Array<StatementSummary>;
 };
 
 export type StatusChangeRequestWritable = {
@@ -10538,6 +12296,30 @@ export type SyncEventTypesRequestWritable = {
     [key: string]: unknown | Array<SyncEventTypeInputRequest>;
 };
 
+export type SyncFlagsRequestWritable = {
+    flags: Array<SyncFlagRequestItem>;
+    [key: string]: unknown | Array<SyncFlagRequestItem>;
+};
+
+export type SyncFlagsResponseWritable = {
+    applicationCode: string;
+    created: number;
+    orphaned: number;
+    revision: string;
+    syncedKeys: Array<string>;
+    updated: number;
+};
+
+export type SyncMailTypesRequestWritable = {
+    mailTypes: Array<SyncMailTypeRequest>;
+    [key: string]: unknown | Array<SyncMailTypeRequest>;
+};
+
+export type SyncMetersRequestWritable = {
+    meters: Array<SyncMeterRequest>;
+    [key: string]: unknown | Array<SyncMeterRequest>;
+};
+
 export type SyncOpenApiSpecResponseWritable = {
     applicationCode: string;
     archivedPriorVersion?: string;
@@ -10579,6 +12361,11 @@ export type SyncPushRequestWritable = {
     keys: SyncPushKeysRequest;
     rules: Array<SyncPushRuleRequest>;
     [key: string]: unknown | SyncPushKeysRequest | Array<SyncPushRuleRequest>;
+};
+
+export type SyncResourcesRequestWritable = {
+    resources: Array<SyncResourceRequest>;
+    [key: string]: unknown | Array<SyncResourceRequest>;
 };
 
 export type SyncResultResponseWritable = {
@@ -10799,6 +12586,10 @@ export type UpdateEventTypeRequestWritable = {
     clientScoped?: boolean;
     description?: string;
     name: string;
+    /**
+     * Storage mode: DURABLE or STREAM; absent leaves it unchanged
+     */
+    storageMode?: string;
     [key: string]: unknown | boolean | string | undefined;
 };
 
@@ -10815,6 +12606,15 @@ export type UpdateFieldWorkerRequestWritable = {
      */
     phone?: string;
     [key: string]: unknown | boolean | string | undefined;
+};
+
+export type UpdateFlagRequestWritable = {
+    clearDefaultOverride?: boolean;
+    defaultOverride?: unknown;
+    killed?: boolean;
+    rotateSalt?: boolean;
+    rules?: Array<RuleDto>;
+    [key: string]: unknown | boolean | Array<RuleDto> | undefined;
 };
 
 export type UpdateFunctionRequestWritable = {
@@ -11012,6 +12812,15 @@ export type UpdateSubscriptionRequestWritable = {
     serviceAccountId?: string;
     timeoutSeconds?: number;
     [key: string]: unknown | string | Array<ConfigEntryDto> | boolean | number | Array<EventTypeBindingDto> | undefined;
+};
+
+export type UsageBatchRequestWritable = {
+    items: Array<UsageItem>;
+    [key: string]: unknown | Array<UsageItem>;
+};
+
+export type UsageBatchResponseWritable = {
+    results: Array<UsageResult>;
 };
 
 export type VersionResponseWritable = {
@@ -11810,6 +13619,138 @@ export type ListApplicationRolesResponses = {
 
 export type ListApplicationRolesResponse = ListApplicationRolesResponses[keyof ListApplicationRolesResponses];
 
+export type ClaimClientOffboardingData = {
+    body?: never;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * The offboarding's id (cof_...)
+         */
+        offboardingId: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/client-offboardings/{offboardingId}/claim';
+};
+
+export type ClaimClientOffboardingErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ClaimClientOffboardingError = ClaimClientOffboardingErrors[keyof ClaimClientOffboardingErrors];
+
+export type ClaimClientOffboardingResponses = {
+    /**
+     * OK
+     */
+    200: ClaimOffboardingResponse;
+};
+
+export type ClaimClientOffboardingResponse = ClaimClientOffboardingResponses[keyof ClaimClientOffboardingResponses];
+
+export type ReportClientOffboardingData = {
+    body: ReportOffboardingRequestWritable;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * The offboarding's id (cof_...)
+         */
+        offboardingId: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/client-offboardings/{offboardingId}/report';
+};
+
+export type ReportClientOffboardingErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ReportClientOffboardingError = ReportClientOffboardingErrors[keyof ReportClientOffboardingErrors];
+
+export type ReportClientOffboardingResponses = {
+    /**
+     * OK
+     */
+    200: ReportOffboardingResponse;
+};
+
+export type ReportClientOffboardingResponse = ReportClientOffboardingResponses[keyof ReportClientOffboardingResponses];
+
+export type ListClientStatesData = {
+    body?: never;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/client-states';
+};
+
+export type ListClientStatesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListClientStatesError = ListClientStatesErrors[keyof ListClientStatesErrors];
+
+export type ListClientStatesResponses = {
+    /**
+     * OK
+     */
+    200: ClientStateListResponse;
+};
+
+export type ListClientStatesResponse = ListClientStatesResponses[keyof ListClientStatesResponses];
+
+export type GetClientStateData = {
+    body?: never;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * The client's id (clt_...)
+         */
+        clientId: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/client-states/{clientId}';
+};
+
+export type GetClientStateErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetClientStateError = GetClientStateErrors[keyof GetClientStateErrors];
+
+export type GetClientStateResponses = {
+    /**
+     * OK
+     */
+    200: ClientStateResponse;
+};
+
+export type GetClientStateResponse = GetClientStateResponses[keyof GetClientStateResponses];
+
 export type SyncConnectionsData = {
     body: SyncConnectionsRequestWritable;
     path: {
@@ -11945,6 +13886,311 @@ export type SyncEventTypesResponses = {
 
 export type SyncEventTypesResponse = SyncEventTypesResponses[keyof SyncEventTypesResponses];
 
+export type ListApplicationFeatureFlagsData = {
+    body?: never;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags';
+};
+
+export type ListApplicationFeatureFlagsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListApplicationFeatureFlagsError = ListApplicationFeatureFlagsErrors[keyof ListApplicationFeatureFlagsErrors];
+
+export type ListApplicationFeatureFlagsResponses = {
+    /**
+     * OK
+     */
+    200: ApplicationFlagListResponse;
+};
+
+export type ListApplicationFeatureFlagsResponse = ListApplicationFeatureFlagsResponses[keyof ListApplicationFeatureFlagsResponses];
+
+export type GetFeatureFlagSnapshotData = {
+    body?: never;
+    headers?: {
+        /**
+         * ETag from a previous snapshot response; returns 304 when unchanged
+         */
+        'If-None-Match'?: string;
+    };
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/snapshot';
+};
+
+export type GetFeatureFlagSnapshotResponses = {
+    /**
+     * Current revisioned feature-flag snapshot
+     */
+    200: Snapshot;
+};
+
+export type GetFeatureFlagSnapshotResponse = GetFeatureFlagSnapshotResponses[keyof GetFeatureFlagSnapshotResponses];
+
+export type SyncFeatureFlagsData = {
+    body: SyncFlagsRequestWritable;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/sync';
+};
+
+export type SyncFeatureFlagsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SyncFeatureFlagsError = SyncFeatureFlagsErrors[keyof SyncFeatureFlagsErrors];
+
+export type SyncFeatureFlagsResponses = {
+    /**
+     * OK
+     */
+    200: SyncFlagsResponse;
+};
+
+export type SyncFeatureFlagsResponse = SyncFeatureFlagsResponses[keyof SyncFeatureFlagsResponses];
+
+export type WatchFeatureFlagsData = {
+    body?: never;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/watch';
+};
+
+export type WatchFeatureFlagsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type WatchFeatureFlagsError = WatchFeatureFlagsErrors[keyof WatchFeatureFlagsErrors];
+
+export type WatchFeatureFlagsResponses = {
+    /**
+     * SSE stream of revision notifications
+     */
+    200: unknown;
+};
+
+export type DeleteOrphanFeatureFlagData = {
+    body?: never;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * Feature flag key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/{key}';
+};
+
+export type DeleteOrphanFeatureFlagErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type DeleteOrphanFeatureFlagError = DeleteOrphanFeatureFlagErrors[keyof DeleteOrphanFeatureFlagErrors];
+
+export type DeleteOrphanFeatureFlagResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteOrphanFeatureFlagResponse = DeleteOrphanFeatureFlagResponses[keyof DeleteOrphanFeatureFlagResponses];
+
+export type GetFeatureFlagData = {
+    body?: never;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * Feature flag key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/{key}';
+};
+
+export type GetFeatureFlagErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetFeatureFlagError = GetFeatureFlagErrors[keyof GetFeatureFlagErrors];
+
+export type GetFeatureFlagResponses = {
+    /**
+     * OK
+     */
+    200: FlagDetailResponse;
+};
+
+export type GetFeatureFlagResponse = GetFeatureFlagResponses[keyof GetFeatureFlagResponses];
+
+export type UpdateFeatureFlagData = {
+    body: UpdateFlagRequestWritable;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * Feature flag key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/{key}';
+};
+
+export type UpdateFeatureFlagErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type UpdateFeatureFlagError = UpdateFeatureFlagErrors[keyof UpdateFeatureFlagErrors];
+
+export type UpdateFeatureFlagResponses = {
+    /**
+     * OK
+     */
+    200: FlagDetailResponse;
+};
+
+export type UpdateFeatureFlagResponse = UpdateFeatureFlagResponses[keyof UpdateFeatureFlagResponses];
+
+export type DeleteFeatureFlagClientOverrideData = {
+    body?: never;
+    headers?: {
+        /**
+         * Person the calling service account acts for, recorded in audit logs and domain events. Honoured only from service accounts.
+         */
+        'X-On-Behalf-Of'?: string;
+    };
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * Feature flag key
+         */
+        key: string;
+        /**
+         * Client ID (clt_...) or client identifier slug
+         */
+        clientId: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/{key}/clients/{clientId}';
+};
+
+export type DeleteFeatureFlagClientOverrideErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type DeleteFeatureFlagClientOverrideError = DeleteFeatureFlagClientOverrideErrors[keyof DeleteFeatureFlagClientOverrideErrors];
+
+export type DeleteFeatureFlagClientOverrideResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteFeatureFlagClientOverrideResponse = DeleteFeatureFlagClientOverrideResponses[keyof DeleteFeatureFlagClientOverrideResponses];
+
+export type SetFeatureFlagClientOverrideData = {
+    body: SetClientOverrideRequestWritable;
+    headers?: {
+        /**
+         * Person the calling service account acts for, recorded in audit logs and domain events. Honoured only from service accounts.
+         */
+        'X-On-Behalf-Of'?: string;
+    };
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+        /**
+         * Feature flag key
+         */
+        key: string;
+        /**
+         * Client ID (clt_...) or client identifier slug
+         */
+        clientId: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/flags/{key}/clients/{clientId}';
+};
+
+export type SetFeatureFlagClientOverrideErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SetFeatureFlagClientOverrideError = SetFeatureFlagClientOverrideErrors[keyof SetFeatureFlagClientOverrideErrors];
+
+export type SetFeatureFlagClientOverrideResponses = {
+    /**
+     * OK
+     */
+    200: ClientOverrideResponse;
+};
+
+export type SetFeatureFlagClientOverrideResponse = SetFeatureFlagClientOverrideResponses[keyof SetFeatureFlagClientOverrideResponses];
+
 export type ListApplicationInvitationsData = {
     body?: never;
     path: {
@@ -12052,6 +14298,118 @@ export type ResendApplicationInvitationResponses = {
 };
 
 export type ResendApplicationInvitationResponse = ResendApplicationInvitationResponses[keyof ResendApplicationInvitationResponses];
+
+export type SyncMailTypesData = {
+    body: SyncMailTypesRequestWritable;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/mail-types/sync';
+};
+
+export type SyncMailTypesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SyncMailTypesError = SyncMailTypesErrors[keyof SyncMailTypesErrors];
+
+export type SyncMailTypesResponses = {
+    /**
+     * OK
+     */
+    200: SyncResultResponse;
+};
+
+export type SyncMailTypesResponse = SyncMailTypesResponses[keyof SyncMailTypesResponses];
+
+export type GetMailSettingsData = {
+    body?: never;
+    path: {
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/mail/settings';
+};
+
+export type GetMailSettingsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetMailSettingsError = GetMailSettingsErrors[keyof GetMailSettingsErrors];
+
+export type GetMailSettingsResponses = {
+    /**
+     * OK
+     */
+    200: MailSettings;
+};
+
+export type GetMailSettingsResponse = GetMailSettingsResponses[keyof GetMailSettingsResponses];
+
+export type SetMailSettingsData = {
+    body: MailSettingsWritable;
+    path: {
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/mail/settings';
+};
+
+export type SetMailSettingsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SetMailSettingsError = SetMailSettingsErrors[keyof SetMailSettingsErrors];
+
+export type SetMailSettingsResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type SyncMetersData = {
+    body: SyncMetersRequestWritable;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/meters/sync';
+};
+
+export type SyncMetersErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SyncMetersError = SyncMetersErrors[keyof SyncMetersErrors];
+
+export type SyncMetersResponses = {
+    /**
+     * OK
+     */
+    200: SyncResultResponse;
+};
+
+export type SyncMetersResponse = SyncMetersResponses[keyof SyncMetersResponses];
 
 export type SyncOpenapiData = {
     body: SyncOpenapiRequestWritable;
@@ -12242,6 +14600,36 @@ export type SyncPushResponses = {
 };
 
 export type SyncPushResponse = SyncPushResponses[keyof SyncPushResponses];
+
+export type SyncResourcesData = {
+    body: SyncResourcesRequestWritable;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: never;
+    url: '/api/applications/{appCode}/resources/sync';
+};
+
+export type SyncResourcesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SyncResourcesError = SyncResourcesErrors[keyof SyncResourcesErrors];
+
+export type SyncResourcesResponses = {
+    /**
+     * OK
+     */
+    200: SyncResultResponse;
+};
+
+export type SyncResourcesResponse = SyncResourcesResponses[keyof SyncResourcesResponses];
 
 export type SyncRolesData = {
     body: SyncRolesRequestWritable;
@@ -13328,6 +15716,36 @@ export type SearchClientsResponses = {
 
 export type SearchClientsResponse = SearchClientsResponses[keyof SearchClientsResponses];
 
+export type ListClientFeatureFlagsData = {
+    body?: never;
+    path: {
+        /**
+         * Client ID (clt_...) or client identifier slug
+         */
+        clientId: string;
+    };
+    query?: never;
+    url: '/api/clients/{clientId}/flags';
+};
+
+export type ListClientFeatureFlagsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListClientFeatureFlagsError = ListClientFeatureFlagsErrors[keyof ListClientFeatureFlagsErrors];
+
+export type ListClientFeatureFlagsResponses = {
+    /**
+     * OK
+     */
+    200: ClientFlagListResponse;
+};
+
+export type ListClientFeatureFlagsResponse = ListClientFeatureFlagsResponses[keyof ListClientFeatureFlagsResponses];
+
 export type DeleteClientData = {
     body?: never;
     path: {
@@ -13599,6 +16017,97 @@ export type AddClientNoteResponses = {
 };
 
 export type AddClientNoteResponse = AddClientNoteResponses[keyof AddClientNoteResponses];
+
+export type ListClientOffboardingsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/clients/{id}/offboardings';
+};
+
+export type ListClientOffboardingsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListClientOffboardingsError = ListClientOffboardingsErrors[keyof ListClientOffboardingsErrors];
+
+export type ListClientOffboardingsResponses = {
+    /**
+     * OK
+     */
+    200: OffboardingListResponse;
+};
+
+export type ListClientOffboardingsResponse = ListClientOffboardingsResponses[keyof ListClientOffboardingsResponses];
+
+export type AnnounceClientOffboardingData = {
+    body: AnnounceOffboardingRequestWritable;
+    path: {
+        /**
+         * The client's id (clt_...)
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/clients/{id}/offboardings';
+};
+
+export type AnnounceClientOffboardingErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type AnnounceClientOffboardingError = AnnounceClientOffboardingErrors[keyof AnnounceClientOffboardingErrors];
+
+export type AnnounceClientOffboardingResponses = {
+    /**
+     * Created
+     */
+    201: OffboardingListResponse;
+};
+
+export type AnnounceClientOffboardingResponse = AnnounceClientOffboardingResponses[keyof AnnounceClientOffboardingResponses];
+
+export type CancelClientOffboardingData = {
+    body?: never;
+    path: {
+        /**
+         * The client's id (clt_...)
+         */
+        id: string;
+        /**
+         * The offboarding's id (cof_...)
+         */
+        offboardingId: string;
+    };
+    query?: never;
+    url: '/api/clients/{id}/offboardings/{offboardingId}/cancel';
+};
+
+export type CancelClientOffboardingErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CancelClientOffboardingError = CancelClientOffboardingErrors[keyof CancelClientOffboardingErrors];
+
+export type CancelClientOffboardingResponses = {
+    /**
+     * OK
+     */
+    200: OffboardingResponse;
+};
+
+export type CancelClientOffboardingResponse = CancelClientOffboardingResponses[keyof CancelClientOffboardingResponses];
 
 export type SuspendClientData = {
     body: SuspendClientRequestWritable;
@@ -15870,6 +18379,52 @@ export type GetEventResponses = {
 };
 
 export type GetEventResponse = GetEventResponses[keyof GetEventResponses];
+
+export type ListFeatureFlagsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Filter by application code
+         */
+        applicationCode?: string;
+        /**
+         * Filter by lifecycle (RELEASE, EXPERIMENT, KILL_SWITCH, PERMANENT)
+         */
+        lifecycle?: string;
+        /**
+         * Filter by in-code status (true or false)
+         */
+        inCode?: string;
+        /**
+         * When true, return only flags past their reviewAfter date
+         */
+        pastReview?: boolean;
+        /**
+         * Filter by kill switch state (true or false)
+         */
+        killed?: string;
+    };
+    url: '/api/feature-flags';
+};
+
+export type ListFeatureFlagsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListFeatureFlagsError = ListFeatureFlagsErrors[keyof ListFeatureFlagsErrors];
+
+export type ListFeatureFlagsResponses = {
+    /**
+     * OK
+     */
+    200: FlagListResponse;
+};
+
+export type ListFeatureFlagsResponse = ListFeatureFlagsResponses[keyof ListFeatureFlagsResponses];
 
 export type ListFieldDevicesData = {
     body?: never;
@@ -19354,6 +21909,534 @@ export type ListLoginAttemptsResponses = {
 
 export type ListLoginAttemptsResponse = ListLoginAttemptsResponses[keyof ListLoginAttemptsResponses];
 
+export type IngestMailData = {
+    body: MailBatchRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mail/batch';
+};
+
+export type IngestMailErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type IngestMailError = IngestMailErrors[keyof IngestMailErrors];
+
+export type IngestMailResponses = {
+    /**
+     * OK
+     */
+    200: MailBatchResponse;
+};
+
+export type IngestMailResponse = IngestMailResponses[keyof IngestMailResponses];
+
+export type SearchMailDeliveriesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        applicationCode?: string;
+        /**
+         * The client's id or identifier
+         */
+        clientId?: string;
+        typeCode?: string;
+        recipient?: string;
+        status?: '' | 'PENDING' | 'HELD' | 'SENDING' | 'SENT' | 'DELIVERED' | 'BOUNCED' | 'COMPLAINED' | 'DROPPED';
+        reference?: string;
+        messageId?: string;
+    };
+    url: '/api/mail/deliveries';
+};
+
+export type SearchMailDeliveriesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SearchMailDeliveriesError = SearchMailDeliveriesErrors[keyof SearchMailDeliveriesErrors];
+
+export type SearchMailDeliveriesResponses = {
+    /**
+     * OK
+     */
+    200: MailDeliveriesResponse;
+};
+
+export type SearchMailDeliveriesResponse = SearchMailDeliveriesResponses[keyof SearchMailDeliveriesResponses];
+
+export type ListMailDomainsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The client's id or identifier
+         */
+        clientId?: string;
+    };
+    url: '/api/mail/domains';
+};
+
+export type ListMailDomainsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListMailDomainsError = ListMailDomainsErrors[keyof ListMailDomainsErrors];
+
+export type ListMailDomainsResponses = {
+    /**
+     * OK
+     */
+    200: MailDomainsResponse;
+};
+
+export type ListMailDomainsResponse = ListMailDomainsResponses[keyof ListMailDomainsResponses];
+
+export type CreateMailDomainData = {
+    body: CreateMailDomainRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mail/domains';
+};
+
+export type CreateMailDomainErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CreateMailDomainError = CreateMailDomainErrors[keyof CreateMailDomainErrors];
+
+export type CreateMailDomainResponses = {
+    /**
+     * Created
+     */
+    201: MailDomainResponse;
+};
+
+export type CreateMailDomainResponse = CreateMailDomainResponses[keyof CreateMailDomainResponses];
+
+export type RemoveMailDomainData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mail/domains/{id}';
+};
+
+export type RemoveMailDomainErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RemoveMailDomainError = RemoveMailDomainErrors[keyof RemoveMailDomainErrors];
+
+export type RemoveMailDomainResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveMailDomainResponse = RemoveMailDomainResponses[keyof RemoveMailDomainResponses];
+
+export type CheckMailDomainData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mail/domains/{id}/check';
+};
+
+export type CheckMailDomainErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CheckMailDomainError = CheckMailDomainErrors[keyof CheckMailDomainErrors];
+
+export type CheckMailDomainResponses = {
+    /**
+     * OK
+     */
+    200: MailDomainResponse;
+};
+
+export type CheckMailDomainResponse = CheckMailDomainResponses[keyof CheckMailDomainResponses];
+
+export type ListMailLimitsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        applicationCode?: string;
+        /**
+         * The client's id or identifier
+         */
+        clientId?: string;
+    };
+    url: '/api/mail/limits';
+};
+
+export type ListMailLimitsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListMailLimitsError = ListMailLimitsErrors[keyof ListMailLimitsErrors];
+
+export type ListMailLimitsResponses = {
+    /**
+     * OK
+     */
+    200: MailLimitsResponse;
+};
+
+export type ListMailLimitsResponse = ListMailLimitsResponses[keyof ListMailLimitsResponses];
+
+export type SetMailLimitData = {
+    body: SetMailLimitRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mail/limits';
+};
+
+export type SetMailLimitErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SetMailLimitError = SetMailLimitErrors[keyof SetMailLimitErrors];
+
+export type SetMailLimitResponses = {
+    /**
+     * OK
+     */
+    200: IdResponse;
+};
+
+export type SetMailLimitResponse = SetMailLimitResponses[keyof SetMailLimitResponses];
+
+export type RemoveMailLimitData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mail/limits/{id}';
+};
+
+export type RemoveMailLimitErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RemoveMailLimitError = RemoveMailLimitErrors[keyof RemoveMailLimitErrors];
+
+export type RemoveMailLimitResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveMailLimitResponse = RemoveMailLimitResponses[keyof RemoveMailLimitResponses];
+
+export type ListMailPausesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        applicationCode?: string;
+    };
+    url: '/api/mail/pauses';
+};
+
+export type ListMailPausesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListMailPausesError = ListMailPausesErrors[keyof ListMailPausesErrors];
+
+export type ListMailPausesResponses = {
+    /**
+     * OK
+     */
+    200: MailPausesResponse;
+};
+
+export type ListMailPausesResponse = ListMailPausesResponses[keyof ListMailPausesResponses];
+
+export type PauseMailData = {
+    body: PauseMailRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mail/pauses';
+};
+
+export type PauseMailErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type PauseMailError = PauseMailErrors[keyof PauseMailErrors];
+
+export type PauseMailResponses = {
+    /**
+     * Created
+     */
+    201: IdResponse;
+};
+
+export type PauseMailResponse = PauseMailResponses[keyof PauseMailResponses];
+
+export type ResumeMailData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mail/pauses/{id}';
+};
+
+export type ResumeMailErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ResumeMailError = ResumeMailErrors[keyof ResumeMailErrors];
+
+export type ResumeMailResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResumeMailResponse = ResumeMailResponses[keyof ResumeMailResponses];
+
+export type ListMailSendersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        applicationCode?: string;
+        /**
+         * The client's id or identifier
+         */
+        clientId?: string;
+    };
+    url: '/api/mail/senders';
+};
+
+export type ListMailSendersErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListMailSendersError = ListMailSendersErrors[keyof ListMailSendersErrors];
+
+export type ListMailSendersResponses = {
+    /**
+     * OK
+     */
+    200: MailSendersResponse;
+};
+
+export type ListMailSendersResponse = ListMailSendersResponses[keyof ListMailSendersResponses];
+
+export type SetMailSenderData = {
+    body: SetMailSenderRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/mail/senders';
+};
+
+export type SetMailSenderErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SetMailSenderError = SetMailSenderErrors[keyof SetMailSenderErrors];
+
+export type SetMailSenderResponses = {
+    /**
+     * OK
+     */
+    200: IdResponse;
+};
+
+export type SetMailSenderResponse = SetMailSenderResponses[keyof SetMailSenderResponses];
+
+export type RemoveMailSenderData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mail/senders/{id}';
+};
+
+export type RemoveMailSenderErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RemoveMailSenderError = RemoveMailSenderErrors[keyof RemoveMailSenderErrors];
+
+export type RemoveMailSenderResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveMailSenderResponse = RemoveMailSenderResponses[keyof RemoveMailSenderResponses];
+
+export type ListMailSuppressionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The client's id or identifier
+         */
+        clientId?: string;
+        address?: string;
+    };
+    url: '/api/mail/suppressions';
+};
+
+export type ListMailSuppressionsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListMailSuppressionsError = ListMailSuppressionsErrors[keyof ListMailSuppressionsErrors];
+
+export type ListMailSuppressionsResponses = {
+    /**
+     * OK
+     */
+    200: MailSuppressionsResponse;
+};
+
+export type ListMailSuppressionsResponse = ListMailSuppressionsResponses[keyof ListMailSuppressionsResponses];
+
+export type RemoveMailSuppressionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mail/suppressions/{id}';
+};
+
+export type RemoveMailSuppressionErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RemoveMailSuppressionError = RemoveMailSuppressionErrors[keyof RemoveMailSuppressionErrors];
+
+export type RemoveMailSuppressionResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveMailSuppressionResponse = RemoveMailSuppressionResponses[keyof RemoveMailSuppressionResponses];
+
+export type ListMailTypesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this application's types
+         */
+        applicationCode?: string;
+    };
+    url: '/api/mail/types';
+};
+
+export type ListMailTypesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListMailTypesError = ListMailTypesErrors[keyof ListMailTypesErrors];
+
+export type ListMailTypesResponses = {
+    /**
+     * OK
+     */
+    200: MailTypesResponse;
+};
+
+export type ListMailTypesResponse = ListMailTypesResponses[keyof ListMailTypesResponses];
+
+export type SetMailTypeSettingsData = {
+    body: MailTypeSettingsRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/mail/types/{id}/settings';
+};
+
+export type SetMailTypeSettingsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SetMailTypeSettingsError = SetMailTypeSettingsErrors[keyof SetMailTypeSettingsErrors];
+
+export type SetMailTypeSettingsResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
 export type ListOAuthClientsData = {
     body?: never;
     path?: never;
@@ -19754,6 +22837,36 @@ export type RotateOAuthClientSecretResponses = {
 };
 
 export type RotateOAuthClientSecretResponse2 = RotateOAuthClientSecretResponses[keyof RotateOAuthClientSecretResponses];
+
+export type ListOAuthResourcesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this application's resources
+         */
+        applicationCode?: string;
+    };
+    url: '/api/oauth/resources';
+};
+
+export type ListOAuthResourcesErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListOAuthResourcesError = ListOAuthResourcesErrors[keyof ListOAuthResourcesErrors];
+
+export type ListOAuthResourcesResponses = {
+    /**
+     * OK
+     */
+    200: ListResourcesOutputBody;
+};
+
+export type ListOAuthResourcesResponse = ListOAuthResourcesResponses[keyof ListOAuthResourcesResponses];
 
 export type RevokePlatformConfigAccessData = {
     body?: never;
@@ -23007,6 +26120,333 @@ export type ResumeSubscriptionResponses = {
 };
 
 export type ResumeSubscriptionResponse = ResumeSubscriptionResponses[keyof ResumeSubscriptionResponses];
+
+export type ListUsageAdjustmentsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this client's (its id or identifier)
+         */
+        clientId?: string;
+        /**
+         * Only those landed on this month's statement, YYYY-MM
+         */
+        period?: string;
+    };
+    url: '/api/usage/adjustments';
+};
+
+export type ListUsageAdjustmentsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListUsageAdjustmentsError = ListUsageAdjustmentsErrors[keyof ListUsageAdjustmentsErrors];
+
+export type ListUsageAdjustmentsResponses = {
+    /**
+     * OK
+     */
+    200: AdjustmentsResponse;
+};
+
+export type ListUsageAdjustmentsResponse = ListUsageAdjustmentsResponses[keyof ListUsageAdjustmentsResponses];
+
+export type RecordUsageAdjustmentData = {
+    body: AdjustmentRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/usage/adjustments';
+};
+
+export type RecordUsageAdjustmentErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RecordUsageAdjustmentError = RecordUsageAdjustmentErrors[keyof RecordUsageAdjustmentErrors];
+
+export type RecordUsageAdjustmentResponses = {
+    /**
+     * Created
+     */
+    201: AdjustmentResponse;
+};
+
+export type RecordUsageAdjustmentResponse = RecordUsageAdjustmentResponses[keyof RecordUsageAdjustmentResponses];
+
+export type IngestUsageData = {
+    body: UsageBatchRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/usage/batch';
+};
+
+export type IngestUsageErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type IngestUsageError = IngestUsageErrors[keyof IngestUsageErrors];
+
+export type IngestUsageResponses = {
+    /**
+     * OK
+     */
+    200: UsageBatchResponse;
+};
+
+export type IngestUsageResponse = IngestUsageResponses[keyof IngestUsageResponses];
+
+export type CheckUsageData = {
+    body: CheckRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/usage/check';
+};
+
+export type CheckUsageErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CheckUsageError = CheckUsageErrors[keyof CheckUsageErrors];
+
+export type CheckUsageResponses = {
+    /**
+     * OK
+     */
+    200: CheckResponse;
+};
+
+export type CheckUsageResponse = CheckUsageResponses[keyof CheckUsageResponses];
+
+export type ListUsageMetersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this application's meters (its code)
+         */
+        application?: string;
+    };
+    url: '/api/usage/meters';
+};
+
+export type ListUsageMetersErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListUsageMetersError = ListUsageMetersErrors[keyof ListUsageMetersErrors];
+
+export type ListUsageMetersResponses = {
+    /**
+     * OK
+     */
+    200: MetersResponse;
+};
+
+export type ListUsageMetersResponse = ListUsageMetersResponses[keyof ListUsageMetersResponses];
+
+export type ListUsageQuotasData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this client's quotas (its id or identifier)
+         */
+        clientId?: string;
+        /**
+         * Only this meter's quotas (its code)
+         */
+        meter?: string;
+    };
+    url: '/api/usage/quotas';
+};
+
+export type ListUsageQuotasErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListUsageQuotasError = ListUsageQuotasErrors[keyof ListUsageQuotasErrors];
+
+export type ListUsageQuotasResponses = {
+    /**
+     * OK
+     */
+    200: QuotasResponse;
+};
+
+export type ListUsageQuotasResponse = ListUsageQuotasResponses[keyof ListUsageQuotasResponses];
+
+export type SetUsageQuotaData = {
+    body: SetQuotaRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/usage/quotas';
+};
+
+export type SetUsageQuotaErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SetUsageQuotaError = SetUsageQuotaErrors[keyof SetUsageQuotaErrors];
+
+export type SetUsageQuotaResponses = {
+    /**
+     * OK
+     */
+    200: QuotaSetResponse;
+};
+
+export type SetUsageQuotaResponse = SetUsageQuotaResponses[keyof SetUsageQuotaResponses];
+
+export type RemoveUsageQuotaData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/usage/quotas/{id}';
+};
+
+export type RemoveUsageQuotaErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RemoveUsageQuotaError = RemoveUsageQuotaErrors[keyof RemoveUsageQuotaErrors];
+
+export type RemoveUsageQuotaResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveUsageQuotaResponse = RemoveUsageQuotaResponses[keyof RemoveUsageQuotaResponses];
+
+export type ListUsageStatementsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this client's (its id or identifier)
+         */
+        clientId?: string;
+        /**
+         * Only this month's, YYYY-MM
+         */
+        period?: string;
+    };
+    url: '/api/usage/statements';
+};
+
+export type ListUsageStatementsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListUsageStatementsError = ListUsageStatementsErrors[keyof ListUsageStatementsErrors];
+
+export type ListUsageStatementsResponses = {
+    /**
+     * OK
+     */
+    200: StatementsResponse;
+};
+
+export type ListUsageStatementsResponse = ListUsageStatementsResponses[keyof ListUsageStatementsResponses];
+
+export type GetUsageStatementData = {
+    body?: never;
+    path: {
+        /**
+         * The client's id or identifier
+         */
+        clientId: string;
+        /**
+         * YYYY-MM
+         */
+        period: string;
+    };
+    query?: never;
+    url: '/api/usage/statements/{clientId}/{period}';
+};
+
+export type GetUsageStatementErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetUsageStatementError = GetUsageStatementErrors[keyof GetUsageStatementErrors];
+
+export type GetUsageStatementResponses = {
+    /**
+     * OK
+     */
+    200: StatementResponse;
+};
+
+export type GetUsageStatementResponse = GetUsageStatementResponses[keyof GetUsageStatementResponses];
+
+export type GetUsageStatementCsvData = {
+    body?: never;
+    path: {
+        /**
+         * The client's id or identifier
+         */
+        clientId: string;
+        /**
+         * YYYY-MM
+         */
+        period: string;
+    };
+    query?: never;
+    url: '/api/usage/statements/{clientId}/{period}/csv';
+};
+
+export type GetUsageStatementCsvErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetUsageStatementCsvError = GetUsageStatementCsvErrors[keyof GetUsageStatementCsvErrors];
+
+export type GetUsageStatementCsvResponses = {
+    /**
+     * The statement's lines, one row per meter, under the header period,status,client_id,application_code,subdomain,meter,unit,quantity,entries,late_quantity,late_entries,adjustment_quantity,adjustments
+     */
+    200: string;
+};
+
+export type GetUsageStatementCsvResponse = GetUsageStatementCsvResponses[keyof GetUsageStatementCsvResponses];
 
 export type WebauthnAuthenticateBeginData = {
     body: AuthenticateBeginRequestWritable;

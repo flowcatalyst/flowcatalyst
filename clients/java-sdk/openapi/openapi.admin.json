@@ -129,6 +129,130 @@
         ],
         "type": "object"
       },
+      "AdjustmentRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AdjustmentRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "description": "The client's id or identifier",
+            "type": "string"
+          },
+          "forPeriod": {
+            "description": "The month corrected, YYYY-MM; the adjustment lands on its statement while that is open, else on the current month's",
+            "type": "string"
+          },
+          "meter": {
+            "description": "The meter's code",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Non-zero, at most 1000000000000 either way; negative takes usage off",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "1 to 500 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "meter",
+          "quantity",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AdjustmentResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AdjustmentResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "forPeriod": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "meter": {
+            "type": "string"
+          },
+          "period": {
+            "description": "The statement it lands on, YYYY-MM",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "meter",
+          "quantity",
+          "period"
+        ],
+        "type": "object"
+      },
+      "AdjustmentsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AdjustmentsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "adjustments": {
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "adjustments"
+        ],
+        "type": "object"
+      },
       "AliasResponse": {
         "additionalProperties": false,
         "properties": {
@@ -246,6 +370,40 @@
           "domain",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AnnounceOffboardingRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/AnnounceOffboardingRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "allApplications": {
+            "description": "Every application enabled for the client now, one offboarding each",
+            "type": "boolean"
+          },
+          "applicationIds": {
+            "description": "The applications to offboard the client from; each must be enabled for it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "offboardDate": {
+            "description": "By when the applications must have destroyed the client's data; at least the minimum notice ahead",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offboardDate"
         ],
         "type": "object"
       },
@@ -891,6 +1049,38 @@
         },
         "required": [
           "applicationCodes"
+        ],
+        "type": "object"
+      },
+      "ApplicationFlagListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ApplicationFlagListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSummaryResponse"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applicationCode",
+          "revision",
+          "items"
         ],
         "type": "object"
       },
@@ -1882,6 +2072,29 @@
         ],
         "type": "object"
       },
+      "ClauseDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "attribute": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "attribute",
+          "op",
+          "values"
+        ],
+        "type": "object"
+      },
       "ClientAccessGrantListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2074,6 +2287,102 @@
         ],
         "type": "object"
       },
+      "ClientFlagItemResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "codeDefault": {},
+          "defaultOverride": {},
+          "description": {
+            "type": "string"
+          },
+          "effectiveReason": {
+            "type": "string"
+          },
+          "effectiveValue": {},
+          "governance": {
+            "type": "string"
+          },
+          "inCode": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "killed": {
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "override": {
+            "$ref": "#/components/schemas/ClientOverrideResponse"
+          },
+          "valueType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applicationId",
+          "applicationCode",
+          "key",
+          "valueType",
+          "allowedValues",
+          "codeDefault",
+          "defaultOverride",
+          "description",
+          "lifecycle",
+          "governance",
+          "inCode",
+          "killed",
+          "effectiveValue",
+          "effectiveReason"
+        ],
+        "type": "object"
+      },
+      "ClientFlagListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ClientFlagListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientFlagItemResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clientId",
+          "clientIdentifier",
+          "items"
+        ],
+        "type": "object"
+      },
       "ClientListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2100,6 +2409,69 @@
         "required": [
           "clients",
           "total"
+        ],
+        "type": "object"
+      },
+      "ClientOverrideResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ClientOverrideResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "flagId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "subRules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDTO"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {},
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "flagId",
+          "clientId",
+          "value",
+          "subRules",
+          "locked",
+          "version",
+          "createdAt",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -2650,6 +3022,10 @@
           },
           "schema": {
             "description": "Optional JSON Schema for the initial spec version"
+          },
+          "storageMode": {
+            "description": "Storage mode: DURABLE (default) or STREAM (ephemeral telemetry)",
+            "type": "string"
           }
         },
         "required": [
@@ -2927,6 +3303,31 @@
           "applicationCode",
           "appKey",
           "channel"
+        ],
+        "type": "object"
+      },
+      "CreateMailDomainRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/CreateMailDomainRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "description": "The client whose domain it is (id or identifier); absent: the platform's own",
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
         ],
         "type": "object"
       },
@@ -3622,6 +4023,34 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "DNSRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "value",
+          "purpose",
+          "provider"
         ],
         "type": "object"
       },
@@ -5842,6 +6271,237 @@
         ],
         "type": "object"
       },
+      "FlagDetailResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/FlagDetailResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "clientOverrides": {
+            "items": {
+              "$ref": "#/components/schemas/ClientOverrideResponse"
+            },
+            "type": "array"
+          },
+          "codeDefault": {},
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "defaultOverride": {},
+          "description": {
+            "type": "string"
+          },
+          "exposeToClient": {
+            "type": "boolean"
+          },
+          "governance": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "inCode": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "killed": {
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "pastReview": {
+            "type": "boolean"
+          },
+          "reviewAfter": {
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDTO"
+            },
+            "type": "array"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "valueType": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "applicationId",
+          "applicationCode",
+          "key",
+          "valueType",
+          "allowedValues",
+          "codeDefault",
+          "description",
+          "lifecycle",
+          "governance",
+          "exposeToClient",
+          "pastReview",
+          "inCode",
+          "killed",
+          "defaultOverride",
+          "rules",
+          "salt",
+          "version",
+          "clientOverrides",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "FlagListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/FlagListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSummaryResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "FlagSummaryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "codeDefault": {},
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "defaultOverride": {},
+          "description": {
+            "type": "string"
+          },
+          "exposeToClient": {
+            "type": "boolean"
+          },
+          "governance": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "inCode": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "killed": {
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "overrideCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pastReview": {
+            "type": "boolean"
+          },
+          "reviewAfter": {
+            "type": "string"
+          },
+          "ruleCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "valueType": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "applicationId",
+          "applicationCode",
+          "key",
+          "valueType",
+          "allowedValues",
+          "codeDefault",
+          "description",
+          "lifecycle",
+          "governance",
+          "exposeToClient",
+          "pastReview",
+          "inCode",
+          "killed",
+          "defaultOverride",
+          "ruleCount",
+          "overrideCount",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "FunctionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -6000,6 +6660,27 @@
         },
         "required": [
           "permission"
+        ],
+        "type": "object"
+      },
+      "IDResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/IDResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       },
@@ -7795,6 +8476,30 @@
         ],
         "type": "object"
       },
+      "ListResourcesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ListResourcesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/OAuthResourceResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "resources"
+        ],
+        "type": "object"
+      },
       "LoginAttemptListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -7880,6 +8585,625 @@
           "ipAddress",
           "userAgent",
           "attemptedAt"
+        ],
+        "type": "object"
+      },
+      "MailDeliveriesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailDeliveriesResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/MailDeliveryResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "deliveries"
+        ],
+        "type": "object"
+      },
+      "MailDeliveryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "bouncedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deliveredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "droppedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "messageId",
+          "createdAt",
+          "type",
+          "subject",
+          "recipient",
+          "role",
+          "status",
+          "attempts"
+        ],
+        "type": "object"
+      },
+      "MailDomainResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailDomainResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "clientId": {
+            "description": "Absent: a domain of the platform's own",
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ownershipFound": {
+            "type": "boolean"
+          },
+          "providers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each provider's status for the domain",
+            "type": "object"
+          },
+          "records": {
+            "description": "The DNS records to publish",
+            "items": {
+              "$ref": "#/components/schemas/DNSRecord"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "VERIFIED"
+            ],
+            "type": "string"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "domain",
+          "status",
+          "ownershipFound",
+          "records",
+          "providers"
+        ],
+        "type": "object"
+      },
+      "MailDomainsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailDomainsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/MailDomainResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "domains"
+        ],
+        "type": "object"
+      },
+      "MailLimitResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "clientId": {
+            "description": "Absent: every client, each counted on its own",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "perDay": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "perHour": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "perMonth": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "subdomain": {
+            "type": "string"
+          },
+          "typeId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "perHour",
+          "perDay",
+          "perMonth",
+          "action",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MailLimitsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailLimitsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/MailLimitResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "limits"
+        ],
+        "type": "object"
+      },
+      "MailPauseResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationId": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "OPERATOR",
+              "SURGE"
+            ],
+            "type": "string"
+          },
+          "typeId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "applicationId",
+          "reason",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "MailPausesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailPausesResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "pauses": {
+            "items": {
+              "$ref": "#/components/schemas/MailPauseResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pauses"
+        ],
+        "type": "object"
+      },
+      "MailSenderResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationId": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "domainId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "localPart": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "applicationId",
+          "code",
+          "localPart",
+          "domainId"
+        ],
+        "type": "object"
+      },
+      "MailSendersResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailSendersResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "senders": {
+            "items": {
+              "$ref": "#/components/schemas/MailSenderResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "senders"
+        ],
+        "type": "object"
+      },
+      "MailSettings": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailSettings.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ingestBurst": {
+            "description": "Default 500",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ingestPaused": {
+            "description": "Answer 429 to the application's MAIL batches (its outbox keeps the rows)",
+            "type": "boolean"
+          },
+          "ingestRate": {
+            "description": "Messages a second, per process (default 50)",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "recipientPerDay": {
+            "description": "Deliveries to one address a day (default 100)",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "recipientPerHour": {
+            "description": "Deliveries to one address an hour (default 20)",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ingestPaused",
+          "ingestRate",
+          "ingestBurst",
+          "recipientPerHour",
+          "recipientPerDay"
+        ],
+        "type": "object"
+      },
+      "MailSuppressionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "clientId": {
+            "description": "Empty for mail with no client",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deliveryId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "BOUNCE",
+              "COMPLAINT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "address",
+          "reason",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "MailSuppressionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailSuppressionsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "suppressions": {
+            "items": {
+              "$ref": "#/components/schemas/MailSuppressionResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "suppressions"
+        ],
+        "type": "object"
+      },
+      "MailTypeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationCode": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "declaredRepeatWindowSeconds": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "essential": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "meterId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "repeatWindowSeconds": {
+            "description": "The operator's window; null: the declared one is in force",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "applicationCode",
+          "name",
+          "declaredRepeatWindowSeconds",
+          "repeatWindowSeconds",
+          "essential",
+          "meterId"
+        ],
+        "type": "object"
+      },
+      "MailTypeSettingsRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailTypeSettingsRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "essential": {
+            "description": "Skips the per-recipient cap and the limits (and nothing else)",
+            "type": "boolean"
+          },
+          "repeatWindowSeconds": {
+            "description": "0 to 86400; null returns to the declared window; 0 turns repeat protection off",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "essential",
+          "repeatWindowSeconds"
+        ],
+        "type": "object"
+      },
+      "MailTypesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MailTypesResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/MailTypeResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "types"
         ],
         "type": "object"
       },
@@ -8075,6 +9399,74 @@
         "required": [
           "key",
           "value"
+        ],
+        "type": "object"
+      },
+      "MeterResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationCode": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "retired": {
+            "type": "boolean"
+          },
+          "subdomain": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "applicationCode",
+          "subdomain",
+          "name",
+          "unit",
+          "retired",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MetersResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/MetersResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "meters": {
+            "items": {
+              "$ref": "#/components/schemas/MeterResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "meters"
         ],
         "type": "object"
       },
@@ -8384,6 +9776,163 @@
         ],
         "type": "object"
       },
+      "OAuthResourceResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uri",
+          "applicationId",
+          "applicationCode",
+          "name",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "OffboardingListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/OffboardingListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OffboardingResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "OffboardingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/OffboardingResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "announcedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "announcedBy": {
+            "description": "The operator who announced it",
+            "type": "string"
+          },
+          "applicationCode": {
+            "description": "The application's code; absent when the application no longer exists",
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "cancelledAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cancelledBy": {
+            "type": "string"
+          },
+          "claimedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "entitlementRemovedAt": {
+            "description": "When the platform removed the entitlement and the application's values for the client",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The offboarding's id (cof_...)",
+            "type": "string"
+          },
+          "keyDestroyedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "noCopyAfter": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "offboardDate": {
+            "description": "By when the application must have destroyed the client's data and key",
+            "format": "date-time",
+            "type": "string"
+          },
+          "purgeStartedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "purgedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reportedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "OPEN",
+              "CLAIMED",
+              "CANCELLED",
+              "REPORTED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "applicationId",
+          "status",
+          "offboardDate",
+          "announcedAt"
+        ],
+        "type": "object"
+      },
       "OffsetPageAppBinaryResponse": {
         "additionalProperties": false,
         "properties": {
@@ -8591,6 +10140,33 @@
           },
           "set": {
             "$ref": "#/components/schemas/FieldPolicyOverrideValues"
+          }
+        },
+        "type": "object"
+      },
+      "PauseMailRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/PauseMailRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "applicationCode": {
+            "description": "The application (or give typeCode)",
+            "type": "string"
+          },
+          "clientId": {
+            "description": "Only this client (its id or identifier)",
+            "type": "string"
+          },
+          "typeCode": {
+            "description": "Pause only this type (the application receives platform:mail:type:paused)",
+            "type": "string"
           }
         },
         "type": "object"
@@ -9927,6 +11503,107 @@
         ],
         "type": "object"
       },
+      "QuotaResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "meter": {
+            "type": "string"
+          },
+          "meterName": {
+            "type": "string"
+          },
+          "perDay": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "perHour": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "perMonth": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "clientIdentifier",
+          "clientName",
+          "meter",
+          "meterName",
+          "unit",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "QuotaSetResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/QuotaSetResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "QuotasResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/QuotasResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "quotas": {
+            "items": {
+              "$ref": "#/components/schemas/QuotaResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "quotas"
+        ],
+        "type": "object"
+      },
       "RegenerateAuthTokenResponse": {
         "additionalProperties": false,
         "properties": {
@@ -10758,6 +12435,22 @@
         ],
         "type": "object"
       },
+      "RolloutDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "bucketBy": {
+            "type": "string"
+          },
+          "percent": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "percent"
+        ],
+        "type": "object"
+      },
       "RotateOAuthClientSecretRequest": {
         "additionalProperties": true,
         "properties": {
@@ -10858,6 +12551,30 @@
           "aliasPrefixes",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "RuleDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "clauses": {
+            "items": {
+              "$ref": "#/components/schemas/ClauseDTO"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rollout": {
+            "$ref": "#/components/schemas/RolloutDTO"
+          },
+          "value": {}
+        },
+        "required": [
+          "id",
+          "clauses",
+          "value"
         ],
         "type": "object"
       },
@@ -11461,6 +13178,152 @@
         ],
         "type": "object"
       },
+      "SetMailLimitRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SetMailLimitRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "action": {
+            "description": "DROP (the default) or HOLD until the window allows it",
+            "enum": [
+              "DROP",
+              "HOLD"
+            ],
+            "type": "string"
+          },
+          "applicationCode": {
+            "description": "APPLICATION and SUBDOMAIN",
+            "type": "string"
+          },
+          "clientId": {
+            "description": "The client's id or identifier; absent: every client, each counted on its own",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "CLIENT",
+              "APPLICATION",
+              "SUBDOMAIN",
+              "TYPE"
+            ],
+            "type": "string"
+          },
+          "perDay": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "perHour": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "perMonth": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "subdomain": {
+            "description": "SUBDOMAIN",
+            "type": "string"
+          },
+          "typeCode": {
+            "description": "TYPE",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "type": "object"
+      },
+      "SetMailSenderRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SetMailSenderRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "clientId": {
+            "description": "The client (id or identifier); absent: the platform sender, on a platform domain",
+            "type": "string"
+          },
+          "code": {
+            "description": "[a-z][a-z0-9-]*; default is the default sender",
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "domainId": {
+            "type": "string"
+          },
+          "localPart": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applicationCode",
+          "code",
+          "localPart",
+          "domainId"
+        ],
+        "type": "object"
+      },
+      "SetQuotaRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SetQuotaRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "description": "The client's id or identifier",
+            "type": "string"
+          },
+          "meter": {
+            "description": "The meter's code",
+            "type": "string"
+          },
+          "perDay": {
+            "description": "The limit per UTC day; omitted is none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "perHour": {
+            "description": "The limit per UTC hour; omitted is none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "perMonth": {
+            "description": "The limit per UTC calendar month; omitted is none",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clientId",
+          "meter"
+        ],
+        "type": "object"
+      },
       "SetRolloutRequest": {
         "additionalProperties": true,
         "properties": {
@@ -11540,6 +13403,68 @@
           "id",
           "status",
           "reason"
+        ],
+        "type": "object"
+      },
+      "StatementSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "closedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "period": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientId",
+          "clientIdentifier",
+          "clientName",
+          "period",
+          "closedAt",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "StatementsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/StatementsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/StatementSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "statements"
         ],
         "type": "object"
       },
@@ -12181,6 +14106,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "storageMode": {
+            "description": "Storage mode: DURABLE or STREAM; absent leaves it unchanged",
+            "type": "string"
           }
         },
         "required": [
@@ -12221,6 +14150,37 @@
         "required": [
           "name"
         ],
+        "type": "object"
+      },
+      "UpdateFlagRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/UpdateFlagRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clearDefaultOverride": {
+            "type": "boolean"
+          },
+          "defaultOverride": {},
+          "killed": {
+            "type": "boolean"
+          },
+          "rotateSalt": {
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDTO"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "UpdateFunctionRequest": {
@@ -14285,6 +16245,296 @@
         "x-sdk": "admin"
       }
     },
+    "/api/applications/{appCode}/flags": {
+      "get": {
+        "operationId": "listApplicationFeatureFlags",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationFlagListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List feature flags for one application",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/applications/{appCode}/flags/{key}": {
+      "delete": {
+        "operationId": "deleteOrphanFeatureFlag",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an orphaned feature flag that is no longer declared in code",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      },
+      "get": {
+        "operationId": "getFeatureFlag",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagDetailResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get full details and client overrides for one feature flag",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      },
+      "patch": {
+        "operationId": "updateFeatureFlag",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFlagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagDetailResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update operator-controlled runtime state of a feature flag",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/applications/{appCode}/mail/settings": {
+      "get": {
+        "operationId": "getMailSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get an application's mail settings",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      },
+      "put": {
+        "operationId": "setMailSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set an application's mail settings",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
     "/api/applications/{appCode}/push/settings": {
       "get": {
         "operationId": "getPushSettings",
@@ -15512,6 +17762,50 @@
         "x-sdk": "admin"
       }
     },
+    "/api/clients/{clientId}/flags": {
+      "get": {
+        "operationId": "listClientFeatureFlags",
+        "parameters": [
+          {
+            "description": "Client ID (clt_...) or client identifier slug",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "Client ID (clt_...) or client identifier slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientFlagListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List feature flags and overrides for one client across enabled applications",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      }
+    },
     "/api/clients/{id}": {
       "delete": {
         "operationId": "deleteClient",
@@ -15901,6 +18195,154 @@
           }
         },
         "summary": "Add a note to a client",
+        "tags": [
+          "clients"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/clients/{id}/offboardings": {
+      "get": {
+        "operationId": "listClientOffboardings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a client's offboardings, newest first, with each application's progress (operator only)",
+        "tags": [
+          "clients"
+        ],
+        "x-sdk": "admin"
+      },
+      "post": {
+        "operationId": "announceClientOffboarding",
+        "parameters": [
+          {
+            "description": "The client's id (clt_...)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The client's id (clt_...)",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnounceOffboardingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingListResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Announce a client's offboarding for some or all of its applications (operator only)",
+        "tags": [
+          "clients"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/clients/{id}/offboardings/{offboardingId}/cancel": {
+      "post": {
+        "operationId": "cancelClientOffboarding",
+        "parameters": [
+          {
+            "description": "The client's id (clt_...)",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The client's id (clt_...)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The offboarding's id (cof_...)",
+            "in": "path",
+            "name": "offboardingId",
+            "required": true,
+            "schema": {
+              "description": "The offboarding's id (cof_...)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel an offboarding the application has not claimed (operator only)",
         "tags": [
           "clients"
         ],
@@ -17588,6 +20030,90 @@
         "summary": "Distinct event types/sources/clients for filter UI",
         "tags": [
           "events"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/feature-flags": {
+      "get": {
+        "operationId": "listFeatureFlags",
+        "parameters": [
+          {
+            "description": "Filter by application code",
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "description": "Filter by application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by lifecycle (RELEASE, EXPERIMENT, KILL_SWITCH, PERMANENT)",
+            "explode": false,
+            "in": "query",
+            "name": "lifecycle",
+            "schema": {
+              "description": "Filter by lifecycle (RELEASE, EXPERIMENT, KILL_SWITCH, PERMANENT)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by in-code status (true or false)",
+            "explode": false,
+            "in": "query",
+            "name": "inCode",
+            "schema": {
+              "description": "Filter by in-code status (true or false)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "When true, return only flags past their reviewAfter date",
+            "explode": false,
+            "in": "query",
+            "name": "pastReview",
+            "schema": {
+              "description": "When true, return only flags past their reviewAfter date",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Filter by kill switch state (true or false)",
+            "explode": false,
+            "in": "query",
+            "name": "killed",
+            "schema": {
+              "description": "Filter by kill switch state (true or false)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List feature flags across all applications",
+        "tags": [
+          "feature-flags"
         ],
         "x-sdk": "admin"
       }
@@ -23229,6 +25755,817 @@
         "x-sdk": "admin"
       }
     },
+    "/api/mail/deliveries": {
+      "get": {
+        "operationId": "searchMailDeliveries",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The client's id or identifier",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "The client's id or identifier",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "typeCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "recipient",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "",
+                "PENDING",
+                "HELD",
+                "SENDING",
+                "SENT",
+                "DELIVERED",
+                "BOUNCED",
+                "COMPLAINED",
+                "DROPPED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "reference",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "messageId",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailDeliveriesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Search mail deliveries",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/domains": {
+      "get": {
+        "operationId": "listMailDomains",
+        "parameters": [
+          {
+            "description": "The client's id or identifier",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "The client's id or identifier",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailDomainsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List sending domains with the DNS records to publish",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      },
+      "post": {
+        "operationId": "createMailDomain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMailDomainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailDomainResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a sending domain and register it with the providers",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/domains/{id}": {
+      "delete": {
+        "operationId": "removeMailDomain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a domain no sender names",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/domains/{id}/check": {
+      "post": {
+        "operationId": "checkMailDomain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailDomainResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check a domain's ownership record and its providers' status",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/limits": {
+      "get": {
+        "operationId": "listMailLimits",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The client's id or identifier",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "The client's id or identifier",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailLimitsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List mail limits",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      },
+      "put": {
+        "operationId": "setMailLimit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMailLimitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IDResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set a mail limit (per client; a level and its keys)",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/limits/{id}": {
+      "delete": {
+        "operationId": "removeMailLimit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a mail limit",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/pauses": {
+      "get": {
+        "operationId": "listMailPauses",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailPausesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List mail pauses (operators' and surges')",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      },
+      "post": {
+        "operationId": "pauseMail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseMailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IDResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pause an application's mail, or a type's, for every client or one",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/pauses/{id}": {
+      "delete": {
+        "operationId": "resumeMail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a pause; the deliveries it held are due at once",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/senders": {
+      "get": {
+        "operationId": "listMailSenders",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The client's id or identifier",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "The client's id or identifier",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSendersResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List senders",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      },
+      "put": {
+        "operationId": "setMailSender",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMailSenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IDResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set an application's sender of a code",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/senders/{id}": {
+      "delete": {
+        "operationId": "removeMailSender",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a sender",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/suppressions": {
+      "get": {
+        "operationId": "listMailSuppressions",
+        "parameters": [
+          {
+            "description": "The client's id or identifier",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "The client's id or identifier",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "address",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSuppressionsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Search the suppression list",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/suppressions/{id}": {
+      "delete": {
+        "operationId": "removeMailSuppression",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove an address from the suppression list",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/types": {
+      "get": {
+        "operationId": "listMailTypes",
+        "parameters": [
+          {
+            "description": "Only this application's types",
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "description": "Only this application's types",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailTypesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List mail types with their settings",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/mail/types/{id}/settings": {
+      "put": {
+        "operationId": "setMailTypeSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailTypeSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set a mail type's essential mark and repeat window",
+        "tags": [
+          "mail"
+        ],
+        "x-sdk": "admin"
+      }
+    },
     "/api/oauth-clients": {
       "get": {
         "operationId": "listOAuthClients",
@@ -23791,6 +27128,50 @@
           }
         },
         "summary": "Rotate an OAuth client's secret",
+        "tags": [
+          "oauth-clients"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/oauth/resources": {
+      "get": {
+        "operationId": "listOAuthResources",
+        "parameters": [
+          {
+            "description": "Only this application's resources",
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "description": "Only this application's resources",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResourcesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the protected resources applications declared (anchor-only)",
         "tags": [
           "oauth-clients"
         ],
@@ -27597,6 +30978,327 @@
         "summary": "Resume a subscription",
         "tags": [
           "subscriptions"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/usage/adjustments": {
+      "get": {
+        "operationId": "listUsageAdjustments",
+        "parameters": [
+          {
+            "description": "Only this client's (its id or identifier)",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "Only this client's (its id or identifier)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those landed on this month's statement, YYYY-MM",
+            "explode": false,
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "description": "Only those landed on this month's statement, YYYY-MM",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List usage adjustments",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      },
+      "post": {
+        "operationId": "recordUsageAdjustment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustmentResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Record a usage adjustment",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/usage/meters": {
+      "get": {
+        "operationId": "listUsageMeters",
+        "parameters": [
+          {
+            "description": "Only this application's meters (its code)",
+            "explode": false,
+            "in": "query",
+            "name": "application",
+            "schema": {
+              "description": "Only this application's meters (its code)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetersResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the synced meters",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/usage/quotas": {
+      "get": {
+        "operationId": "listUsageQuotas",
+        "parameters": [
+          {
+            "description": "Only this client's quotas (its id or identifier)",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "Only this client's quotas (its id or identifier)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this meter's quotas (its code)",
+            "explode": false,
+            "in": "query",
+            "name": "meter",
+            "schema": {
+              "description": "Only this meter's quotas (its code)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotasResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List quotas",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      },
+      "put": {
+        "operationId": "setUsageQuota",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetQuotaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaSetResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set a client's quota on a meter",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/usage/quotas/{id}": {
+      "delete": {
+        "operationId": "removeUsageQuota",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a quota",
+        "tags": [
+          "usage"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/usage/statements": {
+      "get": {
+        "operationId": "listUsageStatements",
+        "parameters": [
+          {
+            "description": "Only this client's (its id or identifier)",
+            "explode": false,
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "description": "Only this client's (its id or identifier)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this month's, YYYY-MM",
+            "explode": false,
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "description": "Only this month's, YYYY-MM",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List closed usage statements",
+        "tags": [
+          "usage"
         ],
         "x-sdk": "admin"
       }
