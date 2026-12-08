@@ -891,7 +891,7 @@ func newStreamDispatcher(pool *pgxpool.Pool, cfg EnvCfg, repos *repoSet, setting
 	}
 	pubCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	pub, err := schedulerPublisher(pubCtx, pool, cfg, settings)
+	pub, err := schedulerPublisher(pubCtx, pool, cfg, settings, nil)
 	if err != nil {
 		slog.Warn("stream event dispatcher disabled: dispatch publisher init failed", "err", err)
 		return nil

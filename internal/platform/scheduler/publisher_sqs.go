@@ -142,7 +142,7 @@ func (p *SQSDispatchPublisher) Publish(ctx context.Context, items []PublishItem)
 		return nil, nil
 	}
 
-	order, byQueue, unpublished, lastErr, disjointQueues := p.partition(ctx, items)
+	order, byQueue, unpublished, disjointQueues, lastErr := p.partition(ctx, items)
 
 	// One nonce per Publish call, shared by every chunk: the same job
 	// published on two different calls always gets two different dedup ids.
@@ -272,7 +272,7 @@ func (p *SQSDispatchPublisher) publishQueue(ctx context.Context, queueName strin
 // within each. An item whose destination cannot be composed is reported
 // unpublished rather than failing the whole batch. disjointQueues reports
 // whether no message group spans more than one destination queue.
-func (p *SQSDispatchPublisher) partition(ctx context.Context, items []PublishItem) (order []string, byQueue map[string][]PublishItem, unpublished []string, lastErr error, disjointQueues bool) {
+func (p *SQSDispatchPublisher) partition(ctx context.Context, items []PublishItem) (order []string, byQueue map[string][]PublishItem, unpublished []string, disjointQueues bool, lastErr error) {
 	byQueue = make(map[string][]PublishItem)
 	groupOwner := make(map[string]string, len(items))
 	disjointQueues = true
@@ -298,7 +298,7 @@ func (p *SQSDispatchPublisher) partition(ctx context.Context, items []PublishIte
 			}
 		}
 	}
-	return order, byQueue, unpublished, lastErr, disjointQueues
+	return order, byQueue, unpublished, disjointQueues, lastErr
 }
 
 // groupQueue is one group's not-yet-sent jobs, in claim order.

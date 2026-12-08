@@ -94,14 +94,6 @@ func (s *inflightSet) removeSettled(batch []laneJob) {
 	schedMetrics.inflight.Set(float64(n))
 }
 
-// contains reports whether a job is in flight.
-func (s *inflightSet) contains(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.jobs[id]
-	return ok
-}
-
 // filterNotInFlight drops any claim whose id is already in flight, under one
 // lock acquisition for the whole batch.
 func (s *inflightSet) filterNotInFlight(claims []dispatchClaim) (fresh []dispatchClaim, already int) {
@@ -179,37 +171,6 @@ func (s *inflightSet) size() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.jobs)
-}
-
-// skippedADoomedJob reports whether a claim that took snap must not submit its
-// jobs of group: the snapshot held a job of the group that is doomed (its
-// generation is at or below the group's poison mark, so a lane will drop it),
-// and the claim excluded it — so any job of the group it returned is BEHIND the
-// doomed one and would be published ahead of it.
-func (s *inflightSet) skippedADoomedJob(snap inflightSnapshot, group string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, poisoned := s.poison[group]
-	min, inflight := snap.minGen[group]
-	return poisoned && inflight && min <= p.gen
-}
-
-// admit is called when a job of group with generation gen reaches a lane:
-// false when it is poisoned and must be dropped. The first job past the mark
-// clears it. A drop does NOT renew the mark.
-func (s *inflightSet) admit(group string, gen uint64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	p, ok := s.poison[group]
-	switch {
-	case !ok:
-		return true
-	case gen <= p.gen:
-		return false
-	}
-	delete(s.poison, group)
-	s.poisonCount.Store(int32(len(s.poison)))
-	return true
 }
 
 // admitBatch applies the poison rule to every job in a lane batch under one

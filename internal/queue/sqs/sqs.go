@@ -602,13 +602,6 @@ type pendingEntry struct {
 	doneAt time.Time
 }
 
-// evictExpiredPendingDeletesLocked prunes finished entries older than
-// pendingDeleteGrace, so the guard remembers recent deletes rather than every
-// delete ever. Called at the top of each poll.
-func (q *Queue) evictExpiredPendingDeletesLocked() {
-	q.evictExpiredPendingDeletesAt(time.Now())
-}
-
 // evictExpiredPendingDeletesAt is the pruner with an explicit clock. Only the
 // front of pendingFIFO (insertion order) is examined: pop while the entry is
 // done and its grace has passed, stop at the first in-flight or fresh entry. An
@@ -700,25 +693,6 @@ func (q *Queue) alreadyDeleted(brokerMessageID string) bool {
 	defer q.mu.Unlock()
 	e, ok := q.pendingDelete[brokerMessageID]
 	return ok && (!e.done || time.Since(e.doneAt) <= pendingDeleteGrace)
-}
-
-// recordPolled remembers when THIS consumer first received receipt — Nack's
-// clamp (R3) reads it back via remainingVisibilitySeconds. Called once per
-// delivered message, at the point Poll hands out its receipt handle.
-func (q *Queue) recordPolled(receipt string) {
-	q.mu.Lock()
-	q.receiptPolledAt[receipt] = time.Now()
-	q.mu.Unlock()
-}
-
-// forgetReceipt drops receipt's poll-time entry once it is spent (acked, or
-// nacked — either way this consumer will never see this exact receipt handle
-// live again; a redelivery gets a fresh one). Keeps receiptPolledAt bounded
-// by outstanding receipts rather than every receipt ever issued.
-func (q *Queue) forgetReceipt(receipt string) {
-	q.mu.Lock()
-	delete(q.receiptPolledAt, receipt)
-	q.mu.Unlock()
 }
 
 // receiptPruneInterval spaces the receiptPolledAt scans. Entries live for
