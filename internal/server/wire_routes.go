@@ -325,6 +325,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		bridgeLoginEP.ExternalBaseURL = cfg.JWTIssuer
 		bridgeLoginEP.CookieSecure = !cfg.AuthAllowTestHeaders
 		bridgeLoginEP.OnSignOut = svcs.onSignOut
+		bridgeLoginEP.SessionEnder = svcs.authProvider
 		bridgeLoginEP.RejectUnverifiedEmail = cfg.OIDCRejectUnverifiedEmail
 		// SSO logins record USER_LOGIN attempts the same way password/passkey
 		// logins do (docs/spec/sso-login-attempts.md), sharing the same

@@ -154,6 +154,10 @@ sql:
             go_type:
               import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
               type: "PrincipalID"
+          - column: "iam_sessions.principal_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "PrincipalID"
           - column: "iam_login_attempts.principal_id"
             go_type:
               import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"

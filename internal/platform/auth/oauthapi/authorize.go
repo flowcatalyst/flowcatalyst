@@ -157,7 +157,7 @@ func (s *State) Authorize(w http.ResponseWriter, r *http.Request) {
 	var sessIssuedAt time.Time
 	sessOK := false
 	if sessTok != "" && s.ValidateSession != nil {
-		sessSubject, sessIssuedAt, sessOK = s.ValidateSession(sessTok, sessOldName)
+		sessSubject, sessIssuedAt, sessOK = s.ValidateSession(r.Context(), sessTok, sessOldName)
 	}
 	sessionStale := sessOK && maxAgeExceeded(maxAge, sessIssuedAt)
 

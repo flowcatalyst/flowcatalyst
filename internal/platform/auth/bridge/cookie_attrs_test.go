@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,5 +41,22 @@ func TestSessionEndClearsSessionCookie(t *testing.T) {
 			!h.Secure || h.SameSite != http.SameSiteLaxMode || h.MaxAge >= 0 {
 			t.Fatalf("secure=%v host cookie = %+v", secure, h)
 		}
+	}
+}
+
+type fakeEnder struct{ ended []string }
+
+func (f *fakeEnder) EndSession(_ context.Context, token string) { f.ended = append(f.ended, token) }
+
+// TestSessionEndEndsServerSession: the OIDC logout ends the server-side session.
+func TestSessionEndEndsServerSession(t *testing.T) {
+	f := &fakeEnder{}
+	e := &LoginEndpoint{SessionEnder: f}
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/auth/oidc/session/end", nil)
+	r.AddCookie(&http.Cookie{Name: "__Host-fc_session", Value: "the-handle"})
+	e.handleSessionEnd(rec, r)
+	if len(f.ended) != 1 || f.ended[0] != "the-handle" {
+		t.Fatalf("ended = %v", f.ended)
 	}
 }

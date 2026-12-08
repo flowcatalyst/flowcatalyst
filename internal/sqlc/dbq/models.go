@@ -878,6 +878,14 @@ type IamServiceAccount struct {
 	ClientIds                  []string           `db:"client_ids"`
 }
 
+type IamSession struct {
+	HandleHash  string          `db:"handle_hash"`
+	PrincipalID ids.PrincipalID `db:"principal_id"`
+	CreatedAt   time.Time       `db:"created_at"`
+	ExpiresAt   time.Time       `db:"expires_at"`
+	HostCookie  bool            `db:"host_cookie"`
+}
+
 type IamUserMfaMethod struct {
 	ID              string          `db:"id"`
 	PrincipalID     ids.PrincipalID `db:"principal_id"`

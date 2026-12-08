@@ -19,6 +19,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	platformauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/clientselection"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/seed"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
@@ -77,6 +78,12 @@ func requireSessionRequired(t *testing.T, w *httptest.ResponseRecorder) {
 
 func taSubject(t *testing.T, tok string) string {
 	t.Helper()
+	if sessionstore.IsHandle(tok) { // an opaque session cookie: the subject is the row's principal
+		var sub string
+		require.NoError(t, testpg.Pool(t).QueryRow(context.Background(),
+			`SELECT principal_id FROM iam_sessions WHERE handle_hash = $1`, sessionstore.Hash(tok)).Scan(&sub))
+		return sub
+	}
 	mc := jwt.MapClaims{}
 	_, _, err := jwt.NewParser().ParseUnverified(tok, mc)
 	require.NoError(t, err)

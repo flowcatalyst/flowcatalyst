@@ -17,10 +17,12 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/mfatoken"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/provider"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/signingkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
+	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
 
@@ -85,7 +87,7 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 		AccessTokenAlg:         cfg.JWTAccessTokenAlg,
 	}
 	if mode == KeyStoreConfig || pool == nil {
-		return newConfigAuthCore(cfg, svcCfg, principals, roles)
+		return newConfigAuthCore(cfg, svcCfg, pool, principals, roles)
 	}
 
 	store := signingkeys.NewStore(pool, enc)
@@ -114,9 +116,11 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 		Audience:   cfg.JWTIssuer,
 		Keys:       ring,
 		SessionAlg: jwtkeys.HS256,
-		// HS256: session cookies. RS256: bearers, and session cookies minted
-		// before the keyring. EdDSA: bearers once access tokens switch.
+		// HS256: session cookies of the release before opaque handles. RS256:
+		// bearers, and session cookies minted before the keyring. EdDSA: bearers once access tokens switch.
 		AcceptAlgs: []string{jwtkeys.HS256, jwtkeys.RS256, jwtkeys.EdDSA},
+		Sessions:   sessionStore(pool),
+		HostCookie: platformmw.SessionCookiesSecure,
 	}, principals, roles)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("auth provider init: %w", err)
@@ -136,7 +140,7 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 // newConfigAuthCore is newAuthCore over the configured keys: the RSA key (an
 // ephemeral one in development when none is configured), the optional ML-DSA
 // key and their previous public keys. Session cookies are RS256.
-func newConfigAuthCore(cfg EnvCfg, svcCfg authservice.Config, principals *principal.Repository, roles *role.Repository) (*provider.Provider, *authservice.AuthService, func(context.Context), error) {
+func newConfigAuthCore(cfg EnvCfg, svcCfg authservice.Config, pool *pgxpool.Pool, principals *principal.Repository, roles *role.Repository) (*provider.Provider, *authservice.AuthService, func(context.Context), error) {
 	signingKey := LoadSigningKeyOrEphemeral(cfg.JWTSigningKeyPath)
 	svcCfg.RSAPrivateKeyPEM = string(signingKey)
 	svcCfg.RSAPublicKeyPreviousPEM = cfg.JWTPreviousPublicKey
@@ -152,11 +156,21 @@ func newConfigAuthCore(cfg EnvCfg, svcCfg authservice.Config, principals *princi
 		Keys:       keys,
 		SessionAlg: jwtkeys.RS256,
 		AcceptAlgs: []string{jwtkeys.RS256},
+		Sessions:   sessionStore(pool),
+		HostCookie: platformmw.SessionCookiesSecure,
 	}, principals, roles)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("auth provider init: %w", err)
 	}
 	return authProvider, authservice.NewWithKeys(svcCfg, keys, jwtkeys.RS256), nil, nil
+}
+
+// sessionStore is the server-side session record over pool (nil without a pool).
+func sessionStore(pool *pgxpool.Pool) *sessionstore.Store {
+	if pool == nil {
+		return nil
+	}
+	return sessionstore.New(pool)
 }
 
 // retireGrace is how long a retired key keeps verifying: the longest token

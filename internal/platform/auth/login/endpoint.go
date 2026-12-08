@@ -687,6 +687,9 @@ func (e *Endpoint) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if e.cfg.OnSignOut != nil {
 		e.cfg.OnSignOut(r)
 	}
+	// End the session on the server before the browser's copy is cleared, so a
+	// copy of the cookie taken earlier is refused too.
+	platformmw.EndRequestSessions(r, e.cfg.Provider)
 	platformmw.ExpireSessionCookies(w, e.cfg.CookieSecure)
 	w.WriteHeader(http.StatusNoContent)
 }

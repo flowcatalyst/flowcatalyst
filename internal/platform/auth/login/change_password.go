@@ -92,6 +92,8 @@ func (e *Endpoint) handleChangePassword(w http.ResponseWriter, r *http.Request) 
 	// replaced in this response, minted after the cut-off above (the stamp is
 	// truncated to the second, so a same-second mint still counts).
 	if platformmw.AuthenticatedBySessionCookie(r.Context()) {
+		// Rotation: the old handle ends as the new session is issued.
+		platformmw.EndRequestSessions(r, e.cfg.Provider)
 		if token, merr := e.cfg.Provider.MintSessionToken(r.Context(), string(p.ID), SessionTTL); merr != nil {
 			slog.Warn("re-issue session after password change failed", "principal", p.ID, "err", merr)
 		} else {

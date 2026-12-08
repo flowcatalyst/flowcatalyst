@@ -180,7 +180,7 @@ func (s *State) loadConsent(w http.ResponseWriter, r *http.Request, id string, c
 	tok, oldName := s.sessionToken(r)
 	subject, ok := "", false
 	if tok != "" && s.ValidateSession != nil {
-		subject, _, ok = s.ValidateSession(tok, oldName)
+		subject, _, ok = s.ValidateSession(r.Context(), tok, oldName)
 	}
 	if !ok {
 		writeConsentMessage(w, http.StatusUnauthorized, "You are no longer signed in. Start again from the application.")

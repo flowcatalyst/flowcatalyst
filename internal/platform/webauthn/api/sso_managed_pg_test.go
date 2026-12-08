@@ -16,6 +16,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/provider"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/identityprovider"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
@@ -40,7 +41,7 @@ func ssoRig(t *testing.T, tag string) *rig {
 	require.NoError(t, err)
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	principals := principal.NewRepository(pool)
-	prov, err := provider.NewProvider(provider.Config{Issuer: "https://sso.example.test", SigningKey: pemKey}, principals, role.NewRepository(pool))
+	prov, err := provider.NewProvider(provider.Config{Issuer: "https://sso.example.test", SigningKey: pemKey, Sessions: sessionstore.New(pool)}, principals, role.NewRepository(pool))
 	require.NoError(t, err)
 	r.s.Principals = principals
 	r.s.Mappings = emaildomainmapping.NewRepository(pool)

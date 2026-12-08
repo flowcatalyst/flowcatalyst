@@ -20,11 +20,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessiontoken"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
@@ -59,6 +61,13 @@ type Config struct {
 	// AcceptAlgs are the algorithms ValidateSessionToken accepts when Keys is
 	// set (session cookies and bearers both). Default [RS256].
 	AcceptAlgs []string
+
+	// Sessions is the server-side record behind the session cookie (iam_sessions).
+	// MintSessionToken needs it; without it minting a session fails.
+	Sessions *sessionstore.Store
+	// HostCookie reports, at mint time, whether this process issues Secure session
+	// cookies (the session row's host_cookie flag). Nil means false.
+	HostCookie func() bool
 }
 
 // Claims is the FlowCatalyst-specific JWT payload. These fields are
@@ -348,49 +357,97 @@ func (p *Provider) ResolveClaims(ctx context.Context, principalID string) (*Clai
 	return BuildClaims(ctx, p.cfg, p.principals, p.roles, principalID)
 }
 
-// MintSessionToken issues a self-contained JWT access token for the
-// supplied principal. Used by /auth/login: the resulting token is set
-// as the session cookie. Backed by the sessiontoken package directly, so
-// the claim shape is exactly what we put in.
+// MintSessionToken starts a browser session for the principal and returns the
+// session cookie's value: an opaque random handle, backed by an iam_sessions row
+// (see sessionstore). The cookie carries nothing else: all mutable authorization
+// data (tier, roles, clients, applications, permissions) is resolved fresh from
+// the database on every request by the auth middleware (middleware.introspect),
+// so a role change takes effect at once and the cookie stays 43 characters.
 //
-// ttl=0 falls back to AccessTokenTTL.
+// ttl <= 0 falls back to AccessTokenTTL.
 func (p *Provider) MintSessionToken(ctx context.Context, principalID string, ttl time.Duration) (string, error) {
+	if p.cfg.Sessions == nil {
+		return "", errors.New("session store is not configured")
+	}
 	if ttl <= 0 {
 		ttl = p.cfg.AccessTokenTTL
 	}
-	c, err := BuildClaims(ctx, p.cfg, p.principals, p.roles, principalID)
-	if err != nil {
+	// Refuse a principal that is gone or deactivated, as before.
+	if _, err := loadActivePrincipal(ctx, p.principals, principalID); err != nil {
 		return "", fmt.Errorf("build claims: %w", err)
 	}
-	// The session cookie carries ONLY stable identity (subject + email). All
-	// mutable authorization data — scope, roles, clients, applications,
-	// permissions — is intentionally left out and resolved fresh from the DB on
-	// every request by the auth middleware (see middleware.introspect). Two
-	// reasons:
-	//   1. Correctness: a signed cookie can't be updated until re-login, so
-	//      baking in roles/permissions would serve stale authz after a change.
-	//   2. Size: the flattened permission set for a privileged principal can
-	//      push the JWT past the browser's ~4KB per-cookie limit, making the
-	//      browser silently DROP fc_session so the session never establishes.
-	return sessiontoken.MintWith(sessiontoken.Claims{
-		Subject: c.Subject,
-		Email:   c.Email,
-	}, p.keys, p.sessionAlg, p.cfg.Issuer, ttl)
+	host := p.cfg.HostCookie != nil && p.cfg.HostCookie()
+	return p.cfg.Sessions.Create(ctx, principalID, ttl, host)
 }
 
-// ValidateSessionToken verifies a session-cookie JWT (signature + std
-// claim checks + issuer/audience expectations) and returns the parsed
-// claims. Used by the platform's auth middleware to verify both
-// Authorization: Bearer tokens and fc_session cookies. Both transports
-// carry tokens signed with the same RSA key (sessiontoken for cookies,
-// authservice for /oauth/token), so the signature path lines up — which is
-// exactly why the audience expectation matters: OIDC ID tokens minted for
-// third-party RPs share that key too and must not validate here.
-func (p *Provider) ValidateSessionToken(_ context.Context, token string) (*sessiontoken.Claims, error) {
+// ErrNoSession: the cookie value is not a live session.
+var ErrNoSession = errors.New("no live session")
+
+// ValidateSessionToken resolves a session cookie or an API bearer value to claims.
+//
+//   - A value shaped like a handle (43 base64url characters) is looked up in
+//     iam_sessions; absent or expired is ErrNoSession. The claims carry only the
+//     subject and the session's created/expiry times and host-cookie flag: roles
+//     and permissions are resolved from the database by the middleware.
+//   - TRANSITIONAL: anything else is verified as a JWT, exactly as before. Session
+//     cookies minted by the release before opaque handles are JWTs and stay valid
+//     until they expire (at most the session TTL); API access tokens are JWTs too
+//     (the middleware decides which class each transport accepts). Once every
+//     replica runs the handle release and one session TTL has passed, no JWT
+//     session cookie is left, but the JWT path stays for bearers.
+//
+// A handle is never an API bearer: the bearer transport calls ValidateBearerToken.
+func (p *Provider) ValidateSessionToken(ctx context.Context, token string) (*sessiontoken.Claims, error) {
+	if sessionstore.IsHandle(token) {
+		if p.cfg.Sessions == nil {
+			return nil, ErrNoSession
+		}
+		s, err := p.cfg.Sessions.Lookup(ctx, token)
+		if errors.Is(err, sessionstore.ErrNotFound) {
+			return nil, ErrNoSession
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &sessiontoken.Claims{
+			Subject:    s.PrincipalID,
+			TokenUse:   sessiontoken.TokenUseSession,
+			HostCookie: s.HostCookie,
+			IssuedAt:   s.CreatedAt,
+			ExpiresAt:  s.ExpiresAt,
+		}, nil
+	}
+	return p.validateJWT(token)
+}
+
+// ValidateBearerToken validates an Authorization: Bearer value. A handle-shaped
+// value is refused without touching the database: a session handle is only ever
+// a cookie.
+func (p *Provider) ValidateBearerToken(ctx context.Context, token string) (*sessiontoken.Claims, error) {
+	if sessionstore.IsHandle(token) {
+		return nil, errors.New("a session handle is not an API bearer token")
+	}
+	return p.ValidateSessionToken(ctx, token)
+}
+
+func (p *Provider) validateJWT(token string) (*sessiontoken.Claims, error) {
 	return sessiontoken.ValidateWith(token, p.keys, p.acceptAlgs, sessiontoken.Expect{
 		Issuer:   p.cfg.Issuer,
 		Audience: p.cfg.Audience,
 	})
+}
+
+// EndSession ends the server-side session behind a cookie value: it deletes the
+// row for a handle. A JWT session cookie of the previous release, an unknown
+// handle and a database error are all no-ops for the caller (sign-out must not
+// fail; an error is logged).
+func (p *Provider) EndSession(ctx context.Context, token string) {
+	if p == nil || p.cfg.Sessions == nil || !sessionstore.IsHandle(token) {
+		return
+	}
+	if err := p.cfg.Sessions.End(ctx, token); err != nil {
+		slog.Warn("end session failed", "err", err)
+	}
 }
 
 // parseRSAPrivateKey accepts PKCS#1 or PKCS#8 PEM blocks.

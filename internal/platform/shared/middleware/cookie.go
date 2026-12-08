@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -94,7 +95,37 @@ var sessionSecure atomic.Bool
 // for tokens minted before the __Host- name existed; see [SessionCookieAccepted].
 func SetSessionCookieSecure(secure bool) { sessionSecure.Store(secure) }
 
-// SessionCookie builds the browser session cookie carrying a minted session JWT.
+// SessionCookiesSecure reports whether this process issues Secure session cookies
+// (what SetSessionCookieSecure was told). A new session row records it as its
+// host_cookie flag.
+func SessionCookiesSecure() bool { return sessionSecure.Load() }
+
+// SessionEnder ends the server-side session behind a session cookie value
+// (provider.Provider implements it).
+type SessionEnder interface {
+	EndSession(ctx context.Context, token string)
+}
+
+// EndRequestSessions ends the server-side session of every session cookie the
+// request carries (both names, so none is left alive). Sign-out calls it after the
+// sign-out hook has read the cookie and before the cookies are expired. Nil ender
+// is a no-op; failures never reach the user (EndSession logs them).
+func EndRequestSessions(r *http.Request, e SessionEnder) {
+	if e == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	for _, name := range []string{HostSessionCookieName, SessionCookieName} {
+		if c, err := r.Cookie(name); err == nil {
+			if v := strings.TrimSpace(c.Value); v != "" {
+				e.EndSession(ctx, v)
+			}
+		}
+	}
+}
+
+// SessionCookie builds the browser session cookie carrying a session handle.
 // It is named __Host-fc_session when it carries Secure (the effective value: a
 // SameSite=None cookie is forced Secure) and fc_session otherwise (plain-HTTP
 // development, where a browser refuses a __Host- cookie). A __Host- cookie must

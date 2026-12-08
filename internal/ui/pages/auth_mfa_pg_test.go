@@ -31,6 +31,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/loginbackoff"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/mfatoken"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/provider"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/loginattempt"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mfa"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
@@ -87,7 +88,7 @@ func newPGRig(t *testing.T, tag string) *pgRig {
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaKey)})
 
 	principals := principal.NewRepository(pool)
-	prov, err := provider.NewProvider(provider.Config{Issuer: "flowcatalyst", Audience: "flowcatalyst", SigningKey: pemKey}, principals, role.NewRepository(pool))
+	prov, err := provider.NewProvider(provider.Config{Issuer: "flowcatalyst", Audience: "flowcatalyst", SigningKey: pemKey, Sessions: sessionstore.New(pool)}, principals, role.NewRepository(pool))
 	require.NoError(t, err)
 
 	r := &pgRig{

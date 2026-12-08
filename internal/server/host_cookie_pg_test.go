@@ -55,11 +55,11 @@ func (x *saHarness) meAs(cookies ...namedCookie) (status int, principalID string
 func TestHostCookieAcceptanceRule(t *testing.T) {
 	x := newSAHarness(t, 0)
 	pid, _ := x.newUser()
+	hostCookieSecure(t, true)                                 // a session row records at mint time whether the process issues Secure cookies
 	marked := x.mintNow(pid)                                  // minted after the upgrade: carries the marker
 	unmarked := x.cookieAt(pid, time.Now().Add(-time.Minute)) // a session from before the upgrade: no marker
 	old, host := platformmw.SessionCookieName, platformmw.HostSessionCookieName
 
-	hostCookieSecure(t, true)
 	code, _ := x.meAs(namedCookie{old, marked})
 	require.Equal(t, http.StatusUnauthorized, code, "secure + old name + marker: a planted cookie must not sign in")
 	code, got := x.meAs(namedCookie{old, unmarked})
@@ -98,6 +98,7 @@ func TestHostCookieWinsOverOldName(t *testing.T) {
 func TestHostCookieRuleInAuthenticateRequest(t *testing.T) {
 	x := newSAHarness(t, 0)
 	pid, _ := x.newUser()
+	hostCookieSecure(t, true) // the session row records Secure at mint time
 	marked := x.mintNow(pid)
 	unmarked := x.cookieAt(pid, time.Now().Add(-time.Minute))
 	resolve := func(c namedCookie) (bool, error) {
@@ -107,7 +108,6 @@ func TestHostCookieRuleInAuthenticateRequest(t *testing.T) {
 		return present, err
 	}
 
-	hostCookieSecure(t, true)
 	present, err := resolve(namedCookie{platformmw.SessionCookieName, marked})
 	require.NoError(t, err)
 	require.False(t, present, "secure + old name + marker")
@@ -143,11 +143,11 @@ func TestAuthorizeAppliesHostCookieRule(t *testing.T) {
 		loc := w.Header().Get("Location")
 		return strings.HasPrefix(loc, "http://127.0.0.1:53682/callback") && strings.Contains(loc, "code=")
 	}
+	hostCookieSecure(t, true) // the session row records Secure at mint time
 	marked := x.mintNow(pid)
 	unmarked := x.cookieAt(pid, time.Now().Add(-time.Minute))
 	old, host := platformmw.SessionCookieName, platformmw.HostSessionCookieName
 
-	hostCookieSecure(t, true)
 	require.False(t, issuesCode(namedCookie{old, marked}), "secure + old name + marker: a planted cookie was given a code")
 	require.True(t, issuesCode(namedCookie{old, unmarked}), "secure + old name + no marker")
 	require.True(t, issuesCode(namedCookie{host, marked}), "secure + __Host- name")

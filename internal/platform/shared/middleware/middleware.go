@@ -174,7 +174,7 @@ func extractToken(r *http.Request) (token string, fromCookie, oldName bool) {
 // local validation path and the `/oauth/introspect` endpoint is
 // deliberate — see ADR-0001.
 func introspect(ctx context.Context, p *provider.Provider, token string, fromCookie, oldName bool) (*auth.AuthContext, time.Time, error) {
-	c, err := p.ValidateSessionToken(ctx, token)
+	c, err := validateCredential(ctx, p, token, fromCookie)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -183,6 +183,16 @@ func introspect(ctx context.Context, p *provider.Provider, token string, fromCoo
 	}
 	ac, err := authContextFromClaims(ctx, p, c, fromCookie)
 	return ac, c.IssuedAt, err
+}
+
+// validateCredential validates the token a transport carried. The cookie takes a
+// session handle (or a previous release's session JWT); the Bearer header never
+// takes a handle, so a 43-character value there is refused without a session lookup.
+func validateCredential(ctx context.Context, p *provider.Provider, token string, fromCookie bool) (*sessiontoken.Claims, error) {
+	if fromCookie {
+		return p.ValidateSessionToken(ctx, token)
+	}
+	return p.ValidateBearerToken(ctx, token)
 }
 
 // Credential is the platform credential a request carried, as [AuthenticateRequest]
@@ -208,7 +218,7 @@ func AuthenticateRequest(ctx context.Context, p *provider.Provider, r *http.Requ
 	if token == "" {
 		return Credential{}, false, nil
 	}
-	c, err := p.ValidateSessionToken(ctx, token)
+	c, err := validateCredential(ctx, p, token, fromCookie)
 	var ac *auth.AuthContext
 	if err == nil && fromCookie && !SessionCookieAccepted(oldName, c) {
 		err = errSessionCookieOldName

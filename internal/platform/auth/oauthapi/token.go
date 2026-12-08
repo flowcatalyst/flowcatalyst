@@ -118,7 +118,7 @@ type State struct {
 	// stays decoupled from the session-token validator. oldName is true when the
 	// token arrived under the old cookie name (fc_session); the validator applies
 	// middleware.SessionCookieAccepted.
-	ValidateSession func(token string, oldName bool) (subject string, issuedAt time.Time, ok bool)
+	ValidateSession func(ctx context.Context, token string, oldName bool) (subject string, issuedAt time.Time, ok bool)
 	// FlattenPermissions resolves a principal's role names into their full
 	// permission set (the grant ceiling), used to compute the granted "scope"
 	// claim. Injected from provider.FlattenPermissions to keep this package

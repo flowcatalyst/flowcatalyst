@@ -3,6 +3,7 @@
 package oauthapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -51,7 +52,7 @@ func newMetadataRig(t *testing.T, enabled bool) *metadataRig {
 	f.s.ClientMetadata = clientmetadata.New(clientmetadata.Config{Enabled: enabled, AllowLoopback: true, PlatformOrigin: resIssuer})
 	f.s.Consents = grantstore.NewConsentRepository(testpg.Pool(t))
 	f.s.PendingAuth = grantstore.NewPendingAuthRepository(testpg.Pool(t))
-	f.s.ValidateSession = func(tok string, _ bool) (string, time.Time, bool) {
+	f.s.ValidateSession = func(_ context.Context, tok string, _ bool) (string, time.Time, bool) {
 		switch tok {
 		case "sess":
 			return f.principal, time.Now(), true

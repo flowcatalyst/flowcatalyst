@@ -892,6 +892,13 @@ type Querier interface {
 	// Whose work the account may sign (serviceaccount.Signer): no credentials.
 	ServiceAccountSignerFindByID(ctx context.Context, id string) (ServiceAccountSignerFindByIDRow, error)
 	ServiceAccountUpsert(ctx context.Context, arg ServiceAccountUpsertParams) error
+	SessionDelete(ctx context.Context, handleHash string) (int64, error)
+	SessionDeleteByPrincipal(ctx context.Context, principalID ids.PrincipalID) (int64, error)
+	SessionDeleteExpired(ctx context.Context, expiresAt time.Time) (int64, error)
+	SessionFindLive(ctx context.Context, arg SessionFindLiveParams) (IamSession, error)
+	// Browser sessions (iam_sessions, migration 175). handle_hash is the SHA-256 of
+	// the cookie's opaque handle; the handle itself is never stored.
+	SessionInsert(ctx context.Context, arg SessionInsertParams) error
 	SpecVersionUpsert(ctx context.Context, arg SpecVersionUpsertParams) error
 	SpecVersionsClear(ctx context.Context, eventTypeID string) error
 	SpecVersionsForEventTypes(ctx context.Context, eventTypeIds []string) ([]MsgEventTypeSpecVersion, error)

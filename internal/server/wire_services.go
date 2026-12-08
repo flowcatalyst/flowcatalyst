@@ -247,8 +247,8 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 		// /oauth/authorize treats an invalid/absent session as
 		// redirect-to-login, so it validates the session cookie itself
 		// (it's mounted outside the rejecting auth middleware).
-		ValidateSession: func(token string, oldName bool) (string, time.Time, bool) {
-			c, err := authProvider.ValidateSessionToken(context.Background(), token)
+		ValidateSession: func(vctx context.Context, token string, oldName bool) (string, time.Time, bool) {
+			c, err := authProvider.ValidateSessionToken(vctx, token)
 			// Only a session token is an SSO session; an API access token is not.
 			if err != nil || c == nil || !sessiontoken.IsSessionToken(c) {
 				return "", time.Time{}, false
@@ -261,8 +261,7 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 			// (password change/reset, 2FA reset, deactivation) is no sign-in, nor is
 			// one for a principal that is gone or deactivated: the same verdict the
 			// cookie authenticator reaches (middleware.authContextFromClaims).
-			ctx := context.Background()
-			pr, perr := repos.principalRepo.FindByID(ctx, ids.PrincipalID(c.Subject))
+			pr, perr := repos.principalRepo.FindByID(vctx, ids.PrincipalID(c.Subject))
 			if perr != nil || pr == nil || !pr.Active || !pr.SessionValidAt(c.IssuedAt) {
 				return "", time.Time{}, false
 			}

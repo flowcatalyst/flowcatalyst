@@ -605,6 +605,11 @@ func (r *Repository) Persist(ctx context.Context, p *Principal, tx *usecasepgx.D
 		}); err != nil {
 			return fmt.Errorf("invalidate sessions: %w", err)
 		}
+		// The session rows go in the same transaction, so they do not linger
+		// until expiry (the stamp alone already refuses them).
+		if _, err := r.q.WithTx(tx.Inner()).SessionDeleteByPrincipal(ctx, p.ID); err != nil {
+			return fmt.Errorf("end sessions: %w", err)
+		}
 		p.SessionsValidAfter = &stamp
 		p.InvalidateSessions = false
 	}
@@ -617,9 +622,22 @@ func (r *Repository) Persist(ctx context.Context, p *Principal, tx *usecasepgx.D
 // stored. A session minted after the call, even in the same second, counts.
 func (r *Repository) InvalidateSessions(ctx context.Context, principalID ids.PrincipalID) (time.Time, error) {
 	stamp := SessionStamp(time.Now())
-	if err := r.q.PrincipalBumpSessionsValidAfter(ctx, dbq.PrincipalBumpSessionsValidAfterParams{
+	// Stamp and session rows in one transaction.
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalidate sessions: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := r.q.WithTx(tx)
+	if err := q.PrincipalBumpSessionsValidAfter(ctx, dbq.PrincipalBumpSessionsValidAfterParams{
 		ID: principalID, SessionsValidAfter: &stamp,
 	}); err != nil {
+		return time.Time{}, fmt.Errorf("invalidate sessions: %w", err)
+	}
+	if _, err := q.SessionDeleteByPrincipal(ctx, principalID); err != nil {
+		return time.Time{}, fmt.Errorf("end sessions: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return time.Time{}, fmt.Errorf("invalidate sessions: %w", err)
 	}
 	return stamp, nil
@@ -858,12 +876,23 @@ func (r *Repository) RewriteDevClientSecretRef(ctx context.Context, principalID 
 func (r *Repository) ChangePasswordHash(ctx context.Context, principalID ids.PrincipalID, hash string) (time.Time, error) {
 	now := time.Now().UTC()
 	stamp := SessionStamp(now)
-	if _, err := r.pool.Exec(ctx,
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx,
 		`UPDATE iam_principals
 		    SET password_hash = $1, updated_at = $2,
 		        sessions_valid_after = GREATEST(COALESCE(sessions_valid_after, $3), $3)
 		  WHERE id = $4`,
 		hash, now, stamp, principalID); err != nil {
+		return time.Time{}, err
+	}
+	if _, err := r.q.WithTx(tx).SessionDeleteByPrincipal(ctx, principalID); err != nil {
+		return time.Time{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return time.Time{}, err
 	}
 	r.bumpVersion(ctx, principalID, now)

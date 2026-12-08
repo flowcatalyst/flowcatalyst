@@ -38,6 +38,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/provider"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/cors"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldidentity"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
@@ -99,7 +100,7 @@ func newWorld(t *testing.T, appCodes ...string) *world {
 		AccessTokenExpirySecs: 3600, SessionTokenExpirySecs: 3600, RefreshTokenExpirySecs: 3600, IDTokenExpirySecs: 300,
 	}, string(priv), string(pub))
 	require.NoError(t, err)
-	prov, err := provider.NewProvider(provider.Config{Issuer: publicBase, Audience: publicBase, SigningKey: priv},
+	prov, err := provider.NewProvider(provider.Config{Issuer: publicBase, Audience: publicBase, SigningKey: priv, Sessions: sessionstore.New(pool)},
 		principal.NewRepository(pool), role.NewRepository(pool))
 	require.NoError(t, err)
 

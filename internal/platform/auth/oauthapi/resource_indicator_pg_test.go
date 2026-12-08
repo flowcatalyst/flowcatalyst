@@ -333,7 +333,7 @@ func TestResourceIndicator_AuthorizeWhoMayAsk(t *testing.T) {
 func TestResourceIndicator_AuthorizeWithSession(t *testing.T) {
 	f := newResourceFixture(t, apiAccessClient())
 	f.s.PendingAuth = grantstore.NewPendingAuthRepository(testpg.Pool(t))
-	f.s.ValidateSession = func(tok string, _ bool) (string, time.Time, bool) {
+	f.s.ValidateSession = func(_ context.Context, tok string, _ bool) (string, time.Time, bool) {
 		return f.principal, time.Now(), tok == "sess"
 	}
 	pk := newPKCE(t)

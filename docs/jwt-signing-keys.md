@@ -12,17 +12,21 @@ handling), `internal/server/wire_signing_keys.go` (wiring).
 | `RS256` (RSA, 3072-bit when generated) | access tokens, field tokens, client assertions, ID tokens by default | yes, `kty=RSA` |
 | `EdDSA` (Ed25519) | ID tokens of clients that choose it; access tokens with `FC_JWT_ACCESS_TOKEN_ALG=EdDSA` | yes, `kty=OKP` |
 | `ML-DSA-65` (FIPS 204, RFC 9802) | ID tokens of clients that choose it | yes, `kty=AKP` |
-| `HS256` (256-bit HMAC) | session cookies | never: only the platform verifies them |
+| `HS256` (256-bit HMAC) | nothing new: it only verifies session cookies issued before the opaque-handle release | never: only the platform verifies them |
 
 An OAuth client picks its ID-token algorithm with `id_token_signed_response_alg`
 (the console's OAuth client form, or the API). The keyring always holds a key of
 every algorithm, so a client can switch without any operator step; discovery lists
 all three published algorithms.
 
-Session cookies moved from RS256 to HS256 with the keyring. An HMAC key is affected
-neither by advances in factoring nor by quantum computers, and the cookies stay
-small. RS256 cookies minted before the upgrade keep verifying until they expire.
-2FA pending/enrol tokens (HS256 too) are signed with a secret derived from
+Session cookies are opaque handles (32 random bytes, base64url, 43 characters)
+backed by an `iam_sessions` row keyed by the handle's SHA-256; they are not signed,
+so no key signs them. Session JWTs (HS256, and RS256 before the keyring) minted by
+the previous release keep verifying until they expire, at most one session TTL
+(`OIDC_SESSION_TTL`). The HS256 key can be retired one session TTL after every
+replica runs the handle release; retiring it earlier only signs out the sessions
+of the previous release. 2FA pending/enrol tokens (HS256 too) are signed with a
+secret derived from
 `FLOWCATALYST_APP_KEY`, never a keyring key, and a session verifier refuses them.
 
 Verifiers pick keys by the token's `alg` and `kid` from the algorithms they accept.
@@ -71,7 +75,7 @@ to a new app key with every other secret (docs/key-rotation.md).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FC_JWT_KEY_STORE` | `database` when `FLOWCATALYST_APP_KEY` is set, else `config` | `database`: the keyring. `config`: the keys in configuration, never rotated, session cookies RS256 (the behaviour before the keyring). |
+| `FC_JWT_KEY_STORE` | `database` when `FLOWCATALYST_APP_KEY` is set, else `config` | `database`: the keyring. `config`: the keys in configuration, never rotated. |
 | `FC_JWT_ACCESS_TOKEN_ALG` | `RS256` | `EdDSA` mints access tokens with Ed25519. The platform verifies both. Switch only once every SDK that verifies your access tokens supports EdDSA: today Go (jwx), TypeScript (jose) and Laravel (ext-sodium) do; the Rust and Java SDKs do not. Field tokens and client assertions stay RS256. |
 
 ## Manual and emergency rotation
@@ -84,8 +88,8 @@ fc-server signing-keys expire <kid>                    # PENDING or RETIRED key:
 ```
 
 A **compromised key**: run `rotate --alg <alg> --immediate`, then `expire <old kid>`.
-Every token the old key signed stops verifying within 30 seconds, so users with
-sessions signed by it sign in again.
+Every token the old key signed stops verifying within 30 seconds (a session
+cookie is a handle, not a signed token, and is unaffected).
 
 **An algorithm broken outright** (RSA factored, for instance): run `rotate --immediate`
 and `expire` for every RS256 kid. Then move access tokens to EdDSA
