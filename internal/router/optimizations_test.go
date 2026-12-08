@@ -131,7 +131,7 @@ type concurrentPollConsumer struct {
 	gate        chan struct{}
 }
 
-func (c *concurrentPollConsumer) Identifier() string        { return c.id }
+func (c *concurrentPollConsumer) Identifier() string         { return c.id }
 func (c *concurrentPollConsumer) HonoursDelayedReturn() bool { return true }
 func (c *concurrentPollConsumer) Healthy() bool              { return true }
 func (c *concurrentPollConsumer) Stop()                      {}

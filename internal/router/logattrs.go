@@ -85,8 +85,6 @@ func (h *lazyMessageHandler) WithGroup(name string) slog.Handler {
 	return h.build().WithGroup(name)
 }
 
-type messageLoggerKey struct{}
-
 // poolQueueMeta carries the immutable (pool, queue) pair for a Pool's
 // deliveries from a given source queue. Cached per queue on Pool so
 // processOneReleasing attaches it to ctx without allocating a lazyMessageHandler
@@ -104,21 +102,11 @@ func withPoolQueueMeta(ctx context.Context, meta *poolQueueMeta) context.Context
 	return context.WithValue(ctx, poolQueueMetaKey{}, meta)
 }
 
-// withMessageLogger puts the per-message logger on ctx, for code below the
-// pool that sees only the bare common.Message (the mediator) and so cannot
-// name the pool or queue itself.
-func withMessageLogger(ctx context.Context, l *slog.Logger) context.Context {
-	return context.WithValue(ctx, messageLoggerKey{}, l)
-}
-
-// mediationLogger is the logger for a line about msg below the pool: the
-// per-message logger on ctx when the pool put one there, else constructed
-// lazily from the pool/queue metadata on ctx, else the default logger with
-// just the message id (a direct Mediate call has no pool or queue to name).
+// mediationLogger is the logger for a line about msg below the pool: constructed
+// lazily from the pool/queue metadata on ctx when present, else the default
+// logger with just the message id (a direct Mediate call has no pool or queue
+// to name).
 func mediationLogger(ctx context.Context, msg *common.Message) *slog.Logger {
-	if l, ok := ctx.Value(messageLoggerKey{}).(*slog.Logger); ok && l != nil {
-		return l
-	}
 	if meta, ok := ctx.Value(poolQueueMetaKey{}).(*poolQueueMeta); ok && meta != nil {
 		return slog.New(&lazyMessageHandler{
 			id: msg.ID, group: msg.GroupID(), pool: meta.pool, queue: meta.queue,

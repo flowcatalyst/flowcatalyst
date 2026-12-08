@@ -24,6 +24,7 @@ package router
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -436,9 +437,7 @@ func (r *HostPoolRegistry) poolFor(host HostKey) *HostConnectionPool {
 		pool = NewHostConnectionPool(host, r.sizing, r.builder)
 		r.pools[host] = pool
 		next := make(map[HostKey]*HostConnectionPool, len(r.pools))
-		for k, v := range r.pools {
-			next[k] = v
-		}
+		maps.Copy(next, r.pools)
 		r.poolsSnap.Store(&next)
 	}
 	r.mu.Unlock()

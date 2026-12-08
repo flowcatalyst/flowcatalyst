@@ -65,12 +65,12 @@ type PoolMetricsCollector struct {
 	durationSumMs   atomic.Uint64
 	durationBuckets [len(mediationBucketsSeconds)]atomic.Uint64
 
-	mu           sync.Mutex
-	samples      []metricSample // circular ring buffer, oldest at sampleHead
-	sampleHead   int
-	sampleCount  int
-	rlBucketNs   int64
-	rlBuckets    []rateLimitBucket // fixed time-bucket ring for rate-limit counts
+	mu          sync.Mutex
+	samples     []metricSample // circular ring buffer, oldest at sampleHead
+	sampleHead  int
+	sampleCount int
+	rlBucketNs  int64
+	rlBuckets   []rateLimitBucket // fixed time-bucket ring for rate-limit counts
 }
 
 // mediationBucketsSeconds are the Prometheus histogram upper bounds (seconds)

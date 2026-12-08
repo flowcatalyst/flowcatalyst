@@ -8,23 +8,23 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"math"
 	"net"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/net/http2"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 )
@@ -128,13 +128,11 @@ type HTTPMediator struct {
 	breakers *BreakerRegistry
 	warnings *WarningService // optional; set via SetWarnings. nil → no-op.
 
-	// protoCounts tallies the negotiated protocol (resp.Proto, e.g.
-	// "HTTP/2.0" or "HTTP/1.1") of every response actually received, one
-	// atomic counter per distinct value. There is no pre-existing
-	// HTTP-version metric in the Prometheus collector (routerCollector
-	// reads pool/queue/breaker snapshots, not the mediator), so this is a
-	// self-contained counter exposed via ProtoCounts for tests and future
-	// wiring, rather than a new label threaded through that collector.
+	// protoH2/protoH1 are lock-free fast-path counters for the two common
+	// negotiated protocols; protoCounts catches any other value (e.g. HTTP/1.0,
+	// HTTP/3.0) without allocating on the hot path.
+	protoH2     atomic.Uint64
+	protoH1     atomic.Uint64
 	protoCounts sync.Map // string -> *atomic.Uint64
 }
 
@@ -143,6 +141,18 @@ type HTTPMediator struct {
 // count answers "what protocol did deliveries negotiate", not "how many
 // succeeded".
 func (m *HTTPMediator) recordProto(proto string) {
+	switch proto {
+	case "HTTP/2.0":
+		m.protoH2.Add(1)
+		return
+	case "HTTP/1.1":
+		m.protoH1.Add(1)
+		return
+	}
+	if v, ok := m.protoCounts.Load(proto); ok {
+		v.(*atomic.Uint64).Add(1)
+		return
+	}
 	v, _ := m.protoCounts.LoadOrStore(proto, new(atomic.Uint64))
 	v.(*atomic.Uint64).Add(1)
 }
@@ -150,7 +160,13 @@ func (m *HTTPMediator) recordProto(proto string) {
 // ProtoCounts returns a snapshot of negotiated-protocol counts, e.g.
 // {"HTTP/2.0": 41, "HTTP/1.1": 2}.
 func (m *HTTPMediator) ProtoCounts() map[string]uint64 {
-	out := make(map[string]uint64)
+	out := make(map[string]uint64, 2)
+	if n := m.protoH2.Load(); n > 0 {
+		out["HTTP/2.0"] = n
+	}
+	if n := m.protoH1.Load(); n > 0 {
+		out["HTTP/1.1"] = n
+	}
 	m.protoCounts.Range(func(k, v any) bool {
 		out[k.(string)] = v.(*atomic.Uint64).Load()
 		return true
@@ -224,21 +240,16 @@ func (m *HTTPMediator) warnConfig(ctx context.Context, severity WarningSeverity,
 	}
 }
 
-// schemeRoundTripper dispatches an outbound request to one of two
-// transports by URL scheme. Go's stdlib http.Transport never negotiates
-// HTTP/2 over cleartext — http2.ConfigureTransports only wires ALPN
-// negotiation into the TLS handshake — so an "http://" target under a
-// ForceAttemptHTTP2 transport silently runs HTTP/1.1 forever. h2c
-// (cleartext h2, prior-knowledge) needs its own http2.Transport with
-// AllowHTTP set and a DialTLSContext that hands back a plain net.Conn.
-// Splitting by scheme keeps https on the ALPN-negotiated path (h2, or h1
-// for a peer that doesn't advertise h2) and routes http to the h2c path,
-// with no silent downgrade either way: an h2c target that turns out to
-// speak HTTP/1.1 only fails the request (protocol-preface mismatch)
-// rather than falling back.
+// schemeRoundTripper dispatches an outbound request to one of two stdlib
+// *http.Transport instances by URL scheme. Go's http.Transport.Protocols only
+// uses unencrypted HTTP/2 (h2c) for http:// URLs when HTTP1 is disabled;
+// keeping a dedicated h2c transport for http:// and an ALPN transport (HTTP/2
+// with HTTP/1.1 fallback) for https:// preserves both behaviours with no
+// silent downgrade on http://: an h2c target that only speaks HTTP/1.1 fails
+// with a protocol error rather than falling back.
 type schemeRoundTripper struct {
-	h2c   http.RoundTripper // AllowHTTP h2c transport, scheme "http"
-	other http.RoundTripper // ALPN-negotiated transport, everything else
+	h2c   *http.Transport // UnencryptedHTTP2-only transport, scheme "http"
+	other *http.Transport // ALPN-negotiated HTTP/2 + HTTP/1.1 transport, scheme "https"
 }
 
 func (t *schemeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -246,6 +257,15 @@ func (t *schemeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 		return t.h2c.RoundTrip(req)
 	}
 	return t.other.RoundTrip(req)
+}
+
+func (t *schemeRoundTripper) CloseIdleConnections() {
+	if t.h2c != nil {
+		t.h2c.CloseIdleConnections()
+	}
+	if t.other != nil {
+		t.other.CloseIdleConnections()
+	}
 }
 
 // newClientBuilder returns a ClientBuilder that mints a fresh
@@ -270,38 +290,36 @@ func newClientBuilder(cfg MediatorConfig) ClientBuilder {
 		}
 		var roundTripper http.RoundTripper = transport
 		if cfg.HTTPVersion == HTTPVersion1 {
-			transport.ForceAttemptHTTP2 = false
-			transport.TLSNextProto = map[string]func(authority string, c *tls.Conn) http.RoundTripper{}
+			var p http.Protocols
+			p.SetHTTP1(true)
+			transport.Protocols = &p
 		} else {
-			transport.ForceAttemptHTTP2 = true
-			// StrictMaxConcurrentStreams stays false (the default). With it set,
-			// the server's advertised SETTINGS_MAX_CONCURRENT_STREAMS becomes a
-			// cap on TOTAL streams: the client queues the excess inside the
-			// transport rather than opening another connection, and once the
-			// requests in flight per connection pass that limit the queued ones
-			// are never served — every delivery hangs. Left false, the client
-			// opens extra connections as needed to keep each one under the
-			// server's limit, which is what a stream limit asks for. See
+			// StrictMaxConcurrentRequests stays false (the default). With it
+			// true, the server's advertised SETTINGS_MAX_CONCURRENT_STREAMS
+			// queues excess streams on one connection rather than opening
+			// additional connections. Left false, the client opens extra
+			// connections as needed to stay under the server's limit. See
 			// TestMediatorDoesNotWedgeWhenInFlightExceedsServerStreamLimit.
-			//nolint:staticcheck // SA1019: x/net http2 is deprecated for http.Transport.HTTP2; migration deferred, it changes stream-limit behaviour (see comment above).
-			if h2, err := http2.ConfigureTransports(transport); err == nil && h2 != nil {
-				h2.StrictMaxConcurrentStreams = false
-				h2.ReadIdleTimeout = cfg.HTTP2ReadIdleTimeout
-				h2.PingTimeout = cfg.HTTP2PingTimeout
+			h2cfg := &http.HTTP2Config{
+				StrictMaxConcurrentRequests: false,
+				SendPingTimeout:             cfg.HTTP2ReadIdleTimeout,
+				PingTimeout:                 cfg.HTTP2PingTimeout,
 			}
-			// h2c (cleartext, prior-knowledge): the transport above only
-			// ever negotiates h2 via TLS ALPN, so a plain "http://" target
-			// needs its own transport that skips negotiation entirely and
-			// speaks the HTTP/2 preface straight over a raw TCP conn.
-			//nolint:staticcheck // SA1019: as above; h2c prior-knowledge needs the http2.Transport until http.Transport.Protocols covers it.
-			h2cTransport := &http2.Transport{
-				AllowHTTP:                  true,
-				StrictMaxConcurrentStreams: false, // see the TLS transport above
-				ReadIdleTimeout:            cfg.HTTP2ReadIdleTimeout,
-				PingTimeout:                cfg.HTTP2PingTimeout,
-				DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-					return dialer.DialContext(ctx, network, addr)
-				},
+			var tlsProtos http.Protocols
+			tlsProtos.SetHTTP1(true)
+			tlsProtos.SetHTTP2(true)
+			transport.Protocols = &tlsProtos
+			transport.HTTP2 = h2cfg
+
+			// h2c (cleartext, prior-knowledge) via stdlib Transport.Protocols.
+			var h2cProtos http.Protocols
+			h2cProtos.SetUnencryptedHTTP2(true)
+			h2cTransport := &http.Transport{
+				DialContext:         dialer.DialContext,
+				MaxIdleConnsPerHost: 10,
+				IdleConnTimeout:     90 * time.Second,
+				Protocols:           &h2cProtos,
+				HTTP2:               h2cfg,
 			}
 			roundTripper = &schemeRoundTripper{h2c: h2cTransport, other: transport}
 		}
@@ -376,19 +394,19 @@ func marshalMediationBody(msg *common.Message) ([]byte, error) {
 
 // mediationResponse is what we expect back from the target.
 type mediationResponse struct {
-	Ack          *bool   `json:"ack,omitempty"`
-	DelaySeconds *uint32 `json:"delaySeconds,omitempty"`
+	Ack          *bool   `json:"ack,omitzero"`
+	DelaySeconds *uint32 `json:"delaySeconds,omitzero"`
 	// NotBefore (RFC 3339) is, with ack=false, WHEN the target wants the
 	// message back: redelivered no earlier than this instant. It takes
 	// precedence over delaySeconds, which a target may send beside it for a
 	// router that predates it. Unparseable = absent.
-	NotBefore *string `json:"notBefore,omitempty"`
+	NotBefore *string `json:"notBefore,omitzero"`
 	// FlushGroup asks the router to stop delivering this message's group
 	// and ACK the siblings instead of spending a rate-limit token and a
 	// concurrency slot on each. Only meaningful with ack=true, and only
 	// safe when the target already owns the records being pointed at —
 	// flushed messages are never delivered.
-	FlushGroup *bool `json:"flushGroup,omitempty"`
+	FlushGroup *bool `json:"flushGroup,omitzero"`
 }
 
 // deferralDelaySeconds is the delay an ack=false response asks for, in whole
@@ -408,6 +426,45 @@ func deferralDelaySeconds(r mediationResponse, now time.Time) int {
 	return 0
 }
 
+var (
+	// Pre-canonicalized header keys and immutable single-value slices avoid
+	// Header.Set's canonicalization scan and per-request slice allocations.
+	canonicalSignatureHeader = textproto.CanonicalMIMEHeaderKey(SignatureHeader)
+	canonicalTimestampHeader = textproto.CanonicalMIMEHeaderKey(TimestampHeader)
+	headerContentTypeJSON    = []string{"application/json"}
+	headerAcceptJSON         = []string{"application/json"}
+
+	ackTrueCompact = []byte(`{"ack":true}`)
+	ackTrueSpaced  = []byte(`{"ack": true}`)
+
+	// Bounded cache of per-secret HMAC-SHA256 pools so signWebhook avoids
+	// allocating inner/outer SHA-256 states on every signed delivery.
+	webhookHMACPools     sync.Map // string -> *sync.Pool
+	webhookHMACPoolCount counterBox
+)
+
+const (
+	// maxMediationResponseBytes bounds 2xx body reads so an unexpectedly large
+	// target response cannot exhaust router memory.
+	maxMediationResponseBytes = 1 << 20
+	// non2xxDrainBytes is the amount of a non-2xx body drained before Close so
+	// HTTP/1.1 keep-alive connections can be reused without reading unbounded bodies.
+	non2xxDrainBytes = 4 << 10
+)
+
+func getWebhookHMACPool(secret string) *sync.Pool {
+	if v, ok := webhookHMACPools.Load(secret); ok {
+		return v.(*sync.Pool)
+	}
+	if !webhookHMACPoolCount.reserve() {
+		return nil
+	}
+	key := []byte(secret)
+	p := &sync.Pool{New: func() any { return hmac.New(sha256.New, key) }}
+	actual, _ := webhookHMACPools.LoadOrStore(secret, p)
+	return actual.(*sync.Pool)
+}
+
 // signWebhook computes the HMAC-SHA256 over `timestamp + payload` and
 // returns (signatureHex, timestampStr). MUST byte-match the established
 // webhook signing contract, pinned by the shared vectors in
@@ -415,11 +472,67 @@ func deferralDelaySeconds(r mediationResponse, now time.Time) int {
 // pkg/fcsdk/webhook/vectors_test.go).
 func signWebhook(payload []byte, signingSecret string) (sigHex, ts string) {
 	// Millisecond-precision ISO8601 UTC, exactly 3 fractional digits.
-	ts = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	mac := hmac.New(sha256.New, []byte(signingSecret))
-	mac.Write([]byte(ts))
+	var tsBuf [24]byte
+	tsBytes := time.Now().UTC().AppendFormat(tsBuf[:0], "2006-01-02T15:04:05.000Z")
+
+	var mac hash.Hash
+	pool := getWebhookHMACPool(signingSecret)
+	if pool != nil {
+		mac = pool.Get().(hash.Hash)
+		mac.Reset()
+	} else {
+		mac = hmac.New(sha256.New, []byte(signingSecret))
+	}
+	mac.Write(tsBytes)
 	mac.Write(payload)
-	return hex.EncodeToString(mac.Sum(nil)), ts
+	var sumBuf [sha256.Size]byte
+	sum := mac.Sum(sumBuf[:0])
+	if pool != nil {
+		pool.Put(mac)
+	}
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], sum)
+	return string(hexBuf[:]), string(tsBytes)
+}
+
+// readMediationBody reads a 2xx response body into stackBuf without heap
+// allocation for responses <= len(stackBuf), falling back to a bounded
+// heap read up to maxMediationResponseBytes for larger payloads.
+func readMediationBody(r io.Reader, stackBuf *[512]byte) (body []byte, drained bool, err error) {
+	n := 0
+	for n < len(stackBuf) {
+		nr, rerr := r.Read(stackBuf[n:])
+		n += nr
+		if rerr == io.EOF {
+			return stackBuf[:n], true, nil
+		}
+		if rerr != nil {
+			return nil, false, rerr
+		}
+	}
+	var extra [1]byte
+	nr, rerr := r.Read(extra[:])
+	if nr == 0 && errors.Is(rerr, io.EOF) {
+		return stackBuf[:], true, nil
+	}
+	if rerr != nil && !errors.Is(rerr, io.EOF) {
+		return nil, false, rerr
+	}
+	if errors.Is(rerr, io.EOF) {
+		out := make([]byte, len(stackBuf)+nr)
+		copy(out, stackBuf[:])
+		copy(out[len(stackBuf):], extra[:nr])
+		return out, true, nil
+	}
+	rest, rerr := io.ReadAll(io.LimitReader(r, maxMediationResponseBytes-int64(len(stackBuf)+nr)))
+	if rerr != nil {
+		return nil, false, rerr
+	}
+	out := make([]byte, len(stackBuf)+nr+len(rest))
+	copy(out, stackBuf[:])
+	copy(out[len(stackBuf):], extra[:nr])
+	copy(out[len(stackBuf)+nr:], rest)
+	return out, len(out) < maxMediationResponseBytes, nil
 }
 
 // breakerKey derives the circuit-breaker key from a mediation target:
@@ -450,11 +563,12 @@ func breakerKey(target string) string {
 // where a single switch arm forgets to record. An open breaker short-circuits:
 // no HTTP is attempted and a circuit-open outcome is returned for the pool to DEFER.
 func (m *HTTPMediator) Mediate(ctx context.Context, msg *common.Message) common.MediationOutcome {
-	cb := m.breakers.Get(cachedBreakerKey(msg.MediationTarget))
+	target := cachedTarget(msg.MediationTarget)
+	cb := m.breakers.Get(target.breakerKey)
 	if err := cb.Allow(); err != nil {
 		return common.CircuitOpen(int(cb.ResetTimeout().Seconds()))
 	}
-	outcome := m.deliverWithRetry(ctx, msg)
+	outcome := m.deliverWithRetry(ctx, msg, target)
 	if outcome.PreFlight {
 		// Rejected before anything went out. A call that was never made says
 		// nothing about the target either way, and feeding it in as a success
@@ -477,14 +591,14 @@ func (m *HTTPMediator) Mediate(ctx context.Context, msg *common.Message) common.
 }
 
 // deliverWithRetry delivers the message with retry. Returns the outcome.
-func (m *HTTPMediator) deliverWithRetry(ctx context.Context, msg *common.Message) common.MediationOutcome {
+func (m *HTTPMediator) deliverWithRetry(ctx context.Context, msg *common.Message, target *parsedTarget) common.MediationOutcome {
 	var last common.MediationOutcome
 	// MaxRetries is
 	// the max TOTAL attempts (default 3), and a delay is taken only between
 	// attempts (after attempt 1 and 2 for the default), never after the last.
 	attempts := 0
 	for {
-		last = m.mediateOnce(ctx, msg)
+		last = m.mediateOnce(ctx, msg, target)
 
 		// Don't retry on success, config errors, rate-limit or ack=false
 		// responses. For 429 and deferred the queue applies the requested
@@ -519,12 +633,26 @@ func (m *HTTPMediator) deliverWithRetry(ctx context.Context, msg *common.Message
 	}
 }
 
-func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message) common.MediationOutcome {
+func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message, target *parsedTarget) common.MediationOutcome {
 	if msg.MediationType != common.MediationTypeHTTP {
 		// ACK-drops every message routed through it, and it is a configuration
 		// mistake an operator can fix — so it warns, like the named 4xx codes.
 		// Silence here is worse than for a 404: nothing was even attempted.
 		reason := fmt.Sprintf("Unsupported mediation type: %s", msg.MediationType)
+		m.warnConfig(ctx, WarningError, reason, msg)
+		return common.PreFlightError(reason)
+	}
+
+	if target == nil {
+		target = cachedTarget(msg.MediationTarget)
+	}
+	if target.parseErr != nil {
+		reason := fmt.Sprintf("invalid mediation target URL: %v", target.parseErr)
+		m.warnConfig(ctx, WarningError, reason, msg)
+		return common.PreFlightError(reason)
+	}
+	if target.hostErr != nil {
+		reason := fmt.Sprintf("invalid mediation target URL: %v", target.hostErr)
 		m.warnConfig(ctx, WarningError, reason, msg)
 		return common.PreFlightError(reason)
 	}
@@ -544,45 +672,51 @@ func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message) com
 		defer cancel()
 	}
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, msg.MediationTarget, bytes.NewReader(payload))
-	if err != nil {
-		// http.NewRequestWithContext parses the target URL itself and fails
-		// here for a target string that is unparseable outright (invalid
-		// percent-encoding, invalid control characters, ...) — a stricter
-		// rejection than HostKeyFromURL's "parses fine but has no host"
-		// below. Same class as that one: a configuration mistake an
-		// operator can fix, permanent (retrying an unparseable string
-		// cannot make it parse), and no call was ever made so the breaker
-		// must not be touched either way.
-		reason := fmt.Sprintf("invalid mediation target URL: %v", err)
-		m.warnConfig(ctx, WarningError, reason, msg)
-		return common.PreFlightError(reason)
+	// Clone the cached *url.URL on the stack so net/http cannot mutate shared
+	// state while avoiding url.Parse on every delivery.
+	u := *target.reqURL
+	if target.reqURL.User != nil {
+		ui := *target.reqURL.User
+		u.User = &ui
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-
+	hdrCap := 2
 	if msg.SigningSecret != nil {
-		sig, ts := signWebhook(payload, *msg.SigningSecret)
-		req.Header.Set(SignatureHeader, sig)
-		req.Header.Set(TimestampHeader, ts)
+		hdrCap += 2
 	}
 	if msg.AuthToken != nil {
-		req.Header.Set("Authorization", "Bearer "+*msg.AuthToken)
+		hdrCap++
 	}
-
-	host, err := cachedHostKey(msg.MediationTarget)
-	if err != nil {
-		// Same class as an unsupported mediation type: every message routed
-		// here is ACK-dropped, and the cause is a configuration mistake an
-		// operator can fix. It must not pass silently.
-		reason := fmt.Sprintf("invalid mediation target URL: %v", err)
-		m.warnConfig(ctx, WarningError, reason, msg)
-		return common.PreFlightError(reason)
+	hdr := make(http.Header, hdrCap)
+	hdr["Content-Type"] = headerContentTypeJSON
+	hdr["Accept"] = headerAcceptJSON
+	if msg.SigningSecret != nil {
+		sig, ts := signWebhook(payload, *msg.SigningSecret)
+		hdr[canonicalSignatureHeader] = []string{sig}
+		hdr[canonicalTimestampHeader] = []string{ts}
 	}
-	guard := m.pools.Acquire(host)
-	defer guard.Release()
+	if msg.AuthToken != nil {
+		hdr["Authorization"] = []string{"Bearer " + *msg.AuthToken}
+	}
+	rawReq := http.Request{
+		Method:        http.MethodPost,
+		URL:           &u,
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        hdr,
+		Body:          io.NopCloser(bytes.NewReader(payload)),
+		ContentLength: int64(len(payload)),
+		GetBody: func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(payload)), nil
+		},
+		Host: u.Host,
+	}
+	req := rawReq.WithContext(reqCtx)
 
-	resp, err := guard.Client().Do(req)
+	hostPool, slot := m.pools.acquireSlot(target.host)
+	defer hostPool.releaseSlot(slot)
+
+	resp, err := slot.client.Do(req)
 	if err != nil {
 		// Connection-level failures (DNS, refused, timeout) MUST log: unlike
 		// HTTP-status failures below they produce no response, and a silently
@@ -596,7 +730,13 @@ func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message) com
 		}
 		return common.ErrorConnection(fmt.Sprintf("Request failed: %v", err))
 	}
-	defer resp.Body.Close()
+	bodyDrained := false
+	defer func() {
+		if !bodyDrained {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, non2xxDrainBytes))
+		}
+		_ = resp.Body.Close()
+	}()
 	m.recordProto(resp.Proto)
 
 	status := resp.StatusCode
@@ -606,10 +746,16 @@ func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message) com
 		// wants this message later (e.g. blocked record) — defer it with no
 		// in-pipeline retry. delaySeconds is a floor on the pool's deferred
 		// backoff curve; absent, the curve alone (5s ramping to 60s) governs.
-		body, err := io.ReadAll(resp.Body)
+		var stackBuf [512]byte
+		body, drained, err := readMediationBody(resp.Body, &stackBuf)
+		bodyDrained = drained
 		if err == nil && len(body) > 0 {
+			trimmed := bytes.TrimSpace(body)
+			if len(trimmed) == 0 || bytes.Equal(trimmed, ackTrueCompact) || bytes.Equal(trimmed, ackTrueSpaced) {
+				return common.Success(status)
+			}
 			var r mediationResponse
-			if err := json.Unmarshal(body, &r); err == nil {
+			if err := jsonv2.Unmarshal(trimmed, &r); err == nil {
 				if r.Ack != nil && !*r.Ack {
 					out := common.Deferred(deferralDelaySeconds(r, time.Now()), "Target returned ack=false")
 					out.StatusCode = status

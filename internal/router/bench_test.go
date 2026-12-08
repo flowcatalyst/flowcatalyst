@@ -94,16 +94,19 @@ func (noopBenchMediator) Mediate(context.Context, *common.Message) common.Mediat
 
 type noopBenchConsumer struct{}
 
-func (noopBenchConsumer) Identifier() string                                     { return "q-bench" }
-func (noopBenchConsumer) Poll(context.Context, uint32) ([]common.QueuedMessage, error) { return nil, nil }
-func (noopBenchConsumer) Ack(context.Context, string, string) error              { return nil }
-func (noopBenchConsumer) Nack(context.Context, string, *uint32) error            { return nil }
-func (noopBenchConsumer) Defer(context.Context, string, *uint32) error           { return nil }
-func (noopBenchConsumer) HonoursDelayedReturn() bool                             { return true }
-func (noopBenchConsumer) Healthy() bool                                          { return true }
-func (noopBenchConsumer) Stop()                                                  {}
-func (noopBenchConsumer) Metrics(context.Context) (*queue.Metrics, error)        { return nil, nil }
-func (noopBenchConsumer) Counters() *queue.Metrics                               { return nil }
+func (noopBenchConsumer) Identifier() string { return "q-bench" }
+
+func (noopBenchConsumer) Poll(context.Context, uint32) ([]common.QueuedMessage, error) {
+	return nil, nil
+}
+func (noopBenchConsumer) Ack(context.Context, string, string) error       { return nil }
+func (noopBenchConsumer) Nack(context.Context, string, *uint32) error     { return nil }
+func (noopBenchConsumer) Defer(context.Context, string, *uint32) error    { return nil }
+func (noopBenchConsumer) HonoursDelayedReturn() bool                      { return true }
+func (noopBenchConsumer) Healthy() bool                                   { return true }
+func (noopBenchConsumer) Stop()                                           {}
+func (noopBenchConsumer) Metrics(context.Context) (*queue.Metrics, error) { return nil, nil }
+func (noopBenchConsumer) Counters() *queue.Metrics                        { return nil }
 
 func BenchmarkPoolProcessOneParallel(b *testing.B) {
 	prevLabels := profilerLabels.Swap(false)
