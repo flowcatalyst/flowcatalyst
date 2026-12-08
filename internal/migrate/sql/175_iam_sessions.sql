@@ -8,9 +8,11 @@
 -- and swept by the auth purger (DeleteExpired), so the table is not partitioned.
 -- host_cookie is true when the issuing process sets Secure cookies (the
 -- __Host- name rules); it replaces the JWT's host_cookie claim.
+-- Per docs/foreign-keys.md, transactional session rows carry no foreign key;
+-- principal.Repository.Delete removes them in the same transaction.
 CREATE TABLE IF NOT EXISTS iam_sessions (
     handle_hash  TEXT PRIMARY KEY,
-    principal_id VARCHAR(17) NOT NULL REFERENCES iam_principals (id) ON DELETE CASCADE,
+    principal_id VARCHAR(17) NOT NULL,
     created_at   TIMESTAMPTZ NOT NULL,
     expires_at   TIMESTAMPTZ NOT NULL,
     host_cookie  BOOLEAN NOT NULL

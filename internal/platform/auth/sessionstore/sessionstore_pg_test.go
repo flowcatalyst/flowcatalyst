@@ -102,16 +102,6 @@ func TestEndAllForAndDeleteExpired(t *testing.T) {
 	require.NoError(t, err, "another principal's session is unaffected")
 }
 
-// Principals are hard-deleted (PrincipalDelete), and their sessions go with them.
-func TestPrincipalDeleteCascades(t *testing.T) {
-	ctx := context.Background()
-	pool := testpg.Pool(t)
-	s := New(pool)
-	pid := newPrincipal(t)
-	handle, err := s.Create(ctx, pid, time.Hour, false)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `DELETE FROM iam_principals WHERE id = $1`, pid)
-	require.NoError(t, err)
-	_, err = s.Lookup(ctx, handle)
-	require.ErrorIs(t, err, ErrNotFound)
-}
+// Hard-delete cleanup of iam_sessions on principal deletion is performed in
+// principal.Repository.Delete (per docs/foreign-keys.md, transactional session
+// rows carry no FK) and tested by principal_test.TestDelete_RemovesTheTransactionalSignInRows.

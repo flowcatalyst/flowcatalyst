@@ -932,10 +932,11 @@ func (r *Repository) LowercaseEmail(ctx context.Context, p *Principal) error {
 }
 
 // Delete removes the principal with the rows that carry no foreign key to it:
-// the two access junctions, and the transactional sign-in rows (pending email
-// PINs, remembered devices, reset-approval requests; migration 114,
-// docs/foreign-keys.md). The configuration children (role assignments, MFA
-// methods, recovery codes, passkeys) go with the row by ON DELETE CASCADE.
+// the two access junctions, and the transactional sign-in rows (browser
+// sessions, pending email PINs, remembered devices, reset-approval requests;
+// migration 114 / 175, docs/foreign-keys.md). The configuration children (role
+// assignments, MFA methods, recovery codes, passkeys) go with the row by ON
+// DELETE CASCADE.
 func (r *Repository) Delete(ctx context.Context, p *Principal, tx *usecasepgx.DbTx) error {
 	if err := r.guardLastAdminOnDelete(ctx, p, tx); err != nil {
 		return err
@@ -951,6 +952,9 @@ func (r *Repository) Delete(ctx context.Context, p *Principal, tx *usecasepgx.Db
 		if err := del(ctx, p.ID); err != nil {
 			return err
 		}
+	}
+	if _, err := q.SessionDeleteByPrincipal(ctx, p.ID); err != nil {
+		return err
 	}
 	if err := q.PrincipalDelete(ctx, p.ID); err != nil {
 		return err
