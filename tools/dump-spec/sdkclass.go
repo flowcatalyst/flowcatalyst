@@ -42,6 +42,11 @@ var appOps = idSet(
 	"syncProcesses", "syncProcessesByBody", "syncPrincipals", "syncScheduledJobs", "syncAppDocs", "syncPush", "syncMeters", "syncMailTypes", "syncResources", "syncOpenapi",
 	"syncUsers", // POST /api/principals/sync: user sync
 
+	// Feature flags application surface: sync declarations, snapshot (ETag/304),
+	// SSE revision watch, and delegated client overrides (CLIENT_MANAGED, unlocked).
+	"syncFeatureFlags", "getFeatureFlagSnapshot", "watchFeatureFlags",
+	"setFeatureFlagClientOverride", "deleteFeatureFlagClientOverride",
+
 	// Ingest (outbox processors and direct publishers).
 	"createEvent", "batchIngestEvents",
 	"createDispatchJob", "batchCreateDispatchJobs",
@@ -137,7 +142,7 @@ var internalOps = idSet(
 var adminTags = idSet(
 	"anchor-domains", "app-updates", "applications", "audit-logs", "auth-configs", "clients", "connections",
 	"cors-origins", "dispatch-job-descriptors", "dispatch-jobs", "dispatch-pools", "docs", "email-domain-mappings",
-	"event-types", "events", "field-devices", "field-policies", "field-tokens", "field-workers", "function-domains", "functions", "identity-providers",
+	"event-types", "events", "feature-flags", "field-devices", "field-policies", "field-tokens", "field-workers", "function-domains", "functions", "identity-providers",
 	"idp-role-mappings", "ingestion-sets", "ingestions", "login-attempts", "mail", "oauth-clients", "platform-config",
 	"portal-apps", "portal-users", "principals", "processes", "push-gateway", "reset-approvals",
 	"roles", "scheduled-jobs", "service-accounts", "subscriptions", "usage", "webauthn",

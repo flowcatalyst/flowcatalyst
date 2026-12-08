@@ -53,6 +53,7 @@ type Applications struct {
 	Ops    ApplicationCommands
 	Logins LoginClientLookup
 	Docs   AppDocsLister
+	Flags  AppFlagsReader
 	// Publish is credential publishing (docs/credential-publishing.md); nil or
 	// not configured hides the provisioning form's control of it.
 	Publish CredentialPublishing
@@ -317,6 +318,8 @@ type appDetail struct {
 	Created, Updated            string
 	Docs                        []appdocs.Summary
 	DocsVisible                 bool
+	Flags                       []appFlagRow
+	FlagsVisible                bool
 	EditHref, ActionBase        string
 	Perms                       appPerms
 	// LoginForm is the login-client form's state (errors after a refused
@@ -330,18 +333,32 @@ func (d appDetail) drawerProps() kit.DrawerProps {
 	return kit.DrawerProps{ID: appDrawerID, Signal: appDrawerSig, Label: "Application", Size: kit.DrawerWide, Title: d.Name, Subtitle: d.Code, Extras: appActiveTag(d.Active)}
 }
 
-// loadApplication reads an application with GET /api/applications/{id}'s
-// checks, and what the drawer shows with it (login client, docs).
+// loadApplication reads an application by ID (or by application code, so
+// /ui/applications/{code} resolves as well as /ui/applications/{id}) with
+// GET /api/applications/{id}'s checks.
 func (h *Applications) loadApplication(ctx context.Context, ac *auth.AuthContext, id string) (*application.Application, error) {
-	if err := auth.CanReadApplication(ac, id); err != nil {
-		return nil, err
-	}
 	a, err := h.Apps.FindByID(ctx, id)
 	if err != nil {
 		return nil, usecase.Internal("REPO", "find_by_id failed", err)
 	}
 	if a == nil {
+		if byCode, ok := h.Apps.(interface {
+			FindByCode(context.Context, string) (*application.Application, error)
+		}); ok {
+			a, err = byCode.FindByCode(ctx, id)
+			if err != nil {
+				return nil, usecase.Internal("REPO", "find_by_code failed", err)
+			}
+		}
+	}
+	if a == nil {
+		if err := auth.CanReadApplication(ac, id); err != nil {
+			return nil, err
+		}
 		return nil, httperror.NotFound("Application", id)
+	}
+	if err := auth.CanReadApplication(ac, string(a.ID)); err != nil {
+		return nil, err
 	}
 	return a, nil
 }
@@ -375,6 +392,14 @@ func (h *Applications) detailOf(ctx context.Context, ac *auth.AuthContext, a *ap
 			slog.WarnContext(ctx, "ui: application docs unavailable", "err", err)
 		}
 		d.Docs, d.DocsVisible = docs, true
+	}
+	if h.Flags != nil && auth.CanViewFeatureFlags(ac) == nil {
+		flags, err := h.Flags.ListForApplication(ctx, ac, a)
+		if err != nil {
+			slog.WarnContext(ctx, "ui: application feature flags unavailable", "err", err)
+		} else {
+			d.Flags, d.FlagsVisible = flags, true
+		}
 	}
 	return d, nil
 }

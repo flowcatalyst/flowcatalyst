@@ -23,6 +23,7 @@ type Options struct {
 	SyncPrincipals    bool
 	SyncOpenAPI       bool
 	SyncDocs          bool
+	SyncFlags         bool
 }
 
 // DefaultOptions enables every category, RemoveUnlisted=false.
@@ -38,6 +39,7 @@ func DefaultOptions() Options {
 		SyncPrincipals:    true,
 		SyncOpenAPI:       true,
 		SyncDocs:          true,
+		SyncFlags:         true,
 	}
 }
 
@@ -81,3 +83,6 @@ func OpenAPIOnly() Options { return Options{SyncOpenAPI: true} }
 
 // DocsOnly returns Options enabling only the documentation pages.
 func DocsOnly() Options { return Options{SyncDocs: true} }
+
+// FlagsOnly returns Options enabling only the feature flags category.
+func FlagsOnly() Options { return Options{SyncFlags: true} }

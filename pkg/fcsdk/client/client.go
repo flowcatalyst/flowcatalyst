@@ -128,6 +128,60 @@ func (c *FlowCatalystClient) Get(ctx context.Context, path string, out any) erro
 	return c.do(ctx, http.MethodGet, c.baseURL+path, nil, out)
 }
 
+// GetConditional performs an authenticated GET with an optional If-None-Match
+// header. On 304 Not Modified it returns (etag, true, nil) without modifying
+// out; on 2xx it decodes JSON into out and returns (etag, false, nil).
+func (c *FlowCatalystClient) GetConditional(ctx context.Context, path, ifNoneMatch string, out any) (string, bool, error) {
+	cr := &conditionalJSONResponse{ifNoneMatch: ifNoneMatch, target: out}
+	if err := c.do(ctx, http.MethodGet, c.baseURL+path, nil, cr); err != nil {
+		return "", false, err
+	}
+	return cr.etag, cr.notModified, nil
+}
+
+// OpenStream opens a long-lived authenticated GET stream (such as Server-Sent
+// Events) without imposing the client's per-request attempt timeout. The caller
+// is responsible for closing resp.Body. Non-2xx answers are returned as *APIError.
+func (c *FlowCatalystClient) OpenStream(ctx context.Context, path, accept string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build stream request: %w", err)
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
+	onBehalfOf, err := onBehalfOfFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if onBehalfOf != "" {
+		req.Header.Set(OnBehalfOfHeader, onBehalfOf)
+	}
+	if c.tokenProvider != nil {
+		token, err := c.tokenProvider(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("token provider: %w", err)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+	}
+	hc := &http.Client{Transport: c.http.Transport}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("http stream: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return nil, &APIError{
+			StatusCode: resp.StatusCode,
+			Body:       string(body),
+		}
+	}
+	return resp, nil
+}
+
 // GetRouter is Get against the router base URL (different host).
 func (c *FlowCatalystClient) GetRouter(ctx context.Context, path string, out any) error {
 	return c.do(ctx, http.MethodGet, c.routerBaseURL+path, nil, out)
@@ -264,8 +318,35 @@ type rawResponse struct {
 	notModified bool
 }
 
+// conditionalJSONResponse carries If-None-Match on a JSON GET and captures ETag / 304.
+type conditionalJSONResponse struct {
+	ifNoneMatch string
+	target      any
+	etag        string
+	notModified bool
+}
+
 func handleResponse(resp *http.Response, out any) error {
 	defer resp.Body.Close()
+	if cr, ok := out.(*conditionalJSONResponse); ok {
+		switch {
+		case resp.StatusCode == http.StatusNotModified:
+			_, _ = io.Copy(io.Discard, resp.Body)
+			cr.notModified, cr.etag = true, resp.Header.Get("ETag")
+			return nil
+		case resp.StatusCode >= 200 && resp.StatusCode < 300:
+			cr.etag = resp.Header.Get("ETag")
+			if cr.target == nil || resp.StatusCode == http.StatusNoContent {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				return nil
+			}
+			dec := json.NewDecoder(resp.Body)
+			if err := dec.Decode(cr.target); err != nil && !errors.Is(err, io.EOF) {
+				return fmt.Errorf("decode response: %w", err)
+			}
+			return nil
+		}
+	}
 	if raw, ok := out.(*rawResponse); ok {
 		switch {
 		case resp.StatusCode == http.StatusNotModified:

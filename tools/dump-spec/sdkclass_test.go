@@ -21,6 +21,7 @@ var updateGolden = flag.Bool("update", false, "rewrite testdata/sdk-classificati
 // written out in full on purpose, independent of the operationId allow-list in
 // sdkclass.go: changing the app surface is two deliberate edits, never one.
 var wantApp = []string{
+	"DELETE /api/applications/{appCode}/flags/{key}/clients/{clientId}",
 	"DELETE /api/applications/{appCode}/invitations/{id}",
 	"DELETE /api/config/{app}/{section}/{property}",
 	"GET /.well-known/jwks.json",
@@ -29,6 +30,8 @@ var wantApp = []string{
 	"GET /api/applications/by-code/{code}",
 	"GET /api/applications/{appCode}/client-states",
 	"GET /api/applications/{appCode}/client-states/{clientId}",
+	"GET /api/applications/{appCode}/flags/snapshot",
+	"GET /api/applications/{appCode}/flags/watch",
 	"POST /api/applications/{appCode}/client-offboardings/{offboardingId}/claim",
 	"POST /api/applications/{appCode}/client-offboardings/{offboardingId}/report",
 	"GET /api/applications/{appCode}/invitations",
@@ -85,6 +88,7 @@ var wantApp = []string{
 	"POST /api/applications/{appCode}/dispatch-pools/sync",
 	"POST /api/applications/{appCode}/docs/sync",
 	"POST /api/applications/{appCode}/event-types/sync",
+	"POST /api/applications/{appCode}/flags/sync",
 	"POST /api/applications/{appCode}/invitations/{id}/resend",
 	"POST /api/applications/{appCode}/mail-types/sync",
 	"POST /api/applications/{appCode}/meters/sync",
@@ -115,6 +119,7 @@ var wantApp = []string{
 	"POST /oauth/introspect",
 	"POST /oauth/revoke",
 	"POST /oauth/token",
+	"PUT /api/applications/{appCode}/flags/{key}/clients/{clientId}",
 	"PUT /api/config/{app}/{section}/{property}",
 	"PUT /api/principals/{id}",
 	"PUT /api/principals/{id}/client-association",

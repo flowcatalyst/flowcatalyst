@@ -24,6 +24,18 @@ func TestParse(t *testing.T) {
 	if _, err := ParseApplicationID(tsid.Generate(tsid.Application)); err != nil {
 		t.Fatal(err)
 	}
+	if id, err := ParseFeatureFlagID(tsid.Generate(tsid.FeatureFlag)); err != nil || id == "" {
+		t.Fatalf("generated feature flag id rejected: %v", err)
+	}
+	if _, err := ParseFeatureFlagID(tsid.Generate(tsid.FeatureFlagOverride)); err == nil {
+		t.Fatal("override id accepted as feature flag id")
+	}
+	if id, err := ParseFeatureFlagOverrideID(tsid.Generate(tsid.FeatureFlagOverride)); err != nil || id == "" {
+		t.Fatalf("generated override id rejected: %v", err)
+	}
+	if _, err := ParseFeatureFlagOverrideID(tsid.Generate(tsid.FeatureFlag)); err == nil {
+		t.Fatal("feature flag id accepted as override id")
+	}
 }
 
 func TestStrings(t *testing.T) {

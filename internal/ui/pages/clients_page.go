@@ -59,6 +59,7 @@ type ClientsPage struct {
 	// Offboardings shows the client's offboardings to an operator who may
 	// offboard (docs/client-lifecycle-spec.md section 6); nil hides them.
 	Offboardings ClientOffboardingReader
+	Flags        ClientFlagsReader
 	Shell        *shell.Shell
 }
 
@@ -272,6 +273,8 @@ type cliDetail struct {
 	Created, Updated     string
 	Apps                 []PickerItem
 	AppsAvailable        int
+	Flags                []cliFlagRow
+	FlagsVisible         bool
 	EditHref, ActionBase string
 	Perms                cliPerms
 	Offboardings         []cliOffboarding
@@ -379,6 +382,14 @@ func (h *ClientsPage) detailOf(ctx context.Context, ac *auth.AuthContext, c *cli
 			d.AppsAvailable++
 		}
 		d.Apps = append(d.Apps, it)
+	}
+	if h.Flags != nil && auth.CanViewFeatureFlags(ac) == nil {
+		flags, err := h.Flags.ListForClient(ctx, ac, c)
+		if err != nil {
+			slog.WarnContext(ctx, "ui: client feature flags unavailable", "err", err)
+		} else {
+			d.Flags, d.FlagsVisible = flags, true
+		}
 	}
 	return d, nil
 }

@@ -320,6 +320,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg, opts RunOptions) e
 		if platformHandles.FunctionControlListener != nil {
 			go platformHandles.FunctionControlListener.Run(ctx)
 		}
+		if platformHandles.FeatureFlagWatcher != nil {
+			go platformHandles.FeatureFlagWatcher.Run(ctx)
+		}
 	}
 	if startSchedulerIfEnabled(ctx, &wg, pool, cfg, dispatchSettings) {
 		slog.Info("scheduler started")

@@ -43,6 +43,7 @@ type Result struct {
 	Principals      *CategoryResult
 	OpenAPI         *CategoryResult
 	Docs            *CategoryResult
+	Flags           *CategoryResult
 }
 
 func (r *Result) categories() []struct {
@@ -63,6 +64,7 @@ func (r *Result) categories() []struct {
 		{"principals", r.Principals},
 		{"openapi", r.OpenAPI},
 		{"docs", r.Docs},
+		{"flags", r.Flags},
 	}
 }
 

@@ -405,6 +405,32 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqStr("accessId"), reqStr("applicationCode"), reqStr("roleCode"),
 	)
 
+	// ── platform:admin:feature-flag ─────────────────────────────────────
+	m["platform:admin:feature-flag:synced"] = obj(
+		reqStr("applicationId"), reqStr("applicationCode"),
+		reqU32("created"), reqU32("updated"), reqU32("orphaned"),
+		reqStrArray("syncedKeys"),
+	)
+	m["platform:admin:feature-flag:updated"] = obj(
+		reqStr("flagId"), reqStr("applicationId"), reqStr("applicationCode"),
+		reqStr("key"), reqBool("killed"), reqU32("version"),
+	)
+	m["platform:admin:feature-flag:killed"] = obj(
+		reqStr("flagId"), reqStr("applicationId"), reqStr("applicationCode"),
+		reqStr("key"), reqU32("version"),
+	)
+	m["platform:admin:feature-flag:client-override-set"] = obj(
+		reqStr("overrideId"), reqStr("flagId"), reqStr("applicationId"), reqStr("applicationCode"),
+		reqStr("key"), reqStr("clientId"), reqBool("locked"), optStr("onBehalfOf"),
+	)
+	m["platform:admin:feature-flag:client-override-deleted"] = obj(
+		reqStr("overrideId"), reqStr("flagId"), reqStr("applicationId"), reqStr("applicationCode"),
+		reqStr("key"), reqStr("clientId"), optStr("onBehalfOf"),
+	)
+	m["platform:admin:feature-flag:deleted"] = obj(
+		reqStr("flagId"), reqStr("applicationId"), reqStr("applicationCode"), reqStr("key"),
+	)
+
 	// ── platform:admin:process ──────────────────────────────────────────
 	m["platform:admin:process:created"] = obj(reqStr("processId"), reqStr("code"), reqStr("name"))
 	m["platform:admin:process:updated"] = obj(reqStr("processId"), reqStr("name"))

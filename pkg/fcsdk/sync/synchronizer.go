@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/flowcatalyst/go-sdk/client"
+	"github.com/flowcatalyst/go-sdk/flags"
 )
 
 // Synchronizer orchestrates per-category sync calls against a
@@ -80,6 +81,9 @@ func (s *Synchronizer) Sync(ctx context.Context, set *DefinitionSet, opts Option
 	}
 	if opts.SyncDocs && len(set.Docs) > 0 {
 		out.Docs = s.runDocs(ctx, app, set.Docs)
+	}
+	if opts.SyncFlags && len(set.Flags) > 0 {
+		out.Flags = s.runFlags(ctx, app, set.Flags)
 	}
 	return out
 }
@@ -300,6 +304,36 @@ func (s *Synchronizer) runDocs(ctx context.Context, app string, defs []DocDefini
 	}
 	res, err := s.client.Docs().Sync(ctx, app, &client.SyncDocsRequest{Docs: items})
 	return toCategoryResult(res, err)
+}
+
+func (s *Synchronizer) runFlags(ctx context.Context, app string, defs []FlagDefinition) *CategoryResult {
+	items := make([]flags.SyncFlagInput, 0, len(defs))
+	for _, d := range defs {
+		items = append(items, flags.SyncFlagInput{
+			Key:            d.Key,
+			ValueType:      flags.ValueType(d.ValueType),
+			AllowedValues:  d.AllowedValues,
+			DefaultValue:   d.DefaultValue,
+			Description:    d.Description,
+			Lifecycle:      flags.Lifecycle(d.Lifecycle),
+			Governance:     flags.Governance(d.Governance),
+			ExposeToClient: d.ExposeToClient,
+			ReviewAfter:    d.ReviewAfter,
+		})
+	}
+	res, err := flags.New(s.client).Sync(ctx, app, &flags.SyncFlagsRequest{Flags: items})
+	if err != nil {
+		return &CategoryResult{Error: err.Error()}
+	}
+	if res == nil {
+		return &CategoryResult{}
+	}
+	return &CategoryResult{
+		Created:     res.Created,
+		Updated:     res.Updated,
+		Deleted:     res.Orphaned,
+		SyncedCodes: res.SyncedKeys,
+	}
 }
 
 func toCategoryResult(res *client.SyncResult, err error) *CategoryResult {

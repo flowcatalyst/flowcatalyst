@@ -38,6 +38,7 @@ import (
 	emaildomainapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping/api"
 	eventapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/event/api"
 	eventtypeapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype/api"
+	featureflagapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/featureflag/api"
 	fieldidentityapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldidentity/api"
 	functionapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/api"
 	functioncontrol "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/control"
@@ -97,6 +98,7 @@ func buildSpec(withSDK bool) (*huma.OpenAPI, error) {
 	emaildomainapi.Register(api, &emaildomainapi.State{})
 	eventapi.Register(api, &eventapi.State{})
 	eventtypeapi.Register(api, &eventtypeapi.State{})
+	featureflagapi.Register(api, &featureflagapi.State{})
 	fieldidentityapi.Register(api, &fieldidentityapi.State{})
 	appupdateapi.Register(api, &appupdateapi.State{})
 	functionapi.Register(api, &functionapi.State{})

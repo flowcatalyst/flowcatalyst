@@ -175,6 +175,10 @@ func (c *FlowCatalystClient) attempt(ctx context.Context, method, fullURL string
 		if o.ifNoneMatch != "" {
 			req.Header.Set("If-None-Match", o.ifNoneMatch)
 		}
+	case *conditionalJSONResponse:
+		if o.ifNoneMatch != "" {
+			req.Header.Set("If-None-Match", o.ifNoneMatch)
+		}
 	}
 	if onBehalfOf != "" {
 		req.Header.Set(OnBehalfOfHeader, onBehalfOf)

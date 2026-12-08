@@ -38,7 +38,8 @@
 	},
 	"suggest": {
 		"doctrine/dbal": "Required for MySQL/PostgreSQL migrations",
-		"ext-sodium": "Required to mint push tickets (Ed25519); bundled with PHP"
+		"ext-sodium": "Required to mint push tickets (Ed25519); bundled with PHP",
+		"laravel/pennant": "Optional: use FlowCatalystPennantDriver to evaluate FlowCatalyst Feature Flags through Laravel Pennant"
 	},
 	"autoload": {
 		"psr-4": {

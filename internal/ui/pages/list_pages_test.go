@@ -35,6 +35,7 @@ var listPages = map[string]func() templ.Component{
 	"/ui/portal-users":             func() templ.Component { return portalUsersPage(portalUsersView{Query: lq(portalUserList)}) },
 	"/ui/applications":             func() templ.Component { return appsPage(appsView{Query: lq(appList)}) },
 	"/ui/clients":                  func() templ.Component { return clientsPage(clientsView{Query: lq(clientList)}) },
+	"/ui/flags":                    func() templ.Component { return flagsListPage(flagsListView{}) },
 	"/ui/ingestions":               func() templ.Component { return ingsPage(ingsView{Query: parseIngsQuery(nil)}) },
 	"/ui/ingestion-sets":           func() templ.Component { return ingSetsPage(ingSetsView{}) },
 	"/ui/cors-origins":             func() templ.Component { return corsPage(corsView{Query: lq(corsList)}) },

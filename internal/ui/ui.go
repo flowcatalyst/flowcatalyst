@@ -251,6 +251,11 @@ type Config struct {
 	Usage *pages.UsageConsole
 	// Mail backs the Mail pages (/ui/mail/...); nil leaves them out. Its Shell is set by Mount.
 	Mail *pages.MailConsole
+	// FeatureFlags and FeatureFlagOps back /ui/flags, /ui/flags/{appCode}/{key},
+	// and the Feature Flags sections on /ui/clients/{id} and /ui/applications/{id|code}.
+	FeatureFlags    pages.FeatureFlagStore
+	FeatureFlagApps pages.FeatureFlagApps
+	FeatureFlagOps  pages.FeatureFlagCommands
 
 	// DashboardStats and OpenAPISync back the dashboard (/ui/dashboard); its
 	// event-type and role syncs run EventTypeOps and RoleOps. A nil OpenAPISync
@@ -363,8 +368,26 @@ func Mount(r chi.Router, cfg Config) error {
 			(&pages.Connections{Connections: cfg.Connections, Ops: cfg.ConnectionOps, Clients: cfg.Clients, ServiceAccounts: cfg.ServiceAccounts, Shell: sh}).Mount(r)
 			(&pages.EventTypes{Store: cfg.EventTypes, Ops: cfg.EventTypeOps, Apps: cfg.Applications, Shell: sh}).Mount(r)
 			(&pages.Subscriptions{Subs: cfg.Subscriptions, Ops: cfg.SubscriptionOps, Pools: cfg.DispatchPools, Connections: cfg.Connections, ServiceAccounts: cfg.ServiceAccounts, EventTypes: cfg.EventTypes, Apps: cfg.Applications, Clients: cfg.Clients, Shell: sh}).Mount(r)
-			(&pages.Applications{Apps: cfg.ApplicationStore, Ops: cfg.ApplicationOps, Logins: cfg.LoginClients, Docs: cfg.AppDocs, Publish: cfg.CredentialPublishing, Shell: sh}).Mount(r)
-			(&pages.ClientsPage{Clients: cfg.ClientStore, Ops: cfg.ClientOps, Apps: cfg.ApplicationStore, Configs: cfg.ClientConfigs, Offboardings: cfg.ClientOffboardings, Shell: sh}).Mount(r)
+			var flagsPage *pages.FeatureFlagsPage
+			if cfg.FeatureFlags != nil {
+				flagsPage = &pages.FeatureFlagsPage{
+					Store:   cfg.FeatureFlags,
+					Ops:     cfg.FeatureFlagOps,
+					Apps:    cfg.FeatureFlagApps,
+					Clients: cfg.ClientStore,
+					Configs: cfg.ClientConfigs,
+					Shell:   sh,
+				}
+				flagsPage.Mount(r)
+			}
+			var appFlagsReader pages.AppFlagsReader
+			var clientFlagsReader pages.ClientFlagsReader
+			if flagsPage != nil {
+				appFlagsReader = flagsPage
+				clientFlagsReader = flagsPage
+			}
+			(&pages.Applications{Apps: cfg.ApplicationStore, Ops: cfg.ApplicationOps, Logins: cfg.LoginClients, Docs: cfg.AppDocs, Flags: appFlagsReader, Publish: cfg.CredentialPublishing, Shell: sh}).Mount(r)
+			(&pages.ClientsPage{Clients: cfg.ClientStore, Ops: cfg.ClientOps, Apps: cfg.ApplicationStore, Configs: cfg.ClientConfigs, Offboardings: cfg.ClientOffboardings, Flags: clientFlagsReader, Shell: sh}).Mount(r)
 			(&pages.ScheduledJobs{Jobs: cfg.ScheduledJobs, Instances: cfg.ScheduledJobInstances, Ops: cfg.ScheduledJobOps, Clients: cfg.ClientStore, Apps: cfg.ApplicationStore, Shell: sh}).Mount(r)
 			(&pages.DispatchJobs{Jobs: cfg.DispatchJobs, Ops: cfg.DispatchJobOps, Apps: cfg.DispatchJobApps, Subs: cfg.Subscriptions, Connections: cfg.Connections, Audit: cfg.DispatchJobAudit, Labels: cfg.DispatchJobLabels, Clients: cfg.ClientStore, ClientIdentifier: cfg.ClientIdentifier, MaxWindowDays: cfg.DispatchJobMaxWindow, PayloadFormBytes: cfg.DispatchJobPayloadFormBytes, Shell: sh}).Mount(r)
 			(&pages.Events{Events: cfg.Events, Clients: cfg.ClientStore, Shell: sh}).Mount(r)

@@ -213,6 +213,24 @@ type Querier interface {
 	EventTypeFindByID(ctx context.Context, id string) (MsgEventType, error)
 	EventTypeUpsertByCode(ctx context.Context, arg EventTypeUpsertByCodeParams) error
 	EventTypeUpsertByID(ctx context.Context, arg EventTypeUpsertByIDParams) error
+	FeatureFlagDelete(ctx context.Context, id ids.FeatureFlagID) error
+	FeatureFlagFindByAppAndKey(ctx context.Context, arg FeatureFlagFindByAppAndKeyParams) (FfgFlag, error)
+	FeatureFlagFindByID(ctx context.Context, id ids.FeatureFlagID) (FfgFlag, error)
+	FeatureFlagListAll(ctx context.Context) ([]FfgFlag, error)
+	FeatureFlagListByApp(ctx context.Context, applicationID ids.ApplicationID) ([]FfgFlag, error)
+	FeatureFlagNotifyChanged(ctx context.Context, dollar_1 string) error
+	FeatureFlagOverrideDelete(ctx context.Context, id ids.FeatureFlagOverrideID) error
+	FeatureFlagOverrideDeleteByFlag(ctx context.Context, flagID ids.FeatureFlagID) error
+	FeatureFlagOverrideFindByFlagAndClient(ctx context.Context, arg FeatureFlagOverrideFindByFlagAndClientParams) (FfgClientOverride, error)
+	FeatureFlagOverrideFindByID(ctx context.Context, id ids.FeatureFlagOverrideID) (FfgClientOverride, error)
+	FeatureFlagOverrideListByApp(ctx context.Context, applicationID ids.ApplicationID) ([]FfgClientOverride, error)
+	FeatureFlagOverrideListByClient(ctx context.Context, clientID ids.ClientID) ([]FfgClientOverride, error)
+	FeatureFlagOverrideListByFlag(ctx context.Context, flagID ids.FeatureFlagID) ([]FfgClientOverride, error)
+	FeatureFlagOverrideListEnabledForAppSnapshot(ctx context.Context, applicationID ids.ApplicationID) ([]FeatureFlagOverrideListEnabledForAppSnapshotRow, error)
+	FeatureFlagOverrideUpsert(ctx context.Context, arg FeatureFlagOverrideUpsertParams) error
+	FeatureFlagRevisionBump(ctx context.Context, arg FeatureFlagRevisionBumpParams) (int64, error)
+	FeatureFlagRevisionGet(ctx context.Context, applicationID ids.ApplicationID) (int64, error)
+	FeatureFlagUpsert(ctx context.Context, arg FeatureFlagUpsertParams) error
 	// Whether an application's override may apply for the client: the application
 	// is active and enabled for the client.
 	FieldApplicationServesClient(ctx context.Context, arg FieldApplicationServesClientParams) (bool, error)

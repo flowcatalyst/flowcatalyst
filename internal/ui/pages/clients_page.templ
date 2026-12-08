@@ -180,6 +180,30 @@ templ cliDrawerBody(d cliDetail) {
 			}
 		}
 	}
+	if d.FlagsVisible {
+		@kit.FormSection(kit.FormSectionProps{Title: "Feature Flags"}) {
+			if len(d.Flags) == 0 {
+				<p class="text-sm text-muted-foreground">No feature flags declared for this client's enabled applications.</p>
+			} else {
+				<ul class="flex flex-col gap-2 text-sm">
+					for _, fl := range d.Flags {
+						<li class="flex flex-wrap items-center gap-2">
+							<code class="text-xs text-muted-foreground">{ fl.AppCode }</code>
+							<a href={ templ.SafeURL(fl.DetailHref) } class="font-mono text-[13px] text-primary no-underline hover:underline">{ fl.Key }</a>
+							<code class="fc-mono-chip">{ fl.EffectiveValue }</code>
+							@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: fl.Reason})
+							if fl.Killed {
+								@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "KILLED"})
+							}
+							if fl.Locked {
+								@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Locked"})
+							}
+						</li>
+					}
+				</ul>
+			}
+		}
+	}
 	if d.Perms.Activate || d.Perms.Suspend || d.Perms.Deactivate {
 		@kit.FormSection(kit.FormSectionProps{Title: "Actions"}) {
 			<div class="flex flex-col gap-4">

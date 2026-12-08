@@ -306,6 +306,9 @@ export * as usecase from "./usecase/index.js";
 //
 export * as sync from "./sync/index.js";
 
+// Feature flags — deterministic evaluator & typed BOOL/ENUM declarations.
+export * as flags from "./flags/index.js";
+
 // Re-export neverthrow utilities for convenience
 export { ok, err, Result, ResultAsync } from "neverthrow";
 

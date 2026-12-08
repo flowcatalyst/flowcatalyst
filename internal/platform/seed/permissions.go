@@ -207,6 +207,10 @@ const (
 	// it serves as an OAuth resource server; the handler confines it to its own applications.
 	permAppSvcResourcesSync = "platform:application-service:resources:sync"
 
+	// Feature flags (docs/contracts/flags.md): platform operator view and manage permissions.
+	permAdminFlagsView   = "platform:admin:flags:view"
+	permAdminFlagsManage = "platform:admin:flags:manage"
+
 	// Function (function runner) — docs/function-runner-plan.md §8.2: the
 	// function subdomain, four segments like every platform permission
 	// (platform:function:<resource>:<action>), so platform:*:*:* covers them.
@@ -440,6 +444,12 @@ var permsApplicationService = []string{
 	// applications.
 	"platform:application-service:client-offboarding:claim",
 	"platform:application-service:client-offboarding:report",
+	// Feature flags (docs/contracts/flags.md): sync code-declared flags, fetch
+	// snapshots / watch SSE revisions, and set/delete delegated overrides on
+	// CLIENT_MANAGED unlocked flags for enabled clients of its bound application.
+	"platform:application-service:flags:sync",
+	"platform:application-service:flags:read",
+	"platform:application-service:flags:client-override",
 	// An application's own admin pages call the platform as its service
 	// account (F20). Reads of its own events and dispatch jobs, and the users
 	// and invitations of its own enabled clients: each confined by the

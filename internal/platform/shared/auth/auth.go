@@ -173,8 +173,13 @@ const (
 	permAdminUsageView                  = "platform:admin:usage:view"
 	permAdminUsageManage                = "platform:admin:usage:manage"
 	permAdminUsageAdjust                = "platform:admin:usage:adjust"
+	permAppSvcFlagsSync                 = "platform:application-service:flags:sync"
+	permAppSvcFlagsRead                 = "platform:application-service:flags:read"
+	permAppSvcFlagsClientOverride       = "platform:application-service:flags:client-override"
 	permAdminPushManage                 = "platform:admin:push:manage"
 	permAdminPushView                   = "platform:admin:push:view"
+	permAdminFlagsView                  = "platform:admin:flags:view"
+	permAdminFlagsManage                = "platform:admin:flags:manage"
 	permAppSvcApplicationView           = "platform:application-service:application:view"
 	permAppSvcAppOpenApiSync            = "platform:application-service:application-openapi:sync"
 	// Scoped reads and user/invitation administration for an application's
@@ -1847,4 +1852,58 @@ func CanIngestionRuntimeIdentity(a *AuthContext) error {
 // (PermIngestionBindSecrets).
 func CanBindIngestionSecrets(a *AuthContext) error {
 	return requirePermission(a, PermIngestionBindSecrets)
+}
+
+// ── Feature Flags ──────────────────────────────────────────────────────────
+
+// IsFeatureFlagOperator reports whether a holds operator-level authority over
+// feature flags (anchor scope + platform:admin:flags:manage).
+func IsFeatureFlagOperator(a *AuthContext) bool {
+	return a != nil && a.IsAnchor() && a.HasPermission(permAdminFlagsManage)
+}
+
+// CanSyncFeatureFlags guards POST /api/applications/{appCode}/flags/sync.
+// Application service accounts hold platform:application-service:flags:sync and
+// are confined to their bound applications.
+func CanSyncFeatureFlags(a *AuthContext) error {
+	return requireAny(a, permAppSvcFlagsSync, permAdminFlagsManage)
+}
+
+// CanReadFeatureFlagSnapshot guards GET /api/applications/{appCode}/flags/snapshot
+// and GET /api/applications/{appCode}/flags/watch.
+func CanReadFeatureFlagSnapshot(a *AuthContext) error {
+	return requireAny(a, permAppSvcFlagsRead, permAdminFlagsView, permAdminFlagsManage)
+}
+
+// CanViewFeatureFlags guards the operator feature-flag read API and console pages:
+// anchor scope plus platform:admin:flags:view (implied by manage).
+func CanViewFeatureFlags(a *AuthContext) error {
+	if err := RequireAnchor(a); err != nil {
+		return err
+	}
+	return requireAny(a, permAdminFlagsView, permAdminFlagsManage)
+}
+
+// CanManageFeatureFlags guards operator-only feature-flag mutations (master kill
+// switch, global default, global rules, locks, deleting orphaned flags).
+func CanManageFeatureFlags(a *AuthContext) error {
+	if err := RequireAnchor(a); err != nil {
+		return err
+	}
+	return requirePermission(a, permAdminFlagsManage)
+}
+
+// CanSetFeatureFlagClientOverride guards PUT/DELETE
+// /api/applications/{appCode}/flags/{key}/clients/{clientId}. Passes for either
+// an anchor operator (platform:admin:flags:manage) or a delegated application
+// caller (platform:application-service:flags:client-override); resource-level
+// governance, lock, and client-confinement rules run inside the operation.
+func CanSetFeatureFlagClientOverride(a *AuthContext) error {
+	if a == nil {
+		return usecase.Authorization("UNAUTHORIZED", "Authentication required")
+	}
+	if IsFeatureFlagOperator(a) {
+		return nil
+	}
+	return requirePermission(a, permAppSvcFlagsClientOverride)
 }

@@ -57,6 +57,9 @@ const usageViewPerms = "platform:admin:usage:view|platform:admin:usage:manage|pl
 // mailViewPerms: the Mail pages need the view permission, which the manage permission implies.
 const mailViewPerms = "platform:admin:mail:view|platform:admin:mail:manage"
 
+// flagsViewPerms: the Feature Flags pages need view or manage permission.
+const flagsViewPerms = "platform:admin:flags:view|platform:admin:flags:manage"
+
 // Features are the platform features that switch navigation entries on (the
 // public platform config's features: GET /api/config/platform).
 type Features struct {
@@ -102,6 +105,7 @@ var navigation = []navSection{
 	{label: "Platform", icon: "layout-grid", entries: []navEntry{
 		{label: "Applications", icon: "layout-grid", spa: "/applications", ui: "/ui/applications", permission: "platform:admin:application:view"},
 		{label: "Clients", icon: "building-2", spa: "/clients", ui: "/ui/clients", permission: "platform:admin:client:view"},
+		{label: "Feature Flags", icon: "workflow", ui: "/ui/flags", permission: flagsViewPerms, scope: scopeAnchor},
 		{label: "Ingestions", icon: "download", ui: "/ui/ingestions", permission: "platform:ingestion:ingestion:view", feature: featureIngestion},
 		{label: "Ingestion sets", icon: "archive", ui: "/ui/ingestion-sets", permission: "platform:ingestion:ingestion:view", scope: scopeAnchor, feature: featureIngestion},
 		{label: "CORS Origins", icon: "link", spa: "/platform/cors", ui: "/ui/cors-origins", permission: "platform:admin:cors:view"},

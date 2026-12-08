@@ -30,16 +30,24 @@ type PrincipalID string
 // ApplicationID identifies an application ("app_").
 type ApplicationID string
 
+// FeatureFlagID identifies a feature flag ("ffg_").
+type FeatureFlagID string
+
+// FeatureFlagOverrideID identifies a per-client feature flag override ("ffo_").
+type FeatureFlagOverrideID string
+
 // OAuthClientID is the client_id of an OAuth client. Unlike the entity IDs
 // above it is not necessarily a generated TSID: an OAuth client's identifier
 // is chosen by whoever registers it, so it carries no prefix guarantee and
 // has no Parse.
 type OAuthClientID string
 
-func (id ClientID) String() string      { return string(id) }
-func (id PrincipalID) String() string   { return string(id) }
-func (id ApplicationID) String() string { return string(id) }
-func (id OAuthClientID) String() string { return string(id) }
+func (id ClientID) String() string              { return string(id) }
+func (id PrincipalID) String() string           { return string(id) }
+func (id ApplicationID) String() string         { return string(id) }
+func (id FeatureFlagID) String() string         { return string(id) }
+func (id FeatureFlagOverrideID) String() string { return string(id) }
+func (id OAuthClientID) String() string         { return string(id) }
 
 // ParseClientID checks s has the client prefix and returns it as a ClientID.
 func ParseClientID(s string) (ClientID, error) {
@@ -63,6 +71,22 @@ func ParseApplicationID(s string) (ApplicationID, error) {
 		return "", err
 	}
 	return ApplicationID(s), nil
+}
+
+// ParseFeatureFlagID checks s has the feature flag prefix ("ffg_").
+func ParseFeatureFlagID(s string) (FeatureFlagID, error) {
+	if err := checkPrefix(s, tsid.FeatureFlag); err != nil {
+		return "", err
+	}
+	return FeatureFlagID(s), nil
+}
+
+// ParseFeatureFlagOverrideID checks s has the feature flag override prefix ("ffo_").
+func ParseFeatureFlagOverrideID(s string) (FeatureFlagOverrideID, error) {
+	if err := checkPrefix(s, tsid.FeatureFlagOverride); err != nil {
+		return "", err
+	}
+	return FeatureFlagOverrideID(s), nil
 }
 
 func checkPrefix(s string, e tsid.EntityType) error {
@@ -110,6 +134,14 @@ func NewPrincipalID() PrincipalID { return PrincipalID(tsid.Generate(tsid.Princi
 
 // NewApplicationID mints a fresh application id.
 func NewApplicationID() ApplicationID { return ApplicationID(tsid.Generate(tsid.Application)) }
+
+// NewFeatureFlagID mints a fresh feature flag id.
+func NewFeatureFlagID() FeatureFlagID { return FeatureFlagID(tsid.Generate(tsid.FeatureFlag)) }
+
+// NewFeatureFlagOverrideID mints a fresh feature flag override id.
+func NewFeatureFlagOverrideID() FeatureFlagOverrideID {
+	return FeatureFlagOverrideID(tsid.Generate(tsid.FeatureFlagOverride))
+}
 
 // Typed converts plain strings to typed IDs. The inverse of Strings.
 func Typed[T ~string](in []string) []T {

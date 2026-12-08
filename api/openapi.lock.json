@@ -1081,6 +1081,38 @@
         ],
         "type": "object"
       },
+      "ApplicationFlagListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ApplicationFlagListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSummaryResponse"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applicationCode",
+          "revision",
+          "items"
+        ],
+        "type": "object"
+      },
       "ApplicationInvitation": {
         "additionalProperties": false,
         "properties": {
@@ -2953,6 +2985,52 @@
         ],
         "type": "object"
       },
+      "Clause": {
+        "additionalProperties": false,
+        "properties": {
+          "attribute": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "attribute",
+          "op",
+          "values"
+        ],
+        "type": "object"
+      },
+      "ClauseDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "attribute": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "attribute",
+          "op",
+          "values"
+        ],
+        "type": "object"
+      },
       "ClientAccessGrantListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3171,6 +3249,102 @@
         ],
         "type": "object"
       },
+      "ClientFlagItemResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "codeDefault": {},
+          "defaultOverride": {},
+          "description": {
+            "type": "string"
+          },
+          "effectiveReason": {
+            "type": "string"
+          },
+          "effectiveValue": {},
+          "governance": {
+            "type": "string"
+          },
+          "inCode": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "killed": {
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "override": {
+            "$ref": "#/components/schemas/ClientOverrideResponse"
+          },
+          "valueType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applicationId",
+          "applicationCode",
+          "key",
+          "valueType",
+          "allowedValues",
+          "codeDefault",
+          "defaultOverride",
+          "description",
+          "lifecycle",
+          "governance",
+          "inCode",
+          "killed",
+          "effectiveValue",
+          "effectiveReason"
+        ],
+        "type": "object"
+      },
+      "ClientFlagListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ClientFlagListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientFlagItemResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clientId",
+          "clientIdentifier",
+          "items"
+        ],
+        "type": "object"
+      },
       "ClientListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3197,6 +3371,69 @@
         "required": [
           "clients",
           "total"
+        ],
+        "type": "object"
+      },
+      "ClientOverrideResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ClientOverrideResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "flagId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "subRules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDTO"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {},
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "flagId",
+          "clientId",
+          "value",
+          "subRules",
+          "locked",
+          "version",
+          "createdAt",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -8574,6 +8811,237 @@
           "id",
           "scheduledJobId",
           "instanceId"
+        ],
+        "type": "object"
+      },
+      "FlagDetailResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/FlagDetailResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "clientOverrides": {
+            "items": {
+              "$ref": "#/components/schemas/ClientOverrideResponse"
+            },
+            "type": "array"
+          },
+          "codeDefault": {},
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "defaultOverride": {},
+          "description": {
+            "type": "string"
+          },
+          "exposeToClient": {
+            "type": "boolean"
+          },
+          "governance": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "inCode": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "killed": {
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "pastReview": {
+            "type": "boolean"
+          },
+          "reviewAfter": {
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDTO"
+            },
+            "type": "array"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "valueType": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "applicationId",
+          "applicationCode",
+          "key",
+          "valueType",
+          "allowedValues",
+          "codeDefault",
+          "description",
+          "lifecycle",
+          "governance",
+          "exposeToClient",
+          "pastReview",
+          "inCode",
+          "killed",
+          "defaultOverride",
+          "rules",
+          "salt",
+          "version",
+          "clientOverrides",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "FlagListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/FlagListResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSummaryResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "FlagSummaryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "applicationId": {
+            "type": "string"
+          },
+          "codeDefault": {},
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "defaultOverride": {},
+          "description": {
+            "type": "string"
+          },
+          "exposeToClient": {
+            "type": "boolean"
+          },
+          "governance": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "inCode": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "killed": {
+            "type": "boolean"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "overrideCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pastReview": {
+            "type": "boolean"
+          },
+          "reviewAfter": {
+            "type": "string"
+          },
+          "ruleCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "valueType": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "applicationId",
+          "applicationCode",
+          "key",
+          "valueType",
+          "allowedValues",
+          "codeDefault",
+          "description",
+          "lifecycle",
+          "governance",
+          "exposeToClient",
+          "pastReview",
+          "inCode",
+          "killed",
+          "defaultOverride",
+          "ruleCount",
+          "overrideCount",
+          "version",
+          "createdAt",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -16400,6 +16868,38 @@
         ],
         "type": "object"
       },
+      "Rollout": {
+        "additionalProperties": false,
+        "properties": {
+          "bucketBy": {
+            "type": "string"
+          },
+          "percent": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "percent"
+        ],
+        "type": "object"
+      },
+      "RolloutDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "bucketBy": {
+            "type": "string"
+          },
+          "percent": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "percent"
+        ],
+        "type": "object"
+      },
       "RotateOAuthClientSecretRequest": {
         "additionalProperties": true,
         "properties": {
@@ -16592,6 +17092,54 @@
         "required": [
           "processingPools",
           "queues"
+        ],
+        "type": "object"
+      },
+      "Rule": {
+        "additionalProperties": false,
+        "properties": {
+          "clauses": {
+            "items": {
+              "$ref": "#/components/schemas/Clause"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rollout": {
+            "$ref": "#/components/schemas/Rollout"
+          },
+          "value": {}
+        },
+        "required": [
+          "id",
+          "clauses",
+          "value"
+        ],
+        "type": "object"
+      },
+      "RuleDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "clauses": {
+            "items": {
+              "$ref": "#/components/schemas/ClauseDTO"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rollout": {
+            "$ref": "#/components/schemas/RolloutDTO"
+          },
+          "value": {}
+        },
+        "required": [
+          "id",
+          "clauses",
+          "value"
         ],
         "type": "object"
       },
@@ -17446,6 +17994,34 @@
         ],
         "type": "object"
       },
+      "SetClientOverrideRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SetClientOverrideRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clearValue": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "subRules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDTO"
+            },
+            "type": "array"
+          },
+          "value": {}
+        },
+        "type": "object"
+      },
       "SetDeveloperCredentialResponse": {
         "additionalProperties": false,
         "properties": {
@@ -17779,6 +18355,96 @@
           "id",
           "status",
           "reason"
+        ],
+        "type": "object"
+      },
+      "Snapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/Snapshot.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "application": {
+            "type": "string"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotFlagState"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "SnapshotClientOverride": {
+        "additionalProperties": false,
+        "properties": {
+          "clientIdentifier": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "subRules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "type": "array"
+          },
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SnapshotFlagState": {
+        "additionalProperties": false,
+        "properties": {
+          "clientOverrides": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SnapshotClientOverride"
+            },
+            "type": "object"
+          },
+          "defaultValue": {},
+          "key": {
+            "type": "string"
+          },
+          "killed": {
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "type": "array"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "valueType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "valueType",
+          "killed",
+          "defaultValue"
         ],
         "type": "object"
       },
@@ -18443,6 +19109,119 @@
         },
         "required": [
           "eventTypes"
+        ],
+        "type": "object"
+      },
+      "SyncFlagRequestItem": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaultValue": {},
+          "description": {
+            "type": "string"
+          },
+          "exposeToClient": {
+            "type": "boolean"
+          },
+          "governance": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "reviewAfter": {
+            "type": "string"
+          },
+          "valueType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "valueType",
+          "defaultValue"
+        ],
+        "type": "object"
+      },
+      "SyncFlagsRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SyncFlagsRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/SyncFlagRequestItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "flags"
+        ],
+        "type": "object"
+      },
+      "SyncFlagsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SyncFlagsResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "created": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "orphaned": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "syncedKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applicationCode",
+          "created",
+          "updated",
+          "orphaned",
+          "syncedKeys",
+          "revision"
         ],
         "type": "object"
       },
@@ -20255,6 +21034,37 @@
         "required": [
           "name"
         ],
+        "type": "object"
+      },
+      "UpdateFlagRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/UpdateFlagRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clearDefaultOverride": {
+            "type": "boolean"
+          },
+          "defaultOverride": {},
+          "killed": {
+            "type": "boolean"
+          },
+          "rotateSalt": {
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleDTO"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "UpdateFunctionRequest": {
@@ -23364,6 +24174,512 @@
         "x-sdk": "app"
       }
     },
+    "/api/applications/{appCode}/flags": {
+      "get": {
+        "operationId": "listApplicationFeatureFlags",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationFlagListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List feature flags for one application",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/applications/{appCode}/flags/snapshot": {
+      "get": {
+        "description": "Supports conditional GET with If-None-Match returning 304 Not Modified when the revision is unchanged.",
+        "operationId": "getFeatureFlagSnapshot",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "ETag from a previous snapshot response; returns 304 when unchanged",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "description": "ETag from a previous snapshot response; returns 304 when unchanged",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Current revisioned feature-flag snapshot",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched current revision)"
+          }
+        },
+        "summary": "Fetch the compact revisioned feature-flag snapshot for an application",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/flags/sync": {
+      "post": {
+        "operationId": "syncFeatureFlags",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncFlagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncFlagsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sync code-declared feature flags for an application",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/flags/watch": {
+      "get": {
+        "description": "Server-Sent Events stream emitting `event: rev` frames (`data: {\"revision\":\"...\"}`) on connect and whenever the application's revision advances.",
+        "operationId": "watchFeatureFlags",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "SSE stream of revision notifications"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stream feature-flag revision change notifications (SSE)",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "app"
+      }
+    },
+    "/api/applications/{appCode}/flags/{key}": {
+      "delete": {
+        "operationId": "deleteOrphanFeatureFlag",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an orphaned feature flag that is no longer declared in code",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      },
+      "get": {
+        "operationId": "getFeatureFlag",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagDetailResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get full details and client overrides for one feature flag",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      },
+      "patch": {
+        "operationId": "updateFeatureFlag",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFlagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagDetailResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update operator-controlled runtime state of a feature flag",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/applications/{appCode}/flags/{key}/clients/{clientId}": {
+      "delete": {
+        "operationId": "deleteFeatureFlagClientOverride",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Client ID (clt_...) or client identifier slug",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "Client ID (clt_...) or client identifier slug",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Person the calling service account acts for, recorded in audit logs and domain events. Honoured only from service accounts.",
+            "in": "header",
+            "name": "X-On-Behalf-Of",
+            "schema": {
+              "description": "Person the calling service account acts for, recorded in audit logs and domain events. Honoured only from service accounts.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a client's override on a feature flag",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "app"
+      },
+      "put": {
+        "operationId": "setFeatureFlagClientOverride",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Feature flag key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Feature flag key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Client ID (clt_...) or client identifier slug",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "Client ID (clt_...) or client identifier slug",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Person the calling service account acts for, recorded in audit logs and domain events. Honoured only from service accounts.",
+            "in": "header",
+            "name": "X-On-Behalf-Of",
+            "schema": {
+              "description": "Person the calling service account acts for, recorded in audit logs and domain events. Honoured only from service accounts.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetClientOverrideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientOverrideResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set or update a client's override on a feature flag",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "app"
+      }
+    },
     "/api/applications/{appCode}/invitations": {
       "get": {
         "operationId": "listApplicationInvitations",
@@ -25967,6 +27283,50 @@
         "summary": "Search clients",
         "tags": [
           "clients"
+        ],
+        "x-sdk": "admin"
+      }
+    },
+    "/api/clients/{clientId}/flags": {
+      "get": {
+        "operationId": "listClientFeatureFlags",
+        "parameters": [
+          {
+            "description": "Client ID (clt_...) or client identifier slug",
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "description": "Client ID (clt_...) or client identifier slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientFlagListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List feature flags and overrides for one client across enabled applications",
+        "tags": [
+          "feature-flags"
         ],
         "x-sdk": "admin"
       }
@@ -30893,6 +32253,90 @@
           "events"
         ],
         "x-sdk": "app"
+      }
+    },
+    "/api/feature-flags": {
+      "get": {
+        "operationId": "listFeatureFlags",
+        "parameters": [
+          {
+            "description": "Filter by application code",
+            "explode": false,
+            "in": "query",
+            "name": "applicationCode",
+            "schema": {
+              "description": "Filter by application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by lifecycle (RELEASE, EXPERIMENT, KILL_SWITCH, PERMANENT)",
+            "explode": false,
+            "in": "query",
+            "name": "lifecycle",
+            "schema": {
+              "description": "Filter by lifecycle (RELEASE, EXPERIMENT, KILL_SWITCH, PERMANENT)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by in-code status (true or false)",
+            "explode": false,
+            "in": "query",
+            "name": "inCode",
+            "schema": {
+              "description": "Filter by in-code status (true or false)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "When true, return only flags past their reviewAfter date",
+            "explode": false,
+            "in": "query",
+            "name": "pastReview",
+            "schema": {
+              "description": "When true, return only flags past their reviewAfter date",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Filter by kill switch state (true or false)",
+            "explode": false,
+            "in": "query",
+            "name": "killed",
+            "schema": {
+              "description": "Filter by kill switch state (true or false)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List feature flags across all applications",
+        "tags": [
+          "feature-flags"
+        ],
+        "x-sdk": "admin"
       }
     },
     "/api/field-devices": {

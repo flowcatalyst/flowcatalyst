@@ -45,6 +45,7 @@ import (
 	emaildomainapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping/api"
 	eventapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/event/api"
 	eventtypeapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype/api"
+	featureflagapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/featureflag/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldauth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldidentity"
 	fieldidentityapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldidentity/api"
@@ -603,6 +604,15 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		loginattemptapi.Register(humaAPI, &loginattemptapi.State{Repo: repos.loginAttemptRepo})
 
 		platformconfigapi.Register(humaAPI, &platformconfigapi.State{Svc: platformConfigService(repos, uow)})
+
+		featureflagapi.Register(humaAPI, &featureflagapi.State{
+			Repo:          repos.featureFlagRepo,
+			Watcher:       svcs.featureFlagWatcher,
+			Apps:          repos.applicationRepo,
+			Clients:       repos.clientRepo,
+			ClientConfigs: repos.applicationClientConfigRepo,
+			UoW:           uow,
+		})
 
 		processapi.Register(humaAPI, &processapi.State{
 			Repo: repos.processRepo,

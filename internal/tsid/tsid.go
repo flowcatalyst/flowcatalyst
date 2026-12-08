@@ -149,6 +149,10 @@ const (
 	// OAuthResource backs oauth_resources: a URI an application serves as an
 	// OAuth resource server - docs/mcp-auth-spec.md section 2.
 	OAuthResource
+	// FeatureFlag and FeatureFlagOverride back ffg_flags and
+	// ffg_client_overrides (internal/platform/featureflag).
+	FeatureFlag
+	FeatureFlagOverride
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -319,6 +323,10 @@ func (e EntityType) Prefix() string {
 		return "msp"
 	case OAuthResource:
 		return "ors"
+	case FeatureFlag:
+		return "ffg"
+	case FeatureFlagOverride:
+		return "ffo"
 	default:
 		return "unk"
 	}

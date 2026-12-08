@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatch"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/featureflag"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldidentity/attestation"
 	functioncontrol "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/control"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httpcompat"
@@ -49,6 +50,9 @@ type PlatformHandles struct {
 	// Run(ctx) as a background subsystem; nil when platform wiring built no
 	// pool.
 	FunctionControlListener *functioncontrol.Listener
+	// FeatureFlagWatcher fans out `NOTIFY fc_flags_changed` to SSE watch
+	// streams (/api/applications/{appCode}/flags/watch). Started by run.go.
+	FeatureFlagWatcher *featureflag.Watcher
 	// PushAuth is what the push gateway authenticates with when it runs in this process: the
 	// platform's own token validators, so an ephemeral dev signing key is shared, not regenerated.
 	PushAuth *PushAuth
@@ -91,6 +95,7 @@ func WirePlatform(r chi.Router, pool *pgxpool.Pool, cfg EnvCfg, dispatchSettings
 	return PlatformHandles{
 		Authenticate:            platformmw.Authenticator(platformmw.AuthConfig{Provider: svcs.authProvider, StepUpMaxAge: cfg.stepUpMaxAge()}),
 		FunctionControlListener: svcs.functionControlListener,
+		FeatureFlagWatcher:      svcs.featureFlagWatcher,
 		PushAuth:                &PushAuth{Provider: svcs.authProvider, Auth: svcs.authSvc},
 		Payloads:                svcs.payloads,
 		FieldAttestationSweep:   fieldAttestationSweep(repos, uow),

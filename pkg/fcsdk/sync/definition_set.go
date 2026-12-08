@@ -24,6 +24,8 @@ type DefinitionSet struct {
 	OpenAPISpec json.RawMessage
 	// Docs is the application's documentation set (full replace).
 	Docs []DocDefinition
+	// Flags is the application's code-declared feature flag catalog.
+	Flags []FlagDefinition
 }
 
 // ForApplication starts a new set scoped to one application code.
@@ -95,5 +97,11 @@ func (s *DefinitionSet) AddDoc(d DocDefinition) *DefinitionSet {
 // WithOpenAPISpec sets the application's OpenAPI document.
 func (s *DefinitionSet) WithOpenAPISpec(spec json.RawMessage) *DefinitionSet {
 	s.OpenAPISpec = spec
+	return s
+}
+
+// AddFlag appends a code-declared feature flag.
+func (s *DefinitionSet) AddFlag(f FlagDefinition) *DefinitionSet {
+	s.Flags = append(s.Flags, f)
 	return s
 }

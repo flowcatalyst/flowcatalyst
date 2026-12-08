@@ -18,6 +18,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/eventtype"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/featureflag"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/fieldidentity"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/functiondomain"
@@ -59,6 +60,7 @@ type repoSet struct {
 	dispatchJobDescriptorRepo   *dispatchjobdescriptor.Repository
 	dispatchJobRepo             *dispatchjob.Repository
 	eventTypeRepo               *eventtype.Repository
+	featureFlagRepo             *featureflag.Repository
 	functionRepo                *function.Repository
 	functionDomainRepo          *functiondomain.Repository
 	appUpdateRepo               *appupdate.Repository
@@ -103,6 +105,7 @@ func buildRepos(pool *pgxpool.Pool) *repoSet {
 		dispatchJobDescriptorRepo:   dispatchjobdescriptor.NewRepository(pool),
 		dispatchJobRepo:             dispatchjob.NewRepository(pool),
 		eventTypeRepo:               eventtype.NewRepository(pool),
+		featureFlagRepo:             featureflag.NewRepository(pool),
 		functionRepo:                function.NewRepository(pool),
 		functionDomainRepo:          functiondomain.NewRepository(pool),
 		appUpdateRepo:               appupdate.NewRepository(pool),

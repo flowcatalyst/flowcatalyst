@@ -207,6 +207,47 @@ type AudLog struct {
 	ClientID      *string         `db:"client_id"`
 }
 
+type FfgAppRevision struct {
+	ApplicationID ids.ApplicationID `db:"application_id"`
+	Revision      int64             `db:"revision"`
+	UpdatedAt     time.Time         `db:"updated_at"`
+}
+
+type FfgClientOverride struct {
+	ID            ids.FeatureFlagOverrideID `db:"id"`
+	FlagID        ids.FeatureFlagID         `db:"flag_id"`
+	ApplicationID ids.ApplicationID         `db:"application_id"`
+	ClientID      ids.ClientID              `db:"client_id"`
+	Value         json.RawMessage           `db:"value"`
+	SubRules      json.RawMessage           `db:"sub_rules"`
+	Locked        bool                      `db:"locked"`
+	Version       int64                     `db:"version"`
+	CreatedAt     time.Time                 `db:"created_at"`
+	UpdatedAt     time.Time                 `db:"updated_at"`
+}
+
+type FfgFlag struct {
+	ID              ids.FeatureFlagID `db:"id"`
+	ApplicationID   ids.ApplicationID `db:"application_id"`
+	Key             string            `db:"key"`
+	ValueType       string            `db:"value_type"`
+	AllowedValues   json.RawMessage   `db:"allowed_values"`
+	CodeDefault     json.RawMessage   `db:"code_default"`
+	Description     string            `db:"description"`
+	Lifecycle       string            `db:"lifecycle"`
+	Governance      string            `db:"governance"`
+	ExposeToClient  bool              `db:"expose_to_client"`
+	ReviewAfter     pgtype.Date       `db:"review_after"`
+	InCode          bool              `db:"in_code"`
+	Killed          bool              `db:"killed"`
+	DefaultOverride json.RawMessage   `db:"default_override"`
+	Rules           json.RawMessage   `db:"rules"`
+	Salt            string            `db:"salt"`
+	Version         int64             `db:"version"`
+	CreatedAt       time.Time         `db:"created_at"`
+	UpdatedAt       time.Time         `db:"updated_at"`
+}
+
 type FieldBadge struct {
 	ID         string     `db:"id"`
 	ClientID   string     `db:"client_id"`

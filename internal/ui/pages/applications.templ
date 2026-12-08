@@ -225,6 +225,32 @@ templ appDrawerBody(d appDetail) {
 			<p class="text-sm text-muted-foreground">Viewing the documentation needs permission to view platform documentation.</p>
 		}
 	}
+	if d.FlagsVisible {
+		@kit.FormSection(kit.FormSectionProps{Title: "Feature Flags"}) {
+			if len(d.Flags) == 0 {
+				<p class="text-sm text-muted-foreground">No feature flags synced. The application can sync code-declared flags with <code>{ "POST /api/applications/" + d.Code + "/flags/sync" }</code>.</p>
+			} else {
+				<ul class="flex flex-col gap-2 text-sm">
+					for _, fl := range d.Flags {
+						<li class="flex flex-wrap items-center gap-2">
+							<a href={ templ.SafeURL(fl.DetailHref) } class="font-mono text-[13px] text-primary no-underline hover:underline">{ fl.Key }</a>
+							@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: fl.ValueType})
+							@kit.Tag(kit.TagProps{Severity: flagLifecycleSeverity(fl.Lifecycle), Label: fl.Lifecycle})
+							if fl.Killed {
+								@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "KILLED"})
+							}
+							if !fl.InCode {
+								@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Orphaned"})
+							}
+						</li>
+					}
+				</ul>
+				<div class="mt-2">
+					<a href={ templ.SafeURL("/ui/flags?app=" + d.Code) } class="text-xs text-primary no-underline hover:underline">View all in Feature Flags →</a>
+				</div>
+			}
+		}
+	}
 	@kit.FormSection(kit.FormSectionProps{Title: "Login Client"}) {
 		if d.HasLoginClient {
 			<div class="fc-detail-grid">

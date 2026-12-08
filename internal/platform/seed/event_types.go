@@ -141,6 +141,9 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 
 	group("platform:admin:platform-config", "property-set", "property-deleted", "access-granted", "access-revoked")
 
+	groupAs("platform:admin:feature-flag", "Feature Flag",
+		"synced", "updated", "killed", "client-override-set", "client-override-deleted", "deleted")
+
 	group("platform:admin:process", "created", "updated", "archived", "deleted")
 	push("platform:admin:processes:synced", "Processes Synced")
 

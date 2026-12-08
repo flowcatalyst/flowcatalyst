@@ -1,5 +1,6 @@
 admin	DELETE /api/anchor-domains/{id}	deleteAnchorDomain
 admin	DELETE /api/app-updates/install-links/{id}	removeAppInstallLink
+admin	DELETE /api/applications/{appCode}/flags/{key}	deleteOrphanFeatureFlag
 admin	DELETE /api/applications/{id}	deleteApplication
 admin	DELETE /api/auth-configs/{id}	deleteAuthConfig
 admin	DELETE /api/clients/{id}	deleteClient
@@ -63,6 +64,8 @@ admin	GET /api/app-updates/install-links	listAppInstallLinks
 admin	GET /api/app-updates/updates	listAppUpdates
 admin	GET /api/app-updates/updates/{id}	getAppUpdate
 admin	GET /api/applications	listApplications
+admin	GET /api/applications/{appCode}/flags	listApplicationFeatureFlags
+admin	GET /api/applications/{appCode}/flags/{key}	getFeatureFlag
 admin	GET /api/applications/{appCode}/mail/settings	getMailSettings
 admin	GET /api/applications/{appCode}/push/settings	getPushSettings
 admin	GET /api/applications/{id}/clients	listApplicationClientConfigs
@@ -77,6 +80,7 @@ admin	GET /api/audit-logs/operations	auditLogOperations
 admin	GET /api/audit-logs/principal/{principalId}	auditLogsByPrincipal
 admin	GET /api/audit-logs/{id}	getAuditLog
 admin	GET /api/auth-configs	listAuthConfigs
+admin	GET /api/clients/{clientId}/flags	listClientFeatureFlags
 admin	GET /api/clients/{id}/applications	getClientApplications
 admin	GET /api/clients/{id}/offboardings	listClientOffboardings
 admin	GET /api/config/{app}/{section}/{property}/secret	revealPlatformConfigSecret
@@ -90,6 +94,7 @@ admin	GET /api/email-domain-mappings	listEmailDomainMappings
 admin	GET /api/email-domain-mappings/lookup	lookupEmailDomainMapping
 admin	GET /api/email-domain-mappings/{id}	getEmailDomainMapping
 admin	GET /api/events/filter-options	eventFilterOptions
+admin	GET /api/feature-flags	listFeatureFlags
 admin	GET /api/field-devices	listFieldDevices
 admin	GET /api/field-devices/{id}	getFieldDevice
 admin	GET /api/field-policies/{clientId}	getFieldPolicy
@@ -169,6 +174,7 @@ admin	GET /api/usage/meters	listUsageMeters
 admin	GET /api/usage/quotas	listUsageQuotas
 admin	GET /api/usage/statements	listUsageStatements
 admin	GET /auth/webauthn/credentials	listWebauthnCredentials
+admin	PATCH /api/applications/{appCode}/flags/{key}	updateFeatureFlag
 admin	PATCH /api/field-policies/{clientId}/applications/{appCode}	patchFieldPolicyOverride
 admin	PATCH /api/functions/{id}	updateFunction
 admin	POST /api/anchor-domains	createAnchorDomain
@@ -345,6 +351,7 @@ admin	PUT /api/service-accounts/{id}/credential-publication	enableServiceAccount
 admin	PUT /api/service-accounts/{id}/roles	assignServiceAccountRoles
 admin	PUT /api/subscriptions/{id}	updateSubscription
 admin	PUT /api/usage/quotas	setUsageQuota
+app	DELETE /api/applications/{appCode}/flags/{key}/clients/{clientId}	deleteFeatureFlagClientOverride
 app	DELETE /api/applications/{appCode}/invitations/{id}	revokeApplicationInvitation
 app	DELETE /api/config/{app}/{section}/{property}	deletePlatformConfigProperty
 app	GET /.well-known/jwks.json	jwks
@@ -354,6 +361,8 @@ app	GET /api/applications/by-code/{code}	getApplicationByCode
 app	GET /api/applications/by-id/{id}/roles	listApplicationRoles
 app	GET /api/applications/{appCode}/client-states	listClientStates
 app	GET /api/applications/{appCode}/client-states/{clientId}	getClientState
+app	GET /api/applications/{appCode}/flags/snapshot	getFeatureFlagSnapshot
+app	GET /api/applications/{appCode}/flags/watch	watchFeatureFlags
 app	GET /api/applications/{appCode}/invitations	listApplicationInvitations
 app	GET /api/applications/{appCode}/users	listApplicationUsers
 app	GET /api/applications/{appCode}/users/{id}	getApplicationUser
@@ -409,6 +418,7 @@ app	POST /api/applications/{appCode}/connections/sync	syncConnections
 app	POST /api/applications/{appCode}/dispatch-pools/sync	syncDispatchPools
 app	POST /api/applications/{appCode}/docs/sync	syncAppDocs
 app	POST /api/applications/{appCode}/event-types/sync	syncEventTypes
+app	POST /api/applications/{appCode}/flags/sync	syncFeatureFlags
 app	POST /api/applications/{appCode}/invitations/{id}/resend	resendApplicationInvitation
 app	POST /api/applications/{appCode}/mail-types/sync	syncMailTypes
 app	POST /api/applications/{appCode}/meters/sync	syncMeters
@@ -439,6 +449,7 @@ app	POST /api/usage/check	checkUsage
 app	POST /oauth/introspect	oauthIntrospect
 app	POST /oauth/revoke	oauthRevoke
 app	POST /oauth/token	oauthToken
+app	PUT /api/applications/{appCode}/flags/{key}/clients/{clientId}	setFeatureFlagClientOverride
 app	PUT /api/config/{app}/{section}/{property}	setPlatformConfigProperty
 app	PUT /api/principals/{id}	updatePrincipal
 app	PUT /api/principals/{id}/client-association	setPrincipalClientAssociation

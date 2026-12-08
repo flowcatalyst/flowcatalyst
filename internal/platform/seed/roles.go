@@ -59,6 +59,8 @@ func PlatformRoles() []role.Role {
 				// applications' overrides: a platform administrator's
 				// authority (migration 130 grants it to existing deployments).
 				permFieldPolicyLock,
+				// Feature flags (migration 134 grants these to existing deployments).
+				permAdminFlagsView, permAdminFlagsManage,
 			}),
 
 		// platform:admin-readonly
@@ -74,6 +76,7 @@ func PlatformRoles() []role.Role {
 				permDeveloperApplicationOpenAPIView,
 				permAdminConfigRead,
 				permAdminCorsOriginRead,
+				permAdminFlagsView,
 			}),
 
 		// platform:iam-admin
@@ -207,6 +210,7 @@ func PlatformRoles() []role.Role {
 				permAdminConfigRead,
 				permAdminCorsOriginRead,
 				permAppUpdateView,
+				permAdminFlagsView,
 			}),
 
 		// platform:router — the deployed message router's own role. Exactly

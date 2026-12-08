@@ -168,6 +168,21 @@ class FlowCatalystServiceProvider extends ServiceProvider
                 retryDelay: $config['http']['retry_delay'] ?? 100
             );
         });
+
+        $this->app->singletonIf(\FlowCatalyst\Flags\FeatureFlagsClient::class, function ($app) {
+            $config = $app['config']['flowcatalyst'] ?? [];
+            $cacheStore = $config['flags']['cache_store'] ?? null;
+            $cache = $cacheStore !== null
+                ? $app->make('cache')->store($cacheStore)
+                : $app->make('cache.store');
+
+            return new \FlowCatalyst\Flags\FeatureFlagsClient(
+                client: $app->make(FlowCatalystClient::class),
+                appCode: (string) ($config['application_code'] ?? ''),
+                cache: $cache,
+                ttlSeconds: (int) ($config['flags']['ttl_seconds'] ?? 30),
+            );
+        });
     }
 
     /**

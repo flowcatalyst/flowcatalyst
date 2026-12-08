@@ -41,14 +41,17 @@ const idsPkgPath = modulePath + "internal/ids"
 // conversionKinds are the id types whose conversions are reviewed.
 var conversionKinds = map[string]bool{
 	"ClientID": true, "PrincipalID": true, "ApplicationID": true, "OAuthClientID": true,
+	"FeatureFlagID": true, "FeatureFlagOverrideID": true,
 }
 
 // owners maps an id kind to the one entity whose ID field it may be built from
 // ("import path.Type"). Kinds not listed have no ID-field rule.
 var owners = map[string]string{
-	"PrincipalID":   modulePath + "internal/platform/principal.Principal",
-	"ClientID":      modulePath + "internal/platform/client.Client",
-	"ApplicationID": modulePath + "internal/platform/application.Application",
+	"PrincipalID":           modulePath + "internal/platform/principal.Principal",
+	"ClientID":              modulePath + "internal/platform/client.Client",
+	"ApplicationID":         modulePath + "internal/platform/application.Application",
+	"FeatureFlagID":         modulePath + "internal/platform/featureflag.Flag",
+	"FeatureFlagOverrideID": modulePath + "internal/platform/featureflag.ClientOverride",
 }
 
 // allowedLayers may convert to id types at all.

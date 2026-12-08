@@ -291,3 +291,31 @@ sql:
             go_type:
               import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
               type: "PrincipalID"
+          - column: "ffg_flags.id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "FeatureFlagID"
+          - column: "ffg_flags.application_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "ApplicationID"
+          - column: "ffg_client_overrides.id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "FeatureFlagOverrideID"
+          - column: "ffg_client_overrides.flag_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "FeatureFlagID"
+          - column: "ffg_client_overrides.application_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "ApplicationID"
+          - column: "ffg_client_overrides.client_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "ClientID"
+          - column: "ffg_app_revisions.application_id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "ApplicationID"

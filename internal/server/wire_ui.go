@@ -89,8 +89,11 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 			UoW:    uow,
 			API:    usageState(cfg, pool, uow, repos),
 		},
-		Mail:           mailConsole(svcs),
-		DashboardStats: pages.DashboardCounts{Pool: pool},
+		Mail:            mailConsole(svcs),
+		FeatureFlags:    repos.featureFlagRepo,
+		FeatureFlagApps: repos.applicationRepo,
+		FeatureFlagOps:  pages.FeatureFlagOps{Repo: repos.featureFlagRepo, ClientConfigs: repos.applicationClientConfigRepo, UoW: uow},
+		DashboardStats:  pages.DashboardCounts{Pool: pool},
 		OpenAPISync: pages.OpenAPISyncOps{
 			Apps: repos.applicationRepo, Specs: openapispecs.NewRepository(pool), UoW: uow,
 			// The live document, marshalled on demand (the huma API reflects

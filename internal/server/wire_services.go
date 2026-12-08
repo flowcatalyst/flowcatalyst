@@ -31,6 +31,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/provider"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/twofa"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/branding"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/featureflag"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/artifact"
 	functioncontrol "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/control"
 	functionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/operations"
@@ -96,6 +97,10 @@ type serviceSet struct {
 	// by run.go via PlatformHandles.FunctionControlListener; nil only when
 	// buildServices was handed a nil pool.
 	functionControlListener *functioncontrol.Listener
+	// featureFlagWatcher fans out NOTIFY fc_flags_changed to SSE watch streams.
+	// Started by run.go via PlatformHandles.FeatureFlagWatcher; nil only when
+	// buildServices was handed a nil pool.
+	featureFlagWatcher *featureflag.Watcher
 	// functionLoader reads a published artifact's fc_describe document the
 	// way the runner will (plan §3, §8.2 WP4 task 2): the platform's own
 	// tiny, no-capability wazero engine, built once here and shared by
@@ -442,6 +447,7 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 	// no DB configured.
 	if pool != nil {
 		svcs.functionControlListener = functioncontrol.NewListener(pool, nil)
+		svcs.featureFlagWatcher = featureflag.NewWatcher(pool, nil)
 	}
 
 	// Cookie-session request guard for the authenticated group (provenance +

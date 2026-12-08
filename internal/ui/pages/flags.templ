@@ -1,0 +1,498 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/flowcatalyst/framework/go/ui/kit"
+)
+
+var flagLifecycleOptions = []kit.Option{
+	{Value: "RELEASE", Label: "Release"},
+	{Value: "EXPERIMENT", Label: "Experiment"},
+	{Value: "KILL_SWITCH", Label: "Kill switch"},
+	{Value: "PERMANENT", Label: "Permanent"},
+}
+
+var flagStateOptions = []kit.Option{
+	{Value: "killed", Label: "Killed"},
+	{Value: "orphaned", Label: "Orphaned (not in code)"},
+	{Value: "past-review", Label: "Past review date"},
+}
+
+var flagBoolOptions = []kit.Option{
+	{Value: "true", Label: "true"},
+	{Value: "false", Label: "false"},
+}
+
+func flagLifecycleSeverity(lc string) kit.TagSeverity {
+	switch lc {
+	case "KILL_SWITCH":
+		return kit.TagDanger
+	case "EXPERIMENT":
+		return kit.TagWarn
+	case "PERMANENT":
+		return kit.TagInfo
+	default:
+		return kit.TagPrimary
+	}
+}
+
+func flagValueOptions(v flagDetailView, includeInherit bool) []kit.Option {
+	var opts []kit.Option
+	if includeInherit {
+		opts = append(opts, kit.Option{Value: "", Label: "— Inherit / fall through —"})
+	}
+	if v.ValueType == "BOOL" {
+		return append(opts, flagBoolOptions...)
+	}
+	for _, av := range v.AllowedValues {
+		opts = append(opts, kit.Option{Value: av, Label: av})
+	}
+	return opts
+}
+
+func (v flagsListView) empty() *kit.EmptyStateProps {
+	if len(v.Rows) > 0 {
+		return nil
+	}
+	e := &kit.EmptyStateProps{Message: "No feature flags found", Status: true}
+	if v.Filter.filtered() {
+		e.ClearHref = flagsPath
+	}
+	return e
+}
+
+// ── List page (/ui/flags) ──────────────────────────────────────────────────
+templ flagsListPage(v flagsListView) {
+	@listHeading("Feature Flags")
+	<div class="fc-card-flush">
+		<form id={ flagsFormID } method="get" action={ flagsPath } class="flex flex-wrap items-end gap-3 border-b border-border p-4" data-on:submit={ flagsLiveGet }>
+			<div class="min-w-[200px] flex-1">
+				@kit.Field(kit.FieldProps{Label: "Search", For: "flags-q"}) {
+					@kit.Input(kit.InputProps{ID: "flags-q", Name: "q", Value: v.Filter.Q, Placeholder: "Search key, application, or description...", Attrs: templ.Attributes{"data-on:input__debounce.300ms": flagsLiveGet}})
+				}
+			</div>
+			@kit.FilterSelect(kit.FilterSelectProps{Name: "app", Label: "Application", Placeholder: "All applications", Options: v.AppOptions, Selected: v.Filter.App, Attrs: templ.Attributes{"data-on:change": flagsLiveGet}})
+			@kit.FilterSelect(kit.FilterSelectProps{Name: "lifecycle", Label: "Lifecycle", Placeholder: "All lifecycles", Options: flagLifecycleOptions, Selected: v.Filter.Lifecycle, Attrs: templ.Attributes{"data-on:change": flagsLiveGet}})
+			@kit.FilterSelect(kit.FilterSelectProps{Name: "state", Label: "Attention", Placeholder: "All flags", Options: flagStateOptions, Selected: v.Filter.State, Attrs: templ.Attributes{"data-on:change": flagsLiveGet}})
+			if v.Filter.filtered() {
+				<a href={ templ.SafeURL(flagsPath) } class={ kit.ButtonClasses(kit.ButtonGhost, kit.ButtonSm) }>Clear</a>
+			}
+		</form>
+		@flagsTableC(v)
+	</div>
+}
+
+templ flagsTableC(v flagsListView) {
+	@kit.DataTable(kit.DataTableProps{
+		ID:     "flags-table",
+		BodyID: "flags-rows",
+		Columns: []kit.DataColumn{
+			{Label: "Application"},
+			{Label: "Flag Key"},
+			{Label: "Type & Default"},
+			{Label: "Lifecycle & Governance"},
+			{Label: "Status"},
+			{Label: "Overrides", Class: "text-right"},
+			{Label: "Kill Switch", Class: "w-px"},
+		},
+		Empty: v.empty(),
+	}) {
+		for _, row := range v.Rows {
+			@kit.TR(kit.TRProps{ID: "flag-" + row.AppCode + "-" + row.Key}) {
+				@kit.TD(kit.TDProps{}) {
+					<span class="font-medium">{ row.AppName }</span>
+					<code class="ml-1.5 font-mono text-xs text-muted-foreground">{ row.AppCode }</code>
+				}
+				@kit.TD(kit.TDProps{}) {
+					<a href={ templ.SafeURL(row.DetailHref) } class="font-mono text-[13px] font-medium text-primary no-underline hover:underline">{ row.Key }</a>
+					if row.Description != "" {
+						<div class="max-w-[340px] truncate text-xs text-muted-foreground" title={ row.Description }>{ row.Description }</div>
+					}
+				}
+				@kit.TD(kit.TDProps{}) {
+					@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: row.ValueType})
+					<code class="ml-1.5 font-mono text-xs">{ row.EffectiveDef }</code>
+					if row.HasDefOverride {
+						<span class="ml-1 text-xs text-muted-foreground">(overridden)</span>
+					}
+				}
+				@kit.TD(kit.TDProps{}) {
+					<div class="flex flex-wrap items-center gap-1">
+						@kit.Tag(kit.TagProps{Severity: flagLifecycleSeverity(row.Lifecycle), Label: row.Lifecycle})
+						if row.Governance == "CLIENT_MANAGED" {
+							@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: "Client-managed"})
+						} else {
+							@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: "Operators only"})
+						}
+					</div>
+				}
+				@kit.TD(kit.TDProps{}) {
+					<div class="flex flex-wrap items-center gap-1">
+						if row.Killed {
+							@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "KILLED"})
+						} else {
+							@kit.Tag(kit.TagProps{Severity: kit.TagSuccess, Label: "Active"})
+						}
+						if !row.InCode {
+							@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Orphaned"})
+						}
+						if row.PastReview {
+							@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Past review " + row.ReviewAfter})
+						}
+					</div>
+				}
+				@kit.TD(kit.TDProps{Class: "text-right tabular-nums text-sm"}) {
+					{ strconv.Itoa(row.OverrideCount) }
+				}
+				@kit.TD(kit.TDProps{}) {
+					if v.CanManage {
+						<form method="post" action={ templ.SafeURL(row.KillHref) } data-on:submit={ kit.SubmitForm }>
+							<input type="hidden" name="return" value="list"/>
+							if row.Killed {
+								<input type="hidden" name="killed" value="false"/>
+								@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Size: kit.ButtonSm, Type: "submit", Icon: "play"}) {
+									Restore
+								}
+							} else {
+								<input type="hidden" name="killed" value="true"/>
+								@kit.Button(kit.ButtonProps{Variant: kit.ButtonDestructiveOutline, Size: kit.ButtonSm, Type: "submit", Icon: "ban"}) {
+									Kill
+								}
+							}
+						</form>
+					} else {
+						<a href={ templ.SafeURL(row.DetailHref) } class={ kit.ButtonClasses(kit.ButtonGhost, kit.ButtonSm) }>View</a>
+					}
+				}
+			}
+		}
+	}
+}
+
+// ── Detail page (/ui/flags/{appCode}/{key}) ────────────────────────────────
+templ flagDetailPage(v flagDetailView) {
+	@kit.PageHeader(kit.PageHeaderProps{
+		Title:    v.Key,
+		Subtitle: v.AppName + " (" + v.AppCode + ") · " + v.Description,
+		Actions:  flagDetailActions(v),
+	})
+	@flagDetailBodyC(v)
+}
+
+templ flagDetailActions(v flagDetailView) {
+	<div class="flex items-center gap-2">
+		<a href={ templ.SafeURL(flagsPath) } class={ kit.ButtonClasses(kit.ButtonOutline, kit.ButtonSm) }>All flags</a>
+		if !v.InCode && v.CanManage {
+			<form method="post" action={ templ.SafeURL(v.ActionBase + "/delete") } data-on:submit={ kit.SubmitForm }>
+				@kit.Button(kit.ButtonProps{Variant: kit.ButtonDestructiveOutline, Size: kit.ButtonSm, Type: "submit", Icon: "trash-2"}) {
+					Delete orphan
+				}
+			</form>
+		}
+	</div>
+}
+
+templ flagDetailBodyC(v flagDetailView) {
+	<div id={ flagDetailBodyID } class="flex flex-col gap-4">
+		if v.FormError != "" {
+			@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Title: "Update failed", Description: v.FormError})
+		}
+		if !v.InCode {
+			@kit.Alert(kit.AlertProps{Icon: "triangle-alert", Title: "Orphaned flag", Description: "This flag was absent from the application's latest sync. Its runtime overrides are preserved until an operator deletes it."})
+		}
+		if v.PastReview {
+			@kit.Alert(kit.AlertProps{Icon: "clock", Title: "Past review date", Description: "Review date " + v.ReviewAfter + " has passed. Consider cleaning up this temporary flag in application code."})
+		}
+		// Metadata summary bar
+		<div class="fc-card p-4">
+			<div class="flex flex-wrap items-center gap-2">
+				@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: v.ValueType})
+				@kit.Tag(kit.TagProps{Severity: flagLifecycleSeverity(v.Lifecycle), Label: v.Lifecycle})
+				if v.Governance == "CLIENT_MANAGED" {
+					@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: "CLIENT_MANAGED"})
+				} else {
+					@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: "OPERATORS_ONLY"})
+				}
+				if v.ExposeToClient {
+					@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: "Exposed to client"})
+				}
+				if v.InCode {
+					@kit.Tag(kit.TagProps{Severity: kit.TagSuccess, Label: "In code"})
+				} else {
+					@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Orphaned"})
+				}
+				<span class="ml-auto text-xs text-muted-foreground">
+					Version { strconv.FormatInt(v.Version, 10) } · App rev { v.Revision }
+				</span>
+			</div>
+			if len(v.AllowedValues) > 0 {
+				<div class="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+					<span>Allowed variants:</span>
+					for _, av := range v.AllowedValues {
+						<code class="fc-mono-chip">{ av }</code>
+					}
+				</div>
+			}
+		</div>
+		// 1. Primary: Master Kill Switch
+		@kit.FormSection(kit.FormSectionProps{
+			Title:       "Master Kill Switch",
+			Description: "Immediately forces this flag to its safe off value (" + v.OffValue + ") across every client, overriding all client overrides and targeting rules.",
+			Card:        true,
+		}) {
+			<div class="flex flex-wrap items-center gap-4">
+				if v.Killed {
+					@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "KILLED — forcing " + v.OffValue})
+				} else {
+					@kit.Tag(kit.TagProps{Severity: kit.TagSuccess, Label: "Normal evaluation"})
+				}
+				if v.CanManage {
+					<form method="post" action={ templ.SafeURL(v.ActionBase + "/kill") } data-on:submit={ kit.SubmitForm }>
+						if v.Killed {
+							<input type="hidden" name="killed" value="false"/>
+							@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Size: kit.ButtonSm, Type: "submit", Icon: "play"}) {
+								Clear Kill Switch
+							}
+						} else {
+							<input type="hidden" name="killed" value="true"/>
+							@kit.Button(kit.ButtonProps{Variant: kit.ButtonDestructiveOutline, Size: kit.ButtonSm, Type: "submit", Icon: "ban"}) {
+								Activate Kill Switch
+							}
+						}
+					</form>
+				}
+			</div>
+		}
+		// 2. Global Default
+		@kit.FormSection(kit.FormSectionProps{
+			Title:       "Global Default",
+			Description: "Applied when no per-client override or global targeting rule matches. Code default: " + v.CodeDefault + ".",
+			Card:        true,
+		}) {
+			<div class="flex flex-wrap items-end gap-3">
+				<div class="text-sm">
+					<span class="text-muted-foreground">Code default:</span>
+					<code class="ml-1 fc-mono-chip">{ v.CodeDefault }</code>
+					if v.HasDefOverride {
+						<span class="ml-3 text-muted-foreground">Global override:</span>
+						<code class="ml-1 fc-mono-chip">{ v.DefaultOverride }</code>
+					} else {
+						<span class="ml-3 text-muted-foreground">(using code default)</span>
+					}
+				</div>
+			</div>
+			if v.CanManage {
+				<form id={ flagDefaultFormID } method="post" action={ templ.SafeURL(v.ActionBase + "/default") } data-on:submit={ kit.SubmitForm } class="mt-4 flex flex-wrap items-end gap-3">
+					<div style="min-width:14rem">
+						@kit.Field(kit.FieldProps{Label: "Global default override", For: "flag-default-select"}) {
+							@kit.Select(kit.SelectProps{ID: "flag-default-select", Name: "defaultOverride", Options: flagValueOptions(v, true), Selected: v.DefaultOverride})
+						}
+					</div>
+					@kit.Button(kit.ButtonProps{Type: "submit", Size: kit.ButtonSm, Icon: "save"}) {
+						Save default
+					}
+				</form>
+			}
+		}
+		// 3. Per-Client Overrides
+		@kit.FormSection(kit.FormSectionProps{
+			Title:       "Per-Client Overrides",
+			Description: "Client overrides take precedence over global targeting rules. Locking an override prevents client-managed delegated updates.",
+			Card:        true,
+		}) {
+			@kit.DataTable(kit.DataTableProps{
+				ID:     "flag-overrides-table",
+				BodyID: "flag-overrides-rows",
+				Columns: []kit.DataColumn{
+					{Label: "Client"},
+					{Label: "Override Value"},
+					{Label: "Sub-Rules"},
+					{Label: "Lock"},
+					{Label: "Updated"},
+					{Label: "Actions", Class: "w-px"},
+				},
+				Empty: flagOverridesEmpty(len(v.Overrides)),
+			}) {
+				for _, ov := range v.Overrides {
+					@kit.TR(kit.TRProps{ID: "flag-ov-" + ov.ClientID}) {
+						@kit.TD(kit.TDProps{}) {
+							<a href={ templ.SafeURL(ov.ClientHref) } class="font-medium text-foreground no-underline hover:underline">{ ov.ClientName }</a>
+							if ov.ClientIdentifier != "" {
+								<code class="ml-1.5 font-mono text-xs text-muted-foreground">{ ov.ClientIdentifier }</code>
+							}
+						}
+						@kit.TD(kit.TDProps{}) {
+							if ov.HasValue {
+								<code class="fc-mono-chip">{ ov.ValueText }</code>
+							} else {
+								<span class="text-xs text-muted-foreground">{ ov.ValueText }</span>
+							}
+						}
+						@kit.TD(kit.TDProps{Class: "tabular-nums text-sm"}) {
+							{ strconv.Itoa(ov.SubRuleCount) }
+						}
+						@kit.TD(kit.TDProps{}) {
+							if ov.Locked {
+								@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Locked"})
+							} else {
+								@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: "Unlocked"})
+							}
+						}
+						@kit.TD(kit.TDProps{Class: "text-xs text-muted-foreground"}) {
+							{ ov.Updated }
+						}
+						@kit.TD(kit.TDProps{}) {
+							if v.CanManage {
+								<div class="flex items-center gap-1.5">
+									<form method="post" action={ templ.SafeURL(ov.LockHref) } data-on:submit={ kit.SubmitForm }>
+										if ov.Locked {
+											<input type="hidden" name="locked" value="false"/>
+											@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Size: kit.ButtonSm, Type: "submit", Icon: "lock"}) {
+												Unlock
+											}
+										} else {
+											<input type="hidden" name="locked" value="true"/>
+											@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Size: kit.ButtonSm, Type: "submit", Icon: "lock"}) {
+												Lock
+											}
+										}
+									</form>
+									<form method="post" action={ templ.SafeURL(ov.DeleteHref) } data-on:submit={ kit.SubmitForm }>
+										@kit.Button(kit.ButtonProps{Variant: kit.ButtonDestructiveOutline, Size: kit.ButtonSm, Type: "submit", Icon: "trash-2"}) {
+											Remove
+										}
+									</form>
+								</div>
+							}
+						}
+					}
+				}
+			}
+			if v.CanManage {
+				<form id={ flagClientFormID } method="post" action={ templ.SafeURL(v.ActionBase + "/clients") } data-on:submit={ kit.SubmitForm } class="mt-4 flex flex-col gap-3 border-t border-border pt-4">
+					<strong class="text-sm">Add or update client override</strong>
+					<div class="flex flex-wrap items-end gap-3">
+						<div style="min-width:16rem">
+							@kit.Field(kit.FieldProps{Label: "Client", For: "flag-ov-client"}) {
+								@kit.Select(kit.SelectProps{ID: "flag-ov-client", Name: "clientId", Options: v.ClientOptions})
+							}
+						</div>
+						<div style="min-width:12rem">
+							@kit.Field(kit.FieldProps{Label: "Value", For: "flag-ov-value"}) {
+								@kit.Select(kit.SelectProps{ID: "flag-ov-value", Name: "value", Options: flagValueOptions(v, true)})
+							}
+						</div>
+						<label class="mb-2 inline-flex items-center gap-2 text-sm">
+							<input type="checkbox" name="locked" value="true"/>
+							<span>Lock override (operators only)</span>
+						</label>
+						@kit.Button(kit.ButtonProps{Type: "submit", Size: kit.ButtonSm, Icon: "plus"}) {
+							Save override
+						}
+					</div>
+				</form>
+			}
+		}
+		// 4. Collapsible Targeting & Rollout Rules
+		<details class="fc-card p-4">
+			<summary class="cursor-pointer font-semibold text-sm">
+				Targeting &amp; Rollout Rules ({ strconv.Itoa(v.RuleCount) })
+			</summary>
+			<div class="mt-4 flex flex-col gap-4">
+				<div class="flex flex-wrap items-center gap-3 text-sm">
+					<span class="text-muted-foreground">Rollout salt:</span>
+					<code class="fc-mono-chip">{ v.Salt }</code>
+					if v.CanManage {
+						<form method="post" action={ templ.SafeURL(v.ActionBase + "/salt") } data-on:submit={ kit.SubmitForm }>
+							@kit.Button(kit.ButtonProps{Variant: kit.ButtonOutline, Size: kit.ButtonSm, Type: "submit", Icon: "refresh-cw"}) {
+								Rotate salt
+							}
+						</form>
+					}
+				</div>
+				<p class="text-xs text-muted-foreground">
+					Ordered JSON array of rules: <code>{ `[{"id":"r1","clauses":[{"attribute":"tier","op":"eq","values":["ANCHOR"]}],"rollout":{"percent":25,"bucketBy":"client"},"value":true}]` }</code>.
+					Operators: <code>eq</code>, <code>neq</code>, <code>in</code>, <code>not_in</code>, <code>prefix</code>, <code>semver_gte</code>, <code>semver_lt</code>.
+				</p>
+				<form id={ flagRulesFormID } method="post" action={ templ.SafeURL(v.ActionBase + "/rules") } data-on:submit={ kit.SubmitForm } class="flex flex-col gap-3">
+					@kit.Textarea(kit.TextareaProps{
+						ID:    "flag-rules-json",
+						Name:  "rulesJson",
+						Value: v.RulesJSON,
+						Rows:  8,
+						Class: "font-mono text-[13px]",
+						Attrs: templ.Attributes{"spellcheck": "false"},
+					})
+					if v.CanManage {
+						<div>
+							@kit.Button(kit.ButtonProps{Type: "submit", Size: kit.ButtonSm, Icon: "save"}) {
+								Save rules
+							}
+						</div>
+					}
+				</form>
+			</div>
+		</details>
+		// 5. Collapsible Evaluate Simulator
+		<details class="fc-card p-4">
+			<summary class="cursor-pointer font-semibold text-sm">
+				Evaluate Simulator
+			</summary>
+			<form method="post" action={ templ.SafeURL(v.ActionBase + "/simulate") } data-on:submit={ kit.SubmitForm } class="mt-4 flex flex-col gap-3">
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					@kit.Field(kit.FieldProps{Label: "Client (ID or identifier)", For: "sim-client"}) {
+						@kit.Input(kit.InputProps{ID: "sim-client", Name: "client", Value: v.SimInput.Client, Placeholder: "acme or clt_..."})
+					}
+					@kit.Field(kit.FieldProps{Label: "Principal", For: "sim-principal"}) {
+						@kit.Input(kit.InputProps{ID: "sim-principal", Name: "principal", Value: v.SimInput.Principal, Placeholder: "prn_..."})
+					}
+					@kit.Field(kit.FieldProps{Label: "Principal Kind", For: "sim-kind"}) {
+						@kit.Input(kit.InputProps{ID: "sim-kind", Name: "principalKind", Value: v.SimInput.PrincipalKind, Placeholder: "USER, SERVICE, or FIELD_WORKER"})
+					}
+					@kit.Field(kit.FieldProps{Label: "Tier", For: "sim-tier"}) {
+						@kit.Input(kit.InputProps{ID: "sim-tier", Name: "tier", Value: v.SimInput.Tier, Placeholder: "ANCHOR, PARTNER, or CLIENT"})
+					}
+					@kit.Field(kit.FieldProps{Label: "Roles (comma-separated)", For: "sim-roles"}) {
+						@kit.Input(kit.InputProps{ID: "sim-roles", Name: "roles", Value: v.SimInput.Roles, Placeholder: "app:admin, app:supervisor"})
+					}
+				</div>
+				@kit.Field(kit.FieldProps{Label: "Attributes (one key=value per line)", For: "sim-attrs"}) {
+					@kit.Textarea(kit.TextareaProps{ID: "sim-attrs", Name: "attrs", Value: v.SimInput.Attrs, Rows: 3, Placeholder: "site=jhb\nregistryVersion=1.4.0", Class: "font-mono text-[13px]"})
+				}
+				<div>
+					@kit.Button(kit.ButtonProps{Type: "submit", Variant: kit.ButtonOutline, Size: kit.ButtonSm, Icon: "play"}) {
+						Evaluate
+					}
+				</div>
+			</form>
+			@flagSimResultC(v.SimResult)
+		</details>
+	</div>
+}
+
+templ flagSimResultC(res flagSimResult) {
+	<div id={ flagSimResultID } class="mt-3">
+		if res.Ran {
+			<div class="rounded border border-border bg-muted/40 p-3 text-sm">
+				<span class="text-muted-foreground">Result:</span>
+				<code class="ml-1.5 fc-mono-chip font-semibold">{ res.Value }</code>
+				<span class="ml-3 text-muted-foreground">Reason:</span>
+				<span class="ml-1">
+					@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: res.Reason})
+				</span>
+				if res.RuleID != "" {
+					<span class="ml-3 text-muted-foreground">Rule:</span>
+					<code class="ml-1 fc-mono-chip">{ res.RuleID }</code>
+				}
+			</div>
+		}
+	</div>
+}
+
+func flagOverridesEmpty(n int) *kit.EmptyStateProps {
+	if n > 0 {
+		return nil
+	}
+	return &kit.EmptyStateProps{Message: "No per-client overrides configured", Status: true}
+}

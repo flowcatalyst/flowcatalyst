@@ -181,6 +181,13 @@ const (
 
 	flashIngSetReapplied = "ingestion-set-reapplied"
 	flashIngSetReleased  = "ingestion-set-released"
+
+	flashFlagUpdated         = "flag-updated"
+	flashFlagKilled          = "flag-killed"
+	flashFlagRestored        = "flag-restored"
+	flashFlagOverrideSet     = "flag-override-set"
+	flashFlagOverrideDeleted = "flag-override-deleted"
+	flashFlagDeleted         = "flag-deleted"
 )
 
 // The ingestions page's keys.
@@ -432,6 +439,13 @@ var FlashMessages = map[string]kit.FlashMessageProps{
 	flashDjdCreated: success("Descriptor added"),
 	flashDjdUpdated: success("Descriptor updated"),
 	flashDjdDeleted: success("Descriptor deleted"),
+
+	flashFlagUpdated:         success("Feature flag updated"),
+	flashFlagKilled:          {Kind: kit.FlashWarn, Summary: "Kill switch activated", Detail: "Flag is now killed across all clients"},
+	flashFlagRestored:        success("Kill switch cleared"),
+	flashFlagOverrideSet:     success("Client override saved"),
+	flashFlagOverrideDeleted: success("Client override removed"),
+	flashFlagDeleted:         success("Orphaned feature flag deleted"),
 
 	// The Datastar answers of the sets name the set and the apply; a flash key
 	// after a native post carries no request text.

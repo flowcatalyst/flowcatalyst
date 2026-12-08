@@ -34,6 +34,7 @@ use FlowCatalyst\Exceptions\AuthenticationException;
 use FlowCatalyst\Exceptions\FlowCatalystException;
 use FlowCatalyst\Exceptions\OutcomeUnknownException;
 use FlowCatalyst\Exceptions\ValidationException;
+use FlowCatalyst\Flags\FeatureFlagsClient;
 use FlowCatalyst\Generated\Client as GeneratedClient;
 use FlowCatalyst\Sync\DefinitionSynchronizer;
 use GuzzleHttp\Client;
@@ -77,6 +78,7 @@ class FlowCatalystClient
     private ?FieldDevices $fieldDevices = null;
     private ?FieldPolicies $fieldPolicies = null;
     private ?FieldTokens $fieldTokens = null;
+    private ?FeatureFlagsClient $featureFlags = null;
 
     /**
      * Create a new FlowCatalyst client.
@@ -664,6 +666,63 @@ class FlowCatalystClient
         }
 
         return $data;
+    }
+
+    /**
+     * Get the Feature Flags client (cached ETag snapshots, local deterministic
+     * evaluation, sync, and delegated client overrides).
+     */
+    public function featureFlags(?string $appCode = null): FeatureFlagsClient
+    {
+        if ($appCode !== null) {
+            return new FeatureFlagsClient($this, $appCode);
+        }
+
+        return $this->featureFlags ??= new FeatureFlagsClient($this);
+    }
+
+    /**
+     * Make a conditional GET request with an optional If-None-Match header.
+     *
+     * @return array{notModified: bool, etag: ?string, data: array<string, mixed>}
+     */
+    public function getConditional(string $endpoint, ?string $ifNoneMatch = null): array
+    {
+        $canRefreshToken = $this->tokenProvider instanceof OidcTokenManager;
+        $token = $this->tokenProvider->getAccessToken();
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $headers = [
+                'Authorization' => "Bearer {$token}",
+                'Accept' => 'application/json',
+            ];
+            if ($ifNoneMatch !== null && $ifNoneMatch !== '') {
+                $headers['If-None-Match'] = $ifNoneMatch;
+            }
+            try {
+                $response = $this->httpClient->request('GET', $endpoint, ['headers' => $headers]);
+            } catch (GuzzleException $e) {
+                throw new FlowCatalystException('Request failed: ' . $e->getMessage(), (int) $e->getCode(), $e);
+            }
+            $status = $response->getStatusCode();
+            if ($status === 401 && $canRefreshToken && $attempt === 0) {
+                $token = $this->tokenProvider->refreshToken();
+                continue;
+            }
+            $etagHeader = $response->getHeaderLine('ETag');
+            $etag = $etagHeader !== '' ? $etagHeader : null;
+            if ($status === 304) {
+                return ['notModified' => true, 'etag' => $etag, 'data' => []];
+            }
+
+            return [
+                'notModified' => false,
+                'etag' => $etag,
+                'data' => $this->handleResponse($response),
+            ];
+        }
+
+        throw AuthenticationException::tokenExpired();
     }
 
     /**

@@ -343,3 +343,46 @@ type DocDefinition struct {
 func MakeDoc(slug, content string) DocDefinition { return DocDefinition{Slug: slug, Content: content} }
 
 func (d DocDefinition) WithTitle(t string) DocDefinition { d.Title = t; return d }
+
+// FlagDefinition declares one code-owned feature flag (strictly BOOL or closed ENUM).
+type FlagDefinition struct {
+	Key            string
+	ValueType      string
+	AllowedValues  []string
+	DefaultValue   any
+	Description    string
+	Lifecycle      string
+	Governance     string
+	ExposeToClient bool
+	ReviewAfter    string
+}
+
+// MakeBoolFlag starts a boolean FlagDefinition with key and code default.
+func MakeBoolFlag(key string, defaultValue bool) FlagDefinition {
+	return FlagDefinition{
+		Key:          key,
+		ValueType:    "BOOL",
+		DefaultValue: defaultValue,
+	}
+}
+
+// MakeEnumFlag starts a closed-enum FlagDefinition with key, code default, and
+// the complete allowed variant set.
+func MakeEnumFlag(key, defaultValue string, allowed ...string) FlagDefinition {
+	return FlagDefinition{
+		Key:           key,
+		ValueType:     "ENUM",
+		AllowedValues: append([]string(nil), allowed...),
+		DefaultValue:  defaultValue,
+	}
+}
+
+func (f FlagDefinition) WithDescription(d string) FlagDefinition { f.Description = d; return f }
+func (f FlagDefinition) WithLifecycle(l string) FlagDefinition   { f.Lifecycle = l; return f }
+func (f FlagDefinition) WithGovernance(g string) FlagDefinition  { f.Governance = g; return f }
+func (f FlagDefinition) ExposeToClientEnabled() FlagDefinition   { f.ExposeToClient = true; return f }
+
+func (f FlagDefinition) WithReviewAfter(isoDate string) FlagDefinition {
+	f.ReviewAfter = isoDate
+	return f
+}
