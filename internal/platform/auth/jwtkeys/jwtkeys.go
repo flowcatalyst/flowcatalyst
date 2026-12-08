@@ -9,7 +9,7 @@
 //	RS256      RSA PKCS#1 v1.5 + SHA-256. The default for every token.
 //	EdDSA      Ed25519 (RFC 8037). Small, fast; not affected by advances in
 //	           factoring. Opt-in per OAuth client for ID tokens.
-//	ML-DSA-65  FIPS 204 (RFC 9802). Quantum-resistant. Opt-in per client.
+//	ML-DSA-65  FIPS 204 (RFC 9964). Quantum-resistant. Opt-in per client.
 //	HS256      HMAC-SHA-256. Session cookies only: verified by the platform
 //	           alone, so no public key is needed, and a 256-bit HMAC key is
 //	           unaffected by factoring and by quantum computers.
@@ -230,7 +230,7 @@ type JWK struct {
 	// OKP (Ed25519)
 	Crv string `json:"crv,omitempty"`
 	X   string `json:"x,omitempty"`
-	// AKP (ML-DSA, RFC 9802)
+	// AKP (ML-DSA, RFC 9964)
 	Pub string `json:"pub,omitempty"`
 }
 
@@ -273,7 +273,7 @@ func Thumbprint(pub any) (string, error) {
 			X   string `json:"x"`
 		}{j.Crv, j.Kty, j.X}
 	case "AKP":
-		// RFC 9802: alg, kty, pub.
+		// RFC 9964: alg, kty, pub.
 		members = struct {
 			Alg string `json:"alg"`
 			Kty string `json:"kty"`

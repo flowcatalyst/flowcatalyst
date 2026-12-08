@@ -195,10 +195,15 @@ re-spellings every field verifier must refuse (a token as `malformed`, a proof a
 **Signing algorithms and keys.** Keys live in the platform's rotating keyring
 (docs/jwt-signing-keys.md); every token names its key in the `kid` header.
 
-- Access tokens: `RS256` (or `EdDSA` with `FC_JWT_ACCESS_TOKEN_ALG=EdDSA`). Field tokens and client
-  assertions: `RS256` always.
+- Access tokens: the OAuth client's `access_token_signed_response_alg` (`RS256` or `ML-DSA-65`, the
+  latter only with `FC_JWT_MLDSA_ENABLED=true`, else `SIGNING_ALG_NOT_ENABLED`; no `EdDSA`) when set, else the platform default (`FC_JWT_ACCESS_TOKEN_ALG`: `RS256` unless an operator sets `EdDSA` or `ML-DSA-65`).
+  A client set to `ML-DSA-65` on a server with no ML-DSA key gets `server_error` from `/oauth/token`,
+  never an RS256 token; its tokens are about 5 KB. Tokens minted with no client in hand (the dashboard
+  client switch, `/auth/refresh`, developer credentials, the service-account admin token mint) use the
+  platform default. Field tokens and client assertions: `RS256` always. The platform verifies RS256,
+  EdDSA and ML-DSA-65 on an API bearer; the token classes per transport are unchanged.
 - ID tokens: the OAuth client's `id_token_signed_response_alg`, which is `RS256` (default), `EdDSA`
-  (Ed25519, RFC 8037) or `ML-DSA-65` (FIPS 204, in JOSE as RFC 9802: pure ML-DSA over the JWS signing
+  (Ed25519, RFC 8037) or `ML-DSA-65` (FIPS 204, in JOSE as RFC 9964: pure ML-DSA over the JWS signing
   input, empty context; a 3309-byte signature, about 4.4 KB as base64url). A client set to an
   algorithm the server holds no key for gets `server_error` from `/oauth/token`, never an RS256 token.
 - Session cookies: `HS256` with a keyring kid, verified by the platform only. Cookies minted before the
@@ -206,10 +211,11 @@ re-spellings every field verifier must refuse (a token as `malformed`, a proof a
 
 JWKS is served at `/.well-known/jwks.json`: every PENDING, ACTIVE and RETIRED public key, RSA
 (`kty=RSA`, `n`, `e`), then Ed25519 (`kty=OKP`, `crv=Ed25519`, `x`), then ML-DSA (`kty=AKP`,
-`alg=ML-DSA-65`, `pub` = the raw 1952-byte public key, base64url). A key appears before it signs (a day
+`alg=ML-DSA-65`, `pub` = the raw 1952-byte public key, base64url; present only with
+`FC_JWT_MLDSA_ENABLED=true`, which defaults to off). A key appears before it signs (a day
 ahead) and stays after it stops (until every token it signed has expired); a verifier that sees an
 unknown `kid` should refetch. Discovery's `id_token_signing_alg_values_supported` lists the algorithms
-the server holds keys for. Generated keys' kids are RFC 7638 thumbprints; a key adopted from
+the server holds keys for, and `access_token_signing_alg_values_supported` the ones access tokens can be signed with. Generated keys' kids are RFC 7638 thumbprints; a key adopted from
 configuration keeps its earlier kid (the first 16 bytes of SHA-256 over its canonical PKIX PEM).
 One key is published once, under one kid. The `client_credentials` grant at
 `/oauth/token` returns `Cache-Control: no-store` and

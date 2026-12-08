@@ -17,6 +17,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/mcp"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/netguard"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/appupdate"
+	platformauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/credentialpublish"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function"
@@ -281,10 +282,18 @@ type EnvCfg struct {
 	// JWTMLDSAPreviousPublicKey (FLOWCATALYST_JWT_MLDSA_PREVIOUS_PUBLIC_KEY)
 	// is the retired ML-DSA public key published during a rotation.
 	JWTMLDSAPreviousPublicKey string
-	// JWTAccessTokenAlg (FC_JWT_ACCESS_TOKEN_ALG) is the algorithm access
-	// tokens are minted with: RS256 (default) or EdDSA. Platform verifiers
-	// accept both; switch only once every SDK that verifies your access
-	// tokens supports EdDSA.
+	// JWTMLDSAEnabled (FC_JWT_MLDSA_ENABLED, default false) turns ML-DSA-65
+	// on for this deployment. Off, no ML-DSA-65 key is generated, loaded,
+	// published or advertised, a configured ML-DSA key is ignored, and an
+	// OAuth client cannot be set to ML-DSA-65; rows already in
+	// jwt_signing_keys are left as they are. On, the keyring keeps an
+	// ML-DSA-65 key (or the configured one is loaded).
+	JWTMLDSAEnabled bool
+	// JWTAccessTokenAlg (FC_JWT_ACCESS_TOKEN_ALG) is the platform default
+	// algorithm for access tokens: RS256 (default), EdDSA or ML-DSA-65. An
+	// OAuth client's access_token_signed_response_alg overrides it. Platform
+	// verifiers accept all three; switch only once every SDK that verifies
+	// your access tokens supports the algorithm. Any other value stops startup.
 	JWTAccessTokenAlg string
 
 	// MCP — the read-only MCP server proxies into the platform. URL is
@@ -616,6 +625,7 @@ func LoadEnv() EnvCfg {
 		JWTPreviousPublicKey:      normalizedPreviousPublicKey(),
 		JWTMLDSAKeyPath:           os.Getenv("FC_JWT_MLDSA_KEY_PATH"),
 		JWTMLDSAPreviousPublicKey: normalizedPEMEnv("FLOWCATALYST_JWT_MLDSA_PREVIOUS_PUBLIC_KEY"),
+		JWTMLDSAEnabled:           envBool("FC_JWT_MLDSA_ENABLED", false),
 		JWTAccessTokenAlg:         os.Getenv("FC_JWT_ACCESS_TOKEN_ALG"),
 		AuthAllowTestHeaders:      envBool("FC_AUTH_ALLOW_TEST_HEADERS", false),
 
@@ -1093,3 +1103,12 @@ func (c EnvCfg) CheckMCPListen() error {
 	}
 	return mcp.CheckHTTPBind(net.JoinHostPort(c.MCPBind, strconv.Itoa(c.MCPPort)), c.MCPAuthToken)
 }
+
+// SigningAlgs are the optional signing algorithms this deployment has turned on.
+func (c EnvCfg) SigningAlgs() platformauth.SigningAlgs {
+	return platformauth.SigningAlgs{MLDSA65: c.JWTMLDSAEnabled}
+}
+
+// MLDSAEnabledFromEnv reads FC_JWT_MLDSA_ENABLED, for commands that do not
+// load the whole EnvCfg (fc-server signing-keys).
+func MLDSAEnabledFromEnv() bool { return envBool("FC_JWT_MLDSA_ENABLED", false) }

@@ -281,6 +281,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Enc:               svcs.encSvc,
 			CredentialPublish: cfg.CredentialPublish,
 			Publications:      repos.credentialPublishRepo,
+			SigningAlgs:       cfg.SigningAlgs(),
 		})
 
 		// OAuth provider routes (all hand-rolled: authservice + encryption)

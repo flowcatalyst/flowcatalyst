@@ -81,7 +81,7 @@ func TestEnsurePortalUser_SSODomainGetsNoPassword(t *testing.T) {
 	tenantID := clientEv.ClientID
 
 	// The client's portal OAuth client — the invite's derived portal origin.
-	_, err = usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	_, err = usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName: "Ensure SSO Portal", ClientType: "PUBLIC",
 			RedirectURIs: []string{"https://portal.ensure-sso.test/cb"},

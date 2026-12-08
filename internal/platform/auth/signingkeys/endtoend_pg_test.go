@@ -117,3 +117,43 @@ func TestPlatformTokensOverTheKeyring(t *testing.T) {
 	assert.NotEqual(t, legacy.KID, header(t, at2)["kid"])
 	assert.Len(t, svc.AllJWKSKeys(), 4, "the retired RSA key stays published")
 }
+
+// A client set to ML-DSA-65 gets an access token signed by the keyring's ACTIVE
+// ML-DSA key, after a rotation as before; the platform's bearer path accepts it.
+func TestMLDSAAccessTokenOverTheKeyring(t *testing.T) {
+	legacy, err := jwtkeys.Generate(jwtkeys.RS256)
+	require.NoError(t, err)
+	legacy.KID = jwtkeys.LegacyRSAKeyID(legacy.Public.(*rsa.PublicKey))
+	r := newRig(t, map[string]jwtkeys.Key{jwtkeys.RS256: legacy})
+	r.tick(t)
+
+	prov, err := provider.NewProvider(provider.Config{
+		Issuer: iss, Audience: iss, Keys: r.ring, SessionAlg: jwtkeys.HS256,
+		AcceptAlgs: []string{jwtkeys.HS256, jwtkeys.RS256, jwtkeys.EdDSA, jwtkeys.MLDSA65},
+	}, nil, nil)
+	require.NoError(t, err)
+	cfg := authservice.DefaultConfig()
+	cfg.Issuer, cfg.Audience = iss, iss
+	svc := authservice.NewWithKeys(cfg, r.ring, jwtkeys.RS256)
+	p := principal.NewUser("u@example.com", principal.ScopeAnchor)
+	ctx := context.Background()
+
+	assert.Equal(t, []string{"RS256", "ML-DSA-65"}, svc.AccessTokenSigningAlgs(), "EdDSA is not offered")
+
+	for range 2 {
+		at, err := svc.GenerateAccessTokenWithScopeFor(p, []string{"platform:iam:role:view"}, "clt_x", jwtkeys.MLDSA65)
+		require.NoError(t, err)
+		h := header(t, at)
+		assert.Equal(t, "ML-DSA-65", h["alg"])
+		assert.Equal(t, r.signingKID(t, jwtkeys.MLDSA65), h["kid"], "the ACTIVE ML-DSA key")
+		_, err = svc.ValidateToken(at)
+		require.NoError(t, err)
+		c, err := prov.ValidateSessionToken(ctx, at)
+		require.NoError(t, err)
+		assert.True(t, sessiontoken.IsAPIBearer(c))
+
+		_, err = r.rot.RotateNow(ctx, jwtkeys.MLDSA65, true)
+		require.NoError(t, err)
+		require.NoError(t, r.ring.Reload(ctx))
+	}
+}

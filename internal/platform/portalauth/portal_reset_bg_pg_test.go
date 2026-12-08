@@ -73,7 +73,7 @@ func TestPortalForgotPassword_MailIsSentOffTheRequestPath(t *testing.T) {
 	require.NoError(t, err)
 	tenantID := clientEv.ClientID
 	redirect := "https://" + tag + ".flow.test/cb"
-	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName: "Portal BG App " + tag, ClientType: "PUBLIC",
 			RedirectURIs: []string{redirect},

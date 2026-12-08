@@ -563,7 +563,7 @@ func TestPortalSubjectTokens(t *testing.T) {
 	svc := newRS256(t)
 	sub := PortalSubject{ID: "ptu_ABC123", Name: "Pat Portal", Email: "pat@example.test", UpdatedAt: time.Unix(1_700_000_000, 0)}
 
-	access, err := svc.GeneratePortalAccessToken(sub, "oauth-client")
+	access, err := svc.GeneratePortalAccessToken(sub, "oauth-client", "")
 	if err != nil {
 		t.Fatalf("access token: %v", err)
 	}

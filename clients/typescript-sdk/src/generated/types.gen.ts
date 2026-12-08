@@ -1783,6 +1783,10 @@ export type CreateOAuthClientRequest = {
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
+    /**
+     * Algorithm that signs access tokens issued to this client. Omitted = the platform default (FC_JWT_ACCESS_TOKEN_ALG, RS256 unless overridden); ML-DSA-65 is post-quantum (FIPS 204). Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     */
+    accessTokenSignedResponseAlg?: 'RS256' | 'ML-DSA-65';
     allowedOrigins?: Array<string>;
     apiAccess?: boolean;
     applicationIds?: Array<string>;
@@ -1811,7 +1815,7 @@ export type CreateOAuthClientRequest = {
      */
     publishCredentials?: boolean;
     redirectUris?: Array<string>;
-    [key: string]: unknown | string | Array<string> | boolean | Array<string> | Array<string> | Array<string> | 'RS256' | 'EdDSA' | 'ML-DSA-65' | Array<string> | Array<string> | undefined;
+    [key: string]: unknown | string | 'RS256' | 'ML-DSA-65' | Array<string> | boolean | Array<string> | Array<string> | Array<string> | 'RS256' | 'EdDSA' | 'ML-DSA-65' | Array<string> | Array<string> | undefined;
 };
 
 export type CreateOAuthClientResponse = {
@@ -4678,6 +4682,10 @@ export type OAuthClientResponse = {
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
+    /**
+     * Algorithm that signs access tokens issued to this client; absent = the platform default.
+     */
+    accessTokenSignedResponseAlg?: 'RS256' | 'ML-DSA-65';
     active: boolean;
     allowedOrigins: Array<string>;
     apiAccess: boolean;
@@ -7922,6 +7930,10 @@ export type UpdateOAuthClientRequest = {
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
+    /**
+     * Algorithm that signs access tokens issued to this client: RS256 or ML-DSA-65. Empty string resets to the platform default; omitted keeps the current value. Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     */
+    accessTokenSignedResponseAlg?: string;
     allowedOrigins?: Array<string>;
     apiAccess?: boolean;
     applicationIds?: Array<string>;
@@ -9331,6 +9343,10 @@ export type CreateMappingRequestWritable = {
 };
 
 export type CreateOAuthClientRequestWritable = {
+    /**
+     * Algorithm that signs access tokens issued to this client. Omitted = the platform default (FC_JWT_ACCESS_TOKEN_ALG, RS256 unless overridden); ML-DSA-65 is post-quantum (FIPS 204). Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     */
+    accessTokenSignedResponseAlg?: 'RS256' | 'ML-DSA-65';
     allowedOrigins?: Array<string>;
     apiAccess?: boolean;
     applicationIds?: Array<string>;
@@ -9359,7 +9375,7 @@ export type CreateOAuthClientRequestWritable = {
      */
     publishCredentials?: boolean;
     redirectUris?: Array<string>;
-    [key: string]: unknown | Array<string> | boolean | Array<string> | string | Array<string> | Array<string> | 'RS256' | 'EdDSA' | 'ML-DSA-65' | Array<string> | Array<string> | undefined;
+    [key: string]: unknown | 'RS256' | 'ML-DSA-65' | Array<string> | boolean | Array<string> | string | Array<string> | Array<string> | 'RS256' | 'EdDSA' | 'ML-DSA-65' | Array<string> | Array<string> | undefined;
 };
 
 export type CreateOAuthClientResponseWritable = {
@@ -10797,6 +10813,10 @@ export type OAuthClientListResponseWritable = {
 };
 
 export type OAuthClientResponseWritable = {
+    /**
+     * Algorithm that signs access tokens issued to this client; absent = the platform default.
+     */
+    accessTokenSignedResponseAlg?: 'RS256' | 'ML-DSA-65';
     active: boolean;
     allowedOrigins: Array<string>;
     apiAccess: boolean;
@@ -12701,6 +12721,10 @@ export type UpdateMappingRequestWritable = {
 };
 
 export type UpdateOAuthClientRequestWritable = {
+    /**
+     * Algorithm that signs access tokens issued to this client: RS256 or ML-DSA-65. Empty string resets to the platform default; omitted keeps the current value. Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     */
+    accessTokenSignedResponseAlg?: string;
     allowedOrigins?: Array<string>;
     apiAccess?: boolean;
     applicationIds?: Array<string>;
@@ -12716,7 +12740,7 @@ export type UpdateOAuthClientRequestWritable = {
     portalClientId?: string;
     postLogoutRedirectUris?: Array<string>;
     redirectUris?: Array<string>;
-    [key: string]: unknown | Array<string> | boolean | Array<string> | string | Array<string> | Array<string> | Array<string> | Array<string> | undefined;
+    [key: string]: unknown | string | Array<string> | boolean | Array<string> | Array<string> | Array<string> | Array<string> | Array<string> | undefined;
 };
 
 export type UpdatePortalAppRequestWritable = {

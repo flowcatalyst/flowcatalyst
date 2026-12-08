@@ -51,7 +51,7 @@ func TestPortalPasswordJourney(t *testing.T) {
 		clientops.CreateCommand{Name: "Portal Flow Co", Identifier: "portal-flow-co"}, testpg.TestEC())
 	require.NoError(t, err)
 	tenantID := clientEv.ClientID
-	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName:     "Portal Flow App",
 			ClientType:     "PUBLIC",
@@ -136,7 +136,7 @@ func TestPortalAuthorizeRefusesNonPortalClient(t *testing.T) {
 	authRepo := platformauth.NewRepository(pool)
 	uow := testpg.NewUoW(t)
 
-	ev, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	ev, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName:   "Ordinary App",
 			ClientType:   "PUBLIC",
@@ -168,7 +168,7 @@ func TestPortalLoginRefusesSuspendedIdentity(t *testing.T) {
 		clientops.CreateCommand{Name: "Portal Susp Co", Identifier: "portal-susp-co"}, testpg.TestEC())
 	require.NoError(t, err)
 	tenantID := clientEv.ClientID
-	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName: "Portal Susp App", ClientType: "PUBLIC",
 			RedirectURIs: []string{"https://susp.flow.test/cb"},
@@ -242,7 +242,7 @@ func TestPortalForgotPassword(t *testing.T) {
 		clientops.CreateCommand{Name: "Portal Reset Co", Identifier: "portal-reset-co"}, testpg.TestEC())
 	require.NoError(t, err)
 	tenantID := clientEv.ClientID
-	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName: "Portal Reset App", ClientType: "PUBLIC",
 			RedirectURIs: []string{"https://reset.flow.test/auth/callback"},
@@ -302,7 +302,7 @@ func TestPortalSSODomainEnforcement(t *testing.T) {
 		clientops.CreateCommand{Name: "Portal SSO Co", Identifier: "portal-sso-co"}, testpg.TestEC())
 	require.NoError(t, err)
 	tenantID := clientEv.ClientID
-	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName: "Portal SSO App", ClientType: "PUBLIC",
 			RedirectURIs: []string{"https://sso.flow.test/cb"},

@@ -75,6 +75,12 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if err := authservice.CheckAccessTokenAlg(cfg.JWTAccessTokenAlg); err != nil {
+		return nil, nil, nil, fmt.Errorf("FC_JWT_ACCESS_TOKEN_ALG: %w", err)
+	}
+	if cfg.JWTAccessTokenAlg == jwtkeys.MLDSA65 && !cfg.JWTMLDSAEnabled {
+		return nil, nil, nil, errors.New("FC_JWT_ACCESS_TOKEN_ALG=ML-DSA-65 needs FC_JWT_MLDSA_ENABLED=true")
+	}
 	svcCfg := authservice.Config{
 		Issuer:   cfg.JWTIssuer,
 		Audience: cfg.JWTIssuer,
@@ -91,12 +97,19 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 	}
 
 	store := signingkeys.NewStore(pool, enc)
+	policy := signingkeys.DefaultPolicy(retireGrace(cfg))
 	ring := signingkeys.NewKeyring(store)
+	if !cfg.JWTMLDSAEnabled {
+		// ML-DSA-65 is off: no key of it is generated, loaded, published or
+		// advertised. Rows already in the table are left as they are.
+		policy = policy.Without(jwtkeys.MLDSA65)
+		ring = ring.WithAlgs(policy.Algs)
+	}
 	var rotator *signingkeys.Rotator
 	bootCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if rotate {
-		rotator = signingkeys.NewRotator(store, signingkeys.DefaultPolicy(retireGrace(cfg)), configuredImports(cfg))
+		rotator = signingkeys.NewRotator(store, policy, configuredImports(cfg))
 		rotator.OnEvent = auditSigningKeyEvent(audit.NewRepository(pool))
 		if err := rotator.Bootstrap(bootCtx); err != nil {
 			return nil, nil, nil, fmt.Errorf("signing keys: bootstrap: %w", err)
@@ -108,6 +121,10 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 		return nil, nil, nil, err
 	}
 
+	acceptAlgs := []string{jwtkeys.HS256, jwtkeys.RS256, jwtkeys.EdDSA}
+	if cfg.JWTMLDSAEnabled {
+		acceptAlgs = append(acceptAlgs, jwtkeys.MLDSA65)
+	}
 	authProvider, err := provider.NewProvider(provider.Config{
 		Issuer: cfg.JWTIssuer,
 		// Must match authservice's access-token `aud` so bearers it mints
@@ -118,7 +135,9 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 		SessionAlg: jwtkeys.HS256,
 		// HS256: session cookies of the release before opaque handles. RS256:
 		// bearers, and session cookies minted before the keyring. EdDSA: bearers once access tokens switch.
-		AcceptAlgs: []string{jwtkeys.HS256, jwtkeys.RS256, jwtkeys.EdDSA},
+		// ML-DSA-65: bearers of an OAuth client set to it
+		// (access_token_signed_response_alg).
+		AcceptAlgs: acceptAlgs,
 		Sessions:   sessionStore(pool),
 		HostCookie: platformmw.SessionCookiesSecure,
 	}, principals, roles)
@@ -144,8 +163,14 @@ func newConfigAuthCore(cfg EnvCfg, svcCfg authservice.Config, pool *pgxpool.Pool
 	signingKey := LoadSigningKeyOrEphemeral(cfg.JWTSigningKeyPath)
 	svcCfg.RSAPrivateKeyPEM = string(signingKey)
 	svcCfg.RSAPublicKeyPreviousPEM = cfg.JWTPreviousPublicKey
-	svcCfg.MLDSAPrivateKeyPEM = LoadMLDSAKey(cfg.JWTMLDSAKeyPath)
-	svcCfg.MLDSAPublicKeyPreviousPEM = cfg.JWTMLDSAPreviousPublicKey
+	acceptAlgs := []string{jwtkeys.RS256}
+	if cfg.JWTMLDSAEnabled {
+		svcCfg.MLDSAPrivateKeyPEM = LoadMLDSAKey(cfg.JWTMLDSAKeyPath)
+		svcCfg.MLDSAPublicKeyPreviousPEM = cfg.JWTMLDSAPreviousPublicKey
+		acceptAlgs = append(acceptAlgs, jwtkeys.MLDSA65)
+	} else if LoadMLDSAKey(cfg.JWTMLDSAKeyPath) != "" || cfg.JWTMLDSAPreviousPublicKey != "" {
+		slog.Warn("a configured ML-DSA-65 key is ignored because FC_JWT_MLDSA_ENABLED is not true")
+	}
 	keys, err := authservice.StaticKeys(svcCfg)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("authservice init: %w", err)
@@ -155,14 +180,20 @@ func newConfigAuthCore(cfg EnvCfg, svcCfg authservice.Config, pool *pgxpool.Pool
 		Audience:   cfg.JWTIssuer,
 		Keys:       keys,
 		SessionAlg: jwtkeys.RS256,
-		AcceptAlgs: []string{jwtkeys.RS256},
+		AcceptAlgs: acceptAlgs,
 		Sessions:   sessionStore(pool),
 		HostCookie: platformmw.SessionCookiesSecure,
 	}, principals, roles)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("auth provider init: %w", err)
 	}
-	return authProvider, authservice.NewWithKeys(svcCfg, keys, jwtkeys.RS256), nil, nil
+	svc := authservice.NewWithKeys(svcCfg, keys, jwtkeys.RS256)
+	// Configuration keys never change, so a default algorithm with no key is
+	// known now: refuse to start rather than fail every token request.
+	if !svc.CanSignAccessTokens() {
+		return nil, nil, nil, fmt.Errorf("FC_JWT_ACCESS_TOKEN_ALG=%s: no signing key of that algorithm is configured (FC_JWT_KEY_STORE=%s holds an RSA key and, when FC_JWT_MLDSA_ENABLED is true and one is configured, an ML-DSA key; the rotating keyring holds every enabled algorithm)", cfg.JWTAccessTokenAlg, KeyStoreConfig)
+	}
+	return authProvider, svc, nil, nil
 }
 
 // sessionStore is the server-side session record over pool (nil without a pool).

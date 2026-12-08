@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/signingkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/server"
@@ -62,7 +63,7 @@ func runSigningKeys(args []string, stdout, stderr io.Writer) int {
 	}
 	defer pool.Close()
 	store := signingkeys.NewStore(pool, enc)
-	rot := signingkeys.NewRotator(store, signingkeys.DefaultPolicy(0), nil)
+	rot := signingkeys.NewRotator(store, signingKeysPolicy(server.MLDSAEnabledFromEnv()), nil)
 	rot.OnEvent = server.SigningKeyAuditor(pool)
 
 	switch args[0] {
@@ -87,6 +88,10 @@ func runSigningKeys(args []string, stdout, stderr io.Writer) int {
 		immediate := fs.Bool("immediate", false, "sign with the new key now")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() > 0 || !slices.Contains(signingkeys.DefaultAlgs, *alg) {
 			return usage()
+		}
+		if err := checkRotateAlg(*alg, server.MLDSAEnabledFromEnv()); err != nil {
+			_, _ = fmt.Fprintf(stderr, "signing-keys: %v\n", err)
+			return 1
 		}
 		if enc == nil {
 			_, _ = fmt.Fprintln(stderr, "signing-keys: FLOWCATALYST_APP_KEY is not set")
@@ -118,6 +123,24 @@ func runSigningKeys(args []string, stdout, stderr io.Writer) int {
 	default:
 		return usage()
 	}
+}
+
+// signingKeysPolicy is the policy the rotator the CLI builds uses: the default
+// one, without ML-DSA-65 unless FC_JWT_MLDSA_ENABLED is true.
+func signingKeysPolicy(mldsaEnabled bool) signingkeys.Policy {
+	p := signingkeys.DefaultPolicy(0)
+	if !mldsaEnabled {
+		p = p.Without(jwtkeys.MLDSA65)
+	}
+	return p
+}
+
+// checkRotateAlg refuses to rotate ML-DSA-65 while it is not enabled.
+func checkRotateAlg(alg string, mldsaEnabled bool) error {
+	if alg == jwtkeys.MLDSA65 && !mldsaEnabled {
+		return errors.New("ML-DSA-65 is not enabled on this deployment: set FC_JWT_MLDSA_ENABLED=true to rotate it")
+	}
+	return nil
 }
 
 func ts(t *time.Time) string {

@@ -22,6 +22,12 @@ class CreateOAuthClientRequest implements AdditionalPropertiesInterface
      */
     protected $dollarSchema;
     /**
+     * Algorithm that signs access tokens issued to this client. Omitted = the platform default (FC_JWT_ACCESS_TOKEN_ALG, RS256 unless overridden); ML-DSA-65 is post-quantum (FIPS 204). Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     *
+     * @var string|null
+     */
+    protected $accessTokenSignedResponseAlg;
+    /**
      * @var list<string>|null
      */
     protected $allowedOrigins;
@@ -113,6 +119,28 @@ class CreateOAuthClientRequest implements AdditionalPropertiesInterface
     {
         $this->initialized['dollarSchema'] = true;
         $this->dollarSchema = $dollarSchema;
+        return $this;
+    }
+    /**
+     * Algorithm that signs access tokens issued to this client. Omitted = the platform default (FC_JWT_ACCESS_TOKEN_ALG, RS256 unless overridden); ML-DSA-65 is post-quantum (FIPS 204). Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     *
+     * @return string|null
+     */
+    public function getAccessTokenSignedResponseAlg(): ?string
+    {
+        return $this->accessTokenSignedResponseAlg;
+    }
+    /**
+     * Algorithm that signs access tokens issued to this client. Omitted = the platform default (FC_JWT_ACCESS_TOKEN_ALG, RS256 unless overridden); ML-DSA-65 is post-quantum (FIPS 204). Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     *
+     * @param string|null $accessTokenSignedResponseAlg
+     *
+     * @return self
+     */
+    public function setAccessTokenSignedResponseAlg(?string $accessTokenSignedResponseAlg): self
+    {
+        $this->initialized['accessTokenSignedResponseAlg'] = true;
+        $this->accessTokenSignedResponseAlg = $accessTokenSignedResponseAlg;
         return $this;
     }
     /**
@@ -421,6 +449,6 @@ class CreateOAuthClientRequest implements AdditionalPropertiesInterface
     }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'clientType' => ['clientType', 'getClientType', 'setClientType'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'idTokenSignedResponseAlg' => ['idTokenSignedResponseAlg', 'getIdTokenSignedResponseAlg', 'setIdTokenSignedResponseAlg'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'principalId' => ['principalId', 'getPrincipalId', 'setPrincipalId'], 'publishBasePath' => ['publishBasePath', 'getPublishBasePath', 'setPublishBasePath'], 'publishCredentials' => ['publishCredentials', 'getPublishCredentials', 'setPublishCredentials'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'accessTokenSignedResponseAlg' => ['accessTokenSignedResponseAlg', 'getAccessTokenSignedResponseAlg', 'setAccessTokenSignedResponseAlg'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'clientType' => ['clientType', 'getClientType', 'setClientType'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'idTokenSignedResponseAlg' => ['idTokenSignedResponseAlg', 'getIdTokenSignedResponseAlg', 'setIdTokenSignedResponseAlg'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'principalId' => ['principalId', 'getPrincipalId', 'setPrincipalId'], 'publishBasePath' => ['publishBasePath', 'getPublishBasePath', 'setPublishBasePath'], 'publishCredentials' => ['publishCredentials', 'getPublishCredentials', 'setPublishCredentials'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
     }
 }

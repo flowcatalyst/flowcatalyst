@@ -75,24 +75,29 @@ func (s *State) AuthorizationServerMetadata(w http.ResponseWriter, _ *http.Reque
 // code_challenge_methods is ["S256"] only (no "plain") — earlier documents
 // over-advertised both.
 type OIDCDiscoveryDocument struct {
-	Issuer                            string   `json:"issuer"`
-	AuthorizationEndpoint             string   `json:"authorization_endpoint"`
-	TokenEndpoint                     string   `json:"token_endpoint"`
-	UserinfoEndpoint                  string   `json:"userinfo_endpoint,omitempty"`
-	EndSessionEndpoint                string   `json:"end_session_endpoint,omitempty"`
-	IntrospectionEndpoint             string   `json:"introspection_endpoint,omitempty"`
-	RevocationEndpoint                string   `json:"revocation_endpoint,omitempty"`
-	JwksURI                           string   `json:"jwks_uri"`
-	ResponseTypesSupported            []string `json:"response_types_supported"`
-	SubjectTypesSupported             []string `json:"subject_types_supported"`
-	IDTokenSigningAlgValuesSupported  []string `json:"id_token_signing_alg_values_supported"`
-	ScopesSupported                   []string `json:"scopes_supported"`
-	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
-	GrantTypesSupported               []string `json:"grant_types_supported"`
-	ClaimsSupported                   []string `json:"claims_supported"`
-	CodeChallengeMethodsSupported     []string `json:"code_challenge_methods_supported"`
-	RequestParameterSupported         bool     `json:"request_parameter_supported"`
-	RequestURIParameterSupported      bool     `json:"request_uri_parameter_supported"`
+	Issuer                           string   `json:"issuer"`
+	AuthorizationEndpoint            string   `json:"authorization_endpoint"`
+	TokenEndpoint                    string   `json:"token_endpoint"`
+	UserinfoEndpoint                 string   `json:"userinfo_endpoint,omitempty"`
+	EndSessionEndpoint               string   `json:"end_session_endpoint,omitempty"`
+	IntrospectionEndpoint            string   `json:"introspection_endpoint,omitempty"`
+	RevocationEndpoint               string   `json:"revocation_endpoint,omitempty"`
+	JwksURI                          string   `json:"jwks_uri"`
+	ResponseTypesSupported           []string `json:"response_types_supported"`
+	SubjectTypesSupported            []string `json:"subject_types_supported"`
+	IDTokenSigningAlgValuesSupported []string `json:"id_token_signing_alg_values_supported"`
+	// AccessTokenSigningAlgValuesSupported lists the algorithms access tokens
+	// can be signed with: RS256, ML-DSA-65 when the keyring holds a key for it
+	// (an OAuth client opts in with access_token_signed_response_alg), and
+	// EdDSA only when FC_JWT_ACCESS_TOKEN_ALG selects it.
+	AccessTokenSigningAlgValuesSupported []string `json:"access_token_signing_alg_values_supported"`
+	ScopesSupported                      []string `json:"scopes_supported"`
+	TokenEndpointAuthMethodsSupported    []string `json:"token_endpoint_auth_methods_supported"`
+	GrantTypesSupported                  []string `json:"grant_types_supported"`
+	ClaimsSupported                      []string `json:"claims_supported"`
+	CodeChallengeMethodsSupported        []string `json:"code_challenge_methods_supported"`
+	RequestParameterSupported            bool     `json:"request_parameter_supported"`
+	RequestURIParameterSupported         bool     `json:"request_uri_parameter_supported"`
 	// AuthorizationResponseIssParameterSupported: every authorization response
 	// carries iss (RFC 9207).
 	AuthorizationResponseIssParameterSupported bool `json:"authorization_response_iss_parameter_supported"`
@@ -121,10 +126,11 @@ func (s *State) OpenIDConfiguration(w http.ResponseWriter, _ *http.Request) {
 		// try to verify RS256 signatures against an empty JWKS. ML-DSA-65
 		// (post-quantum) is listed when its key is configured; a client opts
 		// in with id_token_signed_response_alg, RS256 stays the default.
-		IDTokenSigningAlgValuesSupported:  s.Auth.IDTokenSigningAlgs(),
-		ScopesSupported:                   []string{"openid", "profile", "email", "offline_access"},
-		TokenEndpointAuthMethodsSupported: tokenEndpointAuthMethods,
-		GrantTypesSupported:               grantTypes,
+		IDTokenSigningAlgValuesSupported:     s.Auth.IDTokenSigningAlgs(),
+		AccessTokenSigningAlgValuesSupported: s.Auth.AccessTokenSigningAlgs(),
+		ScopesSupported:                      []string{"openid", "profile", "email", "offline_access"},
+		TokenEndpointAuthMethodsSupported:    tokenEndpointAuthMethods,
+		GrantTypesSupported:                  grantTypes,
 		ClaimsSupported: []string{
 			"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce",
 			"name", "email", "email_verified", "acr", "amr", "azp",
@@ -140,7 +146,7 @@ func (s *State) OpenIDConfiguration(w http.ResponseWriter, _ *http.Request) {
 }
 
 // JWK is one JSON Web Key: RSA (n, e), Ed25519 (kty OKP, crv, x) or ML-DSA
-// (kty AKP, pub — RFC 9802).
+// (kty AKP, pub — RFC 9964).
 type JWK = jwtkeys.JWK
 
 type JWKSResponse struct {

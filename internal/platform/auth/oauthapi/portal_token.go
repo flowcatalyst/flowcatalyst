@@ -68,8 +68,9 @@ func (s *State) redeemPortalCode(w http.ResponseWriter, r *http.Request, code *g
 	}
 	// Client-bound, like every other interactive identity token: azp lets
 	// /oauth/userinfo tell which relying party is asking.
-	accessToken, err := s.Auth.GeneratePortalAccessToken(synth, client.ClientID)
+	accessToken, err := s.Auth.GeneratePortalAccessToken(synth, client.ClientID, client.AccessTokenSignedResponseAlg)
 	if err != nil {
+		logUnavailableAccessTokenAlg(r.Context(), err, client.ClientID, client.AccessTokenSignedResponseAlg)
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 		return
 	}

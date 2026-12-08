@@ -22,6 +22,12 @@ class UpdateOAuthClientRequest implements AdditionalPropertiesInterface
      */
     protected $dollarSchema;
     /**
+     * Algorithm that signs access tokens issued to this client: RS256 or ML-DSA-65. Empty string resets to the platform default; omitted keeps the current value. Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     *
+     * @var string|null
+     */
+    protected $accessTokenSignedResponseAlg;
+    /**
      * @var list<string>|null
      */
     protected $allowedOrigins;
@@ -91,6 +97,28 @@ class UpdateOAuthClientRequest implements AdditionalPropertiesInterface
     {
         $this->initialized['dollarSchema'] = true;
         $this->dollarSchema = $dollarSchema;
+        return $this;
+    }
+    /**
+     * Algorithm that signs access tokens issued to this client: RS256 or ML-DSA-65. Empty string resets to the platform default; omitted keeps the current value. Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     *
+     * @return string|null
+     */
+    public function getAccessTokenSignedResponseAlg(): ?string
+    {
+        return $this->accessTokenSignedResponseAlg;
+    }
+    /**
+     * Algorithm that signs access tokens issued to this client: RS256 or ML-DSA-65. Empty string resets to the platform default; omitted keeps the current value. Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.
+     *
+     * @param string|null $accessTokenSignedResponseAlg
+     *
+     * @return self
+     */
+    public function setAccessTokenSignedResponseAlg(?string $accessTokenSignedResponseAlg): self
+    {
+        $this->initialized['accessTokenSignedResponseAlg'] = true;
+        $this->accessTokenSignedResponseAlg = $accessTokenSignedResponseAlg;
         return $this;
     }
     /**
@@ -315,6 +343,6 @@ class UpdateOAuthClientRequest implements AdditionalPropertiesInterface
     }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'idTokenSignedResponseAlg' => ['idTokenSignedResponseAlg', 'getIdTokenSignedResponseAlg', 'setIdTokenSignedResponseAlg'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'accessTokenSignedResponseAlg' => ['accessTokenSignedResponseAlg', 'getAccessTokenSignedResponseAlg', 'setAccessTokenSignedResponseAlg'], 'allowedOrigins' => ['allowedOrigins', 'getAllowedOrigins', 'setAllowedOrigins'], 'apiAccess' => ['apiAccess', 'getApiAccess', 'setApiAccess'], 'applicationIds' => ['applicationIds', 'getApplicationIds', 'setApplicationIds'], 'clientName' => ['clientName', 'getClientName', 'setClientName'], 'defaultScopes' => ['defaultScopes', 'getDefaultScopes', 'setDefaultScopes'], 'grantTypes' => ['grantTypes', 'getGrantTypes', 'setGrantTypes'], 'idTokenSignedResponseAlg' => ['idTokenSignedResponseAlg', 'getIdTokenSignedResponseAlg', 'setIdTokenSignedResponseAlg'], 'pkceRequired' => ['pkceRequired', 'getPkceRequired', 'setPkceRequired'], 'portalAppId' => ['portalAppId', 'getPortalAppId', 'setPortalAppId'], 'portalClientId' => ['portalClientId', 'getPortalClientId', 'setPortalClientId'], 'postLogoutRedirectUris' => ['postLogoutRedirectUris', 'getPostLogoutRedirectUris', 'setPostLogoutRedirectUris'], 'redirectUris' => ['redirectUris', 'getRedirectUris', 'setRedirectUris']];
     }
 }

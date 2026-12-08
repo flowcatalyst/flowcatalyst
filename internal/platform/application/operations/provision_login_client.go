@@ -73,7 +73,7 @@ func ProvisionLoginClient(ctx context.Context, uow *usecasepgx.UnitOfWork, apps 
 	}
 	// A login client is not published (credential publishing covers service
 	// accounts and stand-alone confidential clients), hence the zero config.
-	event, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(oauth, credentialpublish.Config{}), create, ec)
+	event, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(oauth, credentialpublish.Config{}, platformauth.SigningAlgs{}), create, ec)
 	if err != nil {
 		return ProvisionLoginClientResult{}, err
 	}

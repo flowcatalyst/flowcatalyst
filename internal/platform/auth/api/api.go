@@ -52,6 +52,9 @@ type State struct {
 	// credential-publication routes answer as if publishing were not configured.
 	CredentialPublish credentialpublish.Config
 	Publications      *credentialpublish.Repository
+	// SigningAlgs are the optional signing algorithms this deployment has on
+	// (FC_JWT_MLDSA_ENABLED); a client setting that names one that is off is refused.
+	SigningAlgs auth.SigningAlgs
 }
 
 // encryptOIDCSecretRef encrypts a plaintext OIDC client secret inline before
@@ -260,7 +263,7 @@ func (s *State) createOAuthClient(ctx context.Context, in *apicommon.In[CreateOA
 		return nil, err
 	}
 	ec := platformauth.NewExecutionContext(ctx)
-	event, err := usecaseop.Run(ctx, s.UoW, operations.CreateOAuthClient(s.Repo.OAuthClients, s.CredentialPublish), in.Body.toCommand(), ec)
+	event, err := usecaseop.Run(ctx, s.UoW, operations.CreateOAuthClient(s.Repo.OAuthClients, s.CredentialPublish, s.SigningAlgs), in.Body.toCommand(), ec)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +299,7 @@ func (s *State) updateOAuthClient(ctx context.Context, in *updateOAuthClientInpu
 		return nil, err
 	}
 	ec := platformauth.NewExecutionContext(ctx)
-	if _, err := usecaseop.Run(ctx, s.UoW, operations.UpdateOAuthClient(s.Repo.OAuthClients), in.Body.toCommand(in.ID), ec); err != nil {
+	if _, err := usecaseop.Run(ctx, s.UoW, operations.UpdateOAuthClient(s.Repo.OAuthClients, s.SigningAlgs), in.Body.toCommand(in.ID), ec); err != nil {
 		return nil, err
 	}
 	return &apicommon.Empty{}, nil

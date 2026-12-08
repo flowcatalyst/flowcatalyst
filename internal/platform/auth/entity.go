@@ -113,9 +113,13 @@ type OAuthClient struct {
 	MetadataDocument bool `json:"-"`
 	// IDTokenSignedResponseAlg is the algorithm that signs this client's ID tokens
 	// (oauth_clients.id_token_signed_response_alg). "" means RS256.
-	IDTokenSignedResponseAlg string    `json:"idTokenSignedResponseAlg,omitempty"`
-	CreatedAt                time.Time `json:"createdAt"`
-	UpdatedAt                time.Time `json:"updatedAt"`
+	IDTokenSignedResponseAlg string `json:"idTokenSignedResponseAlg,omitempty"`
+	// AccessTokenSignedResponseAlg is the algorithm that signs access tokens
+	// minted for this client (oauth_clients.access_token_signed_response_alg).
+	// "" means the platform default (FC_JWT_ACCESS_TOKEN_ALG).
+	AccessTokenSignedResponseAlg string    `json:"accessTokenSignedResponseAlg,omitempty"`
+	CreatedAt                    time.Time `json:"createdAt"`
+	UpdatedAt                    time.Time `json:"updatedAt"`
 	// Publish is the credential publishing the operation that changed this
 	// client wants queued; Persist hands it to credentialpublish.QueueInTx in the
 	// same transaction. Only the operations set it, so a loaded client saved
@@ -389,4 +393,38 @@ func ValidIDTokenSigningAlg(alg string) bool {
 		return true
 	}
 	return false
+}
+
+// Access-token signing algorithms an OAuth client may select
+// (access_token_signed_response_alg). Empty means the platform default.
+// EdDSA is deliberately not selectable per client.
+const (
+	AccessTokenAlgRS256   = "RS256"
+	AccessTokenAlgMLDSA65 = "ML-DSA-65"
+)
+
+// ValidAccessTokenSigningAlg reports whether alg is a selectable per-client
+// access-token signing algorithm ("" counts: it means the platform default).
+func ValidAccessTokenSigningAlg(alg string) bool {
+	switch alg {
+	case "", AccessTokenAlgRS256, AccessTokenAlgMLDSA65:
+		return true
+	}
+	return false
+}
+
+// SigningAlgs are the optional signing algorithms this deployment has turned
+// on (FC_JWT_MLDSA_ENABLED). The zero value is every optional algorithm off.
+type SigningAlgs struct {
+	// MLDSA65 is true when ML-DSA-65 keys exist, are published and may be
+	// selected by an OAuth client.
+	MLDSA65 bool
+}
+
+// Allows reports whether an OAuth client may select alg: every algorithm but
+// ML-DSA-65 always, ML-DSA-65 only when it is enabled. It does not check that
+// alg is a known algorithm (ValidIDTokenSigningAlg and
+// ValidAccessTokenSigningAlg do).
+func (a SigningAlgs) Allows(alg string) bool {
+	return alg != IDTokenAlgMLDSA65 || a.MLDSA65
 }

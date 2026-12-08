@@ -52,6 +52,12 @@ class OAuthClientResponseNormalizer implements DenormalizerInterface, Normalizer
         elseif (\array_key_exists('$schema', $data) && $data['$schema'] === null) {
             $object->setDollarSchema(null);
         }
+        if (\array_key_exists('accessTokenSignedResponseAlg', $data) && $data['accessTokenSignedResponseAlg'] !== null) {
+            $object->setAccessTokenSignedResponseAlg($data['accessTokenSignedResponseAlg']);
+        }
+        elseif (\array_key_exists('accessTokenSignedResponseAlg', $data) && $data['accessTokenSignedResponseAlg'] === null) {
+            $object->setAccessTokenSignedResponseAlg(null);
+        }
         if (\array_key_exists('active', $data) && $data['active'] !== null) {
             $object->setActive($data['active']);
         }
@@ -265,6 +271,9 @@ class OAuthClientResponseNormalizer implements DenormalizerInterface, Normalizer
     public function normalize(mixed $data, ?string $format = null, array $context = []): array|string|int|float|bool|\ArrayObject|null
     {
         $dataArray = [];
+        if ($data->isInitialized('accessTokenSignedResponseAlg') && null !== $data->getAccessTokenSignedResponseAlg()) {
+            $dataArray['accessTokenSignedResponseAlg'] = $data->getAccessTokenSignedResponseAlg();
+        }
         $dataArray['active'] = $data->getActive();
         $values = [];
         foreach ($data->getAllowedOrigins() as $value) {

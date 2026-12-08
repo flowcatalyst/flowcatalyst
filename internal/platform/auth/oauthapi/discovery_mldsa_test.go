@@ -60,7 +60,7 @@ func TestOpenIDConfigurationAdvertisesMLDSA(t *testing.T) {
 
 // An independent JOSE implementation (jwx, which the Go SDK verifies with)
 // must verify an ML-DSA-65 ID token against the served JWKS: proof the AKP key
-// and the JWS match RFC 9802 as someone else implemented it, not just as we read it.
+// and the JWS match RFC 9964 as someone else implemented it, not just as we read it.
 func TestMLDSAIDTokenVerifiesWithJWXAgainstServedJWKS(t *testing.T) {
 	s := mldsaState(t)
 	rec := httptest.NewRecorder()
@@ -115,5 +115,35 @@ func TestMintIDTokenHonoursClientAlg(t *testing.T) {
 	_, err := plain.mintIDToken(context.Background(), p, "clt_rp", &auth.OAuthClient{ClientID: "clt_rp", IDTokenSignedResponseAlg: auth.IDTokenAlgMLDSA65}, nil, time.Time{})
 	if !errors.Is(err, authservice.ErrSigningAlgUnavailable) {
 		t.Fatalf("err = %v, want ErrSigningAlgUnavailable", err)
+	}
+}
+
+// Discovery names the access-token algorithms the server can sign: RS256, plus
+// ML-DSA-65 only when the keyring holds a key for it. EdDSA is not offered.
+func TestOpenIDConfigurationAdvertisesAccessTokenAlgs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		s    *State
+		want []any
+	}{
+		"with an ML-DSA key": {mldsaState(t), []any{"RS256", "ML-DSA-65"}},
+		"RS256 only":         {testState(t), []any{"RS256"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			tc.s.OpenIDConfiguration(rec, httptest.NewRequest("GET", "/.well-known/openid-configuration", nil))
+			var doc map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := doc["access_token_signing_alg_values_supported"].([]any)
+			if len(got) != len(tc.want) {
+				t.Fatalf("access_token_signing_alg_values_supported = %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("access_token_signing_alg_values_supported = %v, want %v", got, tc.want)
+				}
+			}
+		})
 	}
 }

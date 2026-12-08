@@ -86,7 +86,7 @@ func TestUserinfoAnswersFromThePrincipal(t *testing.T) {
 	}
 
 	t.Run("identity token gets real roles, confined to the client's app", func(t *testing.T) {
-		tok, err := s.Auth.GenerateIdentityAccessTokenFor(p, client.ClientID)
+		tok, err := s.Auth.GenerateIdentityAccessTokenFor(p, client.ClientID, "")
 		require.NoError(t, err)
 		resp := call(t, tok)
 

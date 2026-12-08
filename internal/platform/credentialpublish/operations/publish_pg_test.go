@@ -82,7 +82,7 @@ func (f fixture) mustCreateAccount(cfg credentialpublish.Config, code string, pu
 }
 
 func (f fixture) createClient(cfg credentialpublish.Config, cmd authops.CreateOAuthClientCommand) (authops.OAuthClientCreated, error) {
-	return usecaseop.Run(testpg.AnchorCtx(), f.uow, authops.CreateOAuthClient(f.clients, cfg), cmd, testpg.TestEC())
+	return usecaseop.Run(testpg.AnchorCtx(), f.uow, authops.CreateOAuthClient(f.clients, cfg, platformauth.SigningAlgs{MLDSA65: true}), cmd, testpg.TestEC())
 }
 
 func (f fixture) rotate(rowID string) {

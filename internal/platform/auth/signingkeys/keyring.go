@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -20,7 +21,10 @@ const ReloadEvery = 30 * time.Second
 // concurrent use; Reload swaps in a new view atomically.
 type Keyring struct {
 	store *Store
-	view  atomic.Pointer[view]
+	// algs, when set, are the only algorithms loaded: a row of another
+	// algorithm neither signs, verifies nor is published.
+	algs []string
+	view atomic.Pointer[view]
 }
 
 type view struct {
@@ -30,6 +34,13 @@ type view struct {
 
 // NewKeyring builds an empty Keyring over store; call Reload before use.
 func NewKeyring(store *Store) *Keyring { return &Keyring{store: store} }
+
+// WithAlgs limits the keyring to algs; call it before Reload. Rows of any
+// other algorithm stay in the table untouched but are not loaded.
+func (k *Keyring) WithAlgs(algs []string) *Keyring {
+	k.algs = slices.Clone(algs)
+	return k
+}
 
 // Reload re-reads the table. A key that does not open (a corrupt row, an app
 // key that cannot open it) is skipped with an error log rather than taking the
@@ -42,6 +53,9 @@ func (k *Keyring) Reload(ctx context.Context) error {
 	}
 	v := &view{signing: map[string]jwtkeys.Key{}}
 	for _, r := range recs {
+		if k.algs != nil && !slices.Contains(k.algs, r.Alg) {
+			continue
+		}
 		key, err := k.store.Open(r, r.Status == StatusActive)
 		if err != nil && r.Status == StatusActive && r.Alg != jwtkeys.HS256 {
 			// Its private half does not open: keep verifying (and publishing)

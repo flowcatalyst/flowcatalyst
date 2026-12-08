@@ -84,7 +84,10 @@ type OAuthClients struct {
 	// account a linked client is published with.
 	Publish  CredentialPublishing
 	Accounts ServiceAccountStore
-	Shell    *shell.Shell
+	// SigningAlgs are the optional signing algorithms this deployment has on
+	// (FC_JWT_MLDSA_ENABLED); the algorithm selects offer only those.
+	SigningAlgs platformauth.SigningAlgs
+	Shell       *shell.Shell
 }
 
 const (
@@ -415,6 +418,7 @@ type ocDetail struct {
 	Grants, Scopes           []string
 	PKCE                     bool
 	IDTokenAlg               string
+	AccessTokenAlg           string
 	Apps                     []string
 	PortalOwner              string
 	// PortalApp is the linked app's name and code, or its id when the app
@@ -461,7 +465,7 @@ func (h *OAuthClients) detailOf(ctx context.Context, ac *auth.AuthContext, c *pl
 	d := ocDetail{
 		ID: c.ID, Name: c.ClientName, ClientID: c.ClientID, Type: string(c.ClientType), Active: c.Active,
 		Redirects: c.RedirectURIs, PostLogout: c.PostLogoutRedirectURIs, Origins: c.AllowedOrigins,
-		Grants: c.GrantTypes, Scopes: c.Scopes, PKCE: c.PKCERequired, APIAccess: c.APIAccess, IDTokenAlg: ocAlgSelected(c.IDTokenSignedResponseAlg),
+		Grants: c.GrantTypes, Scopes: c.Scopes, PKCE: c.PKCERequired, APIAccess: c.APIAccess, IDTokenAlg: ocAlgSelected(c.IDTokenSignedResponseAlg), AccessTokenAlg: ocAccessTokenAlgLabel(c.AccessTokenSignedResponseAlg),
 		Created: c.CreatedAt, Updated: c.UpdatedAt,
 		EditHref: ocURL(c.ID) + "/edit", ActionBase: ocURL(c.ID), Perms: ocPermsFor(ac),
 		Confidential: c.ClientType == platformauth.OAuthClientConfidential,

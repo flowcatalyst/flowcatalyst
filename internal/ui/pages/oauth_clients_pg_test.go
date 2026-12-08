@@ -56,8 +56,8 @@ func TestOAuthClientsPageAgainstPostgres(t *testing.T) {
 	require.NoError(t, tx.Commit(ctx))
 
 	page := &OAuthClients{
-		Clients: oauth, Ops: OAuthClientOps{Repo: oauth, PortalApps: portalApps, UoW: uow},
-		Apps: apps, ClientNames: clients, Portal: PortalReader{PortalApps: portalApps}, Shell: shellForTest(),
+		Clients: oauth, Ops: OAuthClientOps{Repo: oauth, PortalApps: portalApps, UoW: uow, SigningAlgs: platformauth.SigningAlgs{MLDSA65: true}},
+		Apps: apps, ClientNames: clients, Portal: PortalReader{PortalApps: portalApps}, SigningAlgs: platformauth.SigningAlgs{MLDSA65: true}, Shell: shellForTest(),
 	}
 	as := func(ac *auth.AuthContext, q req) *httptest.ResponseRecorder {
 		t.Helper()
@@ -90,7 +90,7 @@ func TestOAuthClientsPageAgainstPostgres(t *testing.T) {
 		"clientName": {"UI OC one"}, "clientType": {"CONFIDENTIAL"}, "redirectUris": {"https://one.example.com/cb\nhttp://localhost:3000/cb"},
 		"postLogoutRedirectUris": {"https://one.example.com/bye"}, "allowedOrigins": {"https://one.example.com/"},
 		"grantTypes": {"authorization_code", "refresh_token"}, "defaultScopes": {"openid", "email"}, "pkceRequired": {"true"}, "applicationIds": {appID},
-		"idTokenSignedResponseAlg": {"ML-DSA-65"},
+		"idTokenSignedResponseAlg": {"ML-DSA-65"}, "accessTokenSignedResponseAlg": {"ML-DSA-65"},
 	}})
 	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
 	one := byName("UI OC one")
@@ -102,6 +102,7 @@ func TestOAuthClientsPageAgainstPostgres(t *testing.T) {
 	assert.Equal(t, []string{appID}, one.ApplicationIDs)
 	assert.True(t, one.PKCERequired)
 	assert.Equal(t, platformauth.IDTokenAlgMLDSA65, one.IDTokenSignedResponseAlg)
+	assert.Equal(t, platformauth.AccessTokenAlgMLDSA65, one.AccessTokenSignedResponseAlg)
 	require.NotNil(t, one.SecretRef)
 	body := created.Body.String()
 	secret := secretIn(t, body, "oc-cred-1")
@@ -162,6 +163,15 @@ func TestOAuthClientsPageAgainstPostgres(t *testing.T) {
 	assert.Empty(t, edited.ApplicationIDs)
 	assert.True(t, edited.PKCERequired, "a public client's PKCE stays on")
 	assert.Empty(t, edited.IDTokenSignedResponseAlg, "no alg posted = the default")
+	assert.Empty(t, edited.AccessTokenSignedResponseAlg, "no access alg posted = the platform default")
+
+	// EdDSA is not an access-token choice: the form refuses it and stores nothing.
+	eddsaRefused := as(admin, req{method: http.MethodPost, target: "/ui/oauth-clients/" + portal.ID + "/edit", datastar: true, form: url.Values{
+		"clientName": {"UI OC portal b"}, "redirectUris": {"https://p.example.com/cb2"}, "grantTypes": {"authorization_code"}, "drawer": {portal.ID},
+		"accessTokenSignedResponseAlg": {"EdDSA"},
+	}})
+	assert.Contains(t, eddsaRefused.Body.String(), "must be one of RS256, ML-DSA-65")
+	assert.Empty(t, byName("UI OC portal b").AccessTokenSignedResponseAlg)
 
 	// Rotation: the 24-hour overlap keeps the old secret, the new one is shown once.
 	rot := as(admin, req{method: http.MethodPost, target: "/ui/oauth-clients/" + one.ID + "/rotate-secret", datastar: true, form: url.Values{"drawer": {one.ID}}})

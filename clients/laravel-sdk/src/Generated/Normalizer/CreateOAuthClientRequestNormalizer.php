@@ -54,6 +54,14 @@ class CreateOAuthClientRequestNormalizer implements DenormalizerInterface, Norma
             $object->setDollarSchema(null);
             unset($data['$schema']);
         }
+        if (\array_key_exists('accessTokenSignedResponseAlg', $data) && $data['accessTokenSignedResponseAlg'] !== null) {
+            $object->setAccessTokenSignedResponseAlg($data['accessTokenSignedResponseAlg']);
+            unset($data['accessTokenSignedResponseAlg']);
+        }
+        elseif (\array_key_exists('accessTokenSignedResponseAlg', $data) && $data['accessTokenSignedResponseAlg'] === null) {
+            $object->setAccessTokenSignedResponseAlg(null);
+            unset($data['accessTokenSignedResponseAlg']);
+        }
         if (\array_key_exists('allowedOrigins', $data) && $data['allowedOrigins'] !== null) {
             $values = [];
             foreach ($data['allowedOrigins'] as $value) {
@@ -216,6 +224,9 @@ class CreateOAuthClientRequestNormalizer implements DenormalizerInterface, Norma
     public function normalize(mixed $data, ?string $format = null, array $context = []): array|string|int|float|bool|\ArrayObject|null
     {
         $dataArray = [];
+        if ($data->isInitialized('accessTokenSignedResponseAlg') && null !== $data->getAccessTokenSignedResponseAlg()) {
+            $dataArray['accessTokenSignedResponseAlg'] = $data->getAccessTokenSignedResponseAlg();
+        }
         if ($data->isInitialized('allowedOrigins') && null !== $data->getAllowedOrigins()) {
             $values = [];
             foreach ($data->getAllowedOrigins() as $value) {

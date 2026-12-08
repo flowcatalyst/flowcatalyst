@@ -112,6 +112,9 @@ func ocFixture(id, clientID, name string, t platformauth.OAuthClientType, active
 type ocHarness struct {
 	store *fakeOCStore
 	ops   *fakeOCOps
+	// algs are the optional signing algorithms the page is built with; the
+	// harness has ML-DSA-65 on, as before the switch existed.
+	algs platformauth.SigningAlgs
 }
 
 func newOCHarness() *ocHarness {
@@ -133,7 +136,7 @@ func newOCHarness() *ocHarness {
 	portal.PortalClientID, portal.PortalAppID = &owner, &portalApp
 	portal.GrantTypes = []string{"authorization_code"}
 	store := &fakeOCStore{clients: []platformauth.OAuthClient{orders, spa, portal}}
-	return &ocHarness{store: store, ops: &fakeOCOps{store: store, rotation: time.Date(2026, 10, 25, 9, 0, 0, 0, time.UTC)}}
+	return &ocHarness{store: store, ops: &fakeOCOps{store: store, rotation: time.Date(2026, 10, 25, 9, 0, 0, 0, time.UTC)}, algs: platformauth.SigningAlgs{MLDSA65: true}}
 }
 
 func (h *ocHarness) page() *OAuthClients {
@@ -148,7 +151,7 @@ func (h *ocHarness) page() *OAuthClients {
 			{ID: "pta_1", ClientID: "clt_1", Code: "customers", Name: "Customer <portal>", Active: true},
 			{ID: "pta_2", ClientID: "clt_1", Code: "suppliers", Name: "Suppliers", Active: true},
 		}},
-		Shell: shellForTest(),
+		SigningAlgs: h.algs, Shell: shellForTest(),
 	}
 }
 
@@ -338,7 +341,7 @@ func TestOAuthClientCreateConfidentialShowsTheSecretOnce(t *testing.T) {
 	h := newOCHarness()
 	form := h.do(t, anchorAdmin(), req{target: "/ui/oauth-clients/new", datastar: true})
 	mustContain(t, form, `id="oc-form"`, "Create OAuth Client", "Public (SPA, Mobile)", "Confidential (Server)", "Authorization Code", "Client Credentials", "offline_access",
-		"Extra app_3 (code-app_3)", "Acme &lt;Corp&gt;", "ID token signing algorithm", "RS256 (default)", "EdDSA (Ed25519)", "ML-DSA-65 (post-quantum)", `name="idTokenSignedResponseAlg"`, `name="redirectUris"`, `name="allowedOrigins"`, `name="postLogoutRedirectUris"`, "one per line")
+		"Extra app_3 (code-app_3)", "Acme &lt;Corp&gt;", "ID token signing algorithm", "RS256 (default)", "EdDSA (Ed25519)", "ML-DSA-65 (post-quantum)", `name="idTokenSignedResponseAlg"`, "Access token signing algorithm", "Platform default", `name="accessTokenSignedResponseAlg"`, "every service that verifies this client&#39;s access tokens can verify ML-DSA-65", `name="redirectUris"`, `name="allowedOrigins"`, `name="postLogoutRedirectUris"`, "one per line")
 	// Defaults: public, PKCE on, authorization code and refresh token, the three scopes.
 	mustContain(t, form, `value="authorization_code" checked`, `value="openid" checked`)
 	checkboxInRow(t, form, "pkceRequired")
@@ -348,7 +351,7 @@ func TestOAuthClientCreateConfidentialShowsTheSecretOnce(t *testing.T) {
 		"redirectUris":           {"https://billing.example.com/cb\n\n https://billing.example.com/cb \nhttp://localhost:3000/cb"},
 		"postLogoutRedirectUris": {"https://billing.example.com/bye"}, "allowedOrigins": {"https://billing.example.com/ \nhttps://billing.example.com"},
 		"grantTypes": {"authorization_code", "client_credentials"}, "defaultScopes": {"openid"}, "pkceRequired": {"true"}, "applicationIds": {"app_1"},
-		"idTokenSignedResponseAlg": {"EdDSA"},
+		"idTokenSignedResponseAlg": {"EdDSA"}, "accessTokenSignedResponseAlg": {"ML-DSA-65"},
 	}})
 	body := rec.Body.String()
 	if len(h.ops.created) != 1 {
@@ -364,6 +367,9 @@ func TestOAuthClientCreateConfidentialShowsTheSecretOnce(t *testing.T) {
 	}
 	if cmd.IDTokenSignedResponseAlg == nil || *cmd.IDTokenSignedResponseAlg != "EdDSA" {
 		t.Errorf("id token alg: %v", cmd.IDTokenSignedResponseAlg)
+	}
+	if cmd.AccessTokenSignedResponseAlg == nil || *cmd.AccessTokenSignedResponseAlg != "ML-DSA-65" {
+		t.Errorf("access token alg: %v", cmd.AccessTokenSignedResponseAlg)
 	}
 	mustContain(t, body, "Client Secret Generated", "oac_new_client", "brand-new-client-secret", "will not be shown again", `id="oc-cred-0"`, `id="oc-cred-1"`,
 		"navigator.clipboard.writeText", "mode replace", "OAuth client created successfully", "I've copied the secret")

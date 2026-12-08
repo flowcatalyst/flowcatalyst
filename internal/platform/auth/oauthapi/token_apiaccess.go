@@ -26,11 +26,19 @@ import (
 // So an app-scoped client can never mint authority beyond its own
 // applications, however broad the user's platform access is.
 func (s *State) mintInteractiveAccessToken(ctx context.Context, p *principal.Principal, client *auth.OAuthClient, requestedScope string) (string, error) {
+	tok, err := s.mintInteractiveAccessTokenFor(ctx, p, client, requestedScope)
+	if client != nil {
+		logUnavailableAccessTokenAlg(ctx, err, client.ClientID, client.AccessTokenSignedResponseAlg)
+	}
+	return tok, err
+}
+
+func (s *State) mintInteractiveAccessTokenFor(ctx context.Context, p *principal.Principal, client *auth.OAuthClient, requestedScope string) (string, error) {
 	if client == nil {
 		return s.Auth.GenerateIdentityAccessToken(p)
 	}
 	if !client.APIAccess {
-		return s.Auth.GenerateIdentityAccessTokenFor(p, client.ClientID)
+		return s.Auth.GenerateIdentityAccessTokenFor(p, client.ClientID, client.AccessTokenSignedResponseAlg)
 	}
 	narrowed := p
 	if len(client.ApplicationIDs) > 0 && s.FilterRolesForApplications != nil {
@@ -57,7 +65,7 @@ func (s *State) mintInteractiveAccessToken(ctx context.Context, p *principal.Pri
 	if err != nil {
 		return "", err
 	}
-	return s.Auth.GenerateAccessTokenWithScopeFor(narrowed, granted, client.ClientID)
+	return s.Auth.GenerateAccessTokenWithScopeFor(narrowed, granted, client.ClientID, client.AccessTokenSignedResponseAlg)
 }
 
 // intersectApps returns the client's application ids the user can actually

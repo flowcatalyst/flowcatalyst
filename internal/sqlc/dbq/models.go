@@ -1644,24 +1644,25 @@ type MsgSubscriptionEventTypesArchive struct {
 }
 
 type OauthClient struct {
-	ID                        string     `db:"id"`
-	ClientID                  string     `db:"client_id"`
-	ClientName                string     `db:"client_name"`
-	ClientType                string     `db:"client_type"`
-	ClientSecretRef           *string    `db:"client_secret_ref"`
-	DefaultScopes             *string    `db:"default_scopes"`
-	PkceRequired              bool       `db:"pkce_required"`
-	ServiceAccountPrincipalID *string    `db:"service_account_principal_id"`
-	Active                    bool       `db:"active"`
-	CreatedAt                 time.Time  `db:"created_at"`
-	UpdatedAt                 time.Time  `db:"updated_at"`
-	PortalClientID            *string    `db:"portal_client_id"`
-	ApiAccess                 bool       `db:"api_access"`
-	PreviousSecretRef         *string    `db:"previous_secret_ref"`
-	PreviousSecretExpiresAt   *time.Time `db:"previous_secret_expires_at"`
-	PreviousSecretLastUsedAt  *time.Time `db:"previous_secret_last_used_at"`
-	PortalAppID               *string    `db:"portal_app_id"`
-	IDTokenSignedResponseAlg  *string    `db:"id_token_signed_response_alg"`
+	ID                           string     `db:"id"`
+	ClientID                     string     `db:"client_id"`
+	ClientName                   string     `db:"client_name"`
+	ClientType                   string     `db:"client_type"`
+	ClientSecretRef              *string    `db:"client_secret_ref"`
+	DefaultScopes                *string    `db:"default_scopes"`
+	PkceRequired                 bool       `db:"pkce_required"`
+	ServiceAccountPrincipalID    *string    `db:"service_account_principal_id"`
+	Active                       bool       `db:"active"`
+	CreatedAt                    time.Time  `db:"created_at"`
+	UpdatedAt                    time.Time  `db:"updated_at"`
+	PortalClientID               *string    `db:"portal_client_id"`
+	ApiAccess                    bool       `db:"api_access"`
+	PreviousSecretRef            *string    `db:"previous_secret_ref"`
+	PreviousSecretExpiresAt      *time.Time `db:"previous_secret_expires_at"`
+	PreviousSecretLastUsedAt     *time.Time `db:"previous_secret_last_used_at"`
+	PortalAppID                  *string    `db:"portal_app_id"`
+	IDTokenSignedResponseAlg     *string    `db:"id_token_signed_response_alg"`
+	AccessTokenSignedResponseAlg *string    `db:"access_token_signed_response_alg"`
 }
 
 type OauthClientAllowedOrigin struct {

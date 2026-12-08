@@ -33,6 +33,9 @@ type CreateOAuthClientRequest struct {
 	// IDTokenSignedResponseAlg selects the algorithm that signs ID tokens issued
 	// to this client. Omitted = RS256.
 	IDTokenSignedResponseAlg *string `json:"idTokenSignedResponseAlg,omitempty" enum:"RS256,EdDSA,ML-DSA-65" doc:"Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg). Default RS256; EdDSA is Ed25519 (RFC 8037); ML-DSA-65 is post-quantum (FIPS 204)."`
+	// AccessTokenSignedResponseAlg selects the algorithm that signs access tokens
+	// issued to this client. Omitted = the platform default.
+	AccessTokenSignedResponseAlg *string `json:"accessTokenSignedResponseAlg,omitempty" enum:"RS256,ML-DSA-65" doc:"Algorithm that signs access tokens issued to this client. Omitted = the platform default (FC_JWT_ACCESS_TOKEN_ALG, RS256 unless overridden); ML-DSA-65 is post-quantum (FIPS 204). Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65."`
 	// PostLogoutRedirectURIs is the OIDC RP-Initiated Logout whitelist,
 	// persisted and validated by /auth/oidc/session/end.
 	PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris,omitempty"`
@@ -62,22 +65,23 @@ type CreateOAuthClientRequest struct {
 
 func (r CreateOAuthClientRequest) toCommand() operations.CreateOAuthClientCommand {
 	return operations.CreateOAuthClientCommand{
-		ClientName:               r.ClientName,
-		ClientType:               r.ClientType,
-		RedirectURIs:             r.RedirectURIs,
-		PostLogoutRedirectURIs:   r.PostLogoutRedirectURIs,
-		GrantTypes:               r.GrantTypes,
-		Scopes:                   r.DefaultScopes,
-		AllowedOrigins:           r.AllowedOrigins,
-		ApplicationIDs:           r.ApplicationIDs,
-		PrincipalID:              r.PrincipalID,
-		PKCERequired:             r.PKCERequired,
-		IDTokenSignedResponseAlg: r.IDTokenSignedResponseAlg,
-		PortalClientID:           r.PortalClientID,
-		PortalAppID:              r.PortalAppID,
-		APIAccess:                r.APIAccess,
-		PublishCredentials:       r.PublishCredentials,
-		PublishBasePath:          r.PublishBasePath,
+		ClientName:                   r.ClientName,
+		ClientType:                   r.ClientType,
+		RedirectURIs:                 r.RedirectURIs,
+		PostLogoutRedirectURIs:       r.PostLogoutRedirectURIs,
+		GrantTypes:                   r.GrantTypes,
+		Scopes:                       r.DefaultScopes,
+		AllowedOrigins:               r.AllowedOrigins,
+		ApplicationIDs:               r.ApplicationIDs,
+		PrincipalID:                  r.PrincipalID,
+		PKCERequired:                 r.PKCERequired,
+		IDTokenSignedResponseAlg:     r.IDTokenSignedResponseAlg,
+		AccessTokenSignedResponseAlg: r.AccessTokenSignedResponseAlg,
+		PortalClientID:               r.PortalClientID,
+		PortalAppID:                  r.PortalAppID,
+		APIAccess:                    r.APIAccess,
+		PublishCredentials:           r.PublishCredentials,
+		PublishBasePath:              r.PublishBasePath,
 	}
 }
 
@@ -101,6 +105,9 @@ type UpdateOAuthClientRequest struct {
 	// IDTokenSignedResponseAlg: RS256, EdDSA or ML-DSA-65; empty string resets to the
 	// default (RS256); omitted keeps. Validated by the operation.
 	IDTokenSignedResponseAlg *string `json:"idTokenSignedResponseAlg,omitempty" doc:"Algorithm that signs ID tokens issued to this client: RS256, EdDSA or ML-DSA-65. Empty string resets to the default (RS256); omitted keeps the current value."`
+	// AccessTokenSignedResponseAlg: RS256 or ML-DSA-65; empty string resets to the
+	// platform default; omitted keeps. Validated by the operation.
+	AccessTokenSignedResponseAlg *string `json:"accessTokenSignedResponseAlg,omitempty" doc:"Algorithm that signs access tokens issued to this client: RS256 or ML-DSA-65. Empty string resets to the platform default; omitted keeps the current value. Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65."`
 	// PortalClientID marks this OAuth client as a portal entry point owned by
 	// that tenant client (empty string clears the flag; omitted keeps it).
 	PortalClientID *string `json:"portalClientId,omitempty"`
@@ -113,19 +120,20 @@ type UpdateOAuthClientRequest struct {
 
 func (r UpdateOAuthClientRequest) toCommand(id string) operations.UpdateOAuthClientCommand {
 	return operations.UpdateOAuthClientCommand{
-		ID:                       id,
-		ClientName:               r.ClientName,
-		RedirectURIs:             r.RedirectURIs,
-		PostLogoutRedirectURIs:   r.PostLogoutRedirectURIs,
-		GrantTypes:               r.GrantTypes,
-		Scopes:                   r.DefaultScopes,
-		AllowedOrigins:           r.AllowedOrigins,
-		ApplicationIDs:           r.ApplicationIDs,
-		PKCERequired:             r.PKCERequired,
-		IDTokenSignedResponseAlg: r.IDTokenSignedResponseAlg,
-		PortalClientID:           r.PortalClientID,
-		PortalAppID:              r.PortalAppID,
-		APIAccess:                r.APIAccess,
+		ID:                           id,
+		ClientName:                   r.ClientName,
+		RedirectURIs:                 r.RedirectURIs,
+		PostLogoutRedirectURIs:       r.PostLogoutRedirectURIs,
+		GrantTypes:                   r.GrantTypes,
+		Scopes:                       r.DefaultScopes,
+		AllowedOrigins:               r.AllowedOrigins,
+		ApplicationIDs:               r.ApplicationIDs,
+		PKCERequired:                 r.PKCERequired,
+		IDTokenSignedResponseAlg:     r.IDTokenSignedResponseAlg,
+		AccessTokenSignedResponseAlg: r.AccessTokenSignedResponseAlg,
+		PortalClientID:               r.PortalClientID,
+		PortalAppID:                  r.PortalAppID,
+		APIAccess:                    r.APIAccess,
 	}
 }
 
@@ -156,8 +164,11 @@ type OAuthClientResponse struct {
 	PKCERequired bool `json:"pkceRequired"`
 	// IDTokenSignedResponseAlg is the effective ID-token signing algorithm
 	// (RS256 when none is set).
-	IDTokenSignedResponseAlg string   `json:"idTokenSignedResponseAlg" enum:"RS256,EdDSA,ML-DSA-65" doc:"Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg)."`
-	ApplicationIDs           []string `json:"applicationIds"`
+	IDTokenSignedResponseAlg string `json:"idTokenSignedResponseAlg" enum:"RS256,EdDSA,ML-DSA-65" doc:"Algorithm that signs ID tokens issued to this client (OIDC id_token_signed_response_alg)."`
+	// AccessTokenSignedResponseAlg is the client's chosen access-token signing
+	// algorithm; absent when the client follows the platform default.
+	AccessTokenSignedResponseAlg string   `json:"accessTokenSignedResponseAlg,omitempty" enum:"RS256,ML-DSA-65" doc:"Algorithm that signs access tokens issued to this client; absent = the platform default."`
+	ApplicationIDs               []string `json:"applicationIds"`
 	// Applications is the {id, name} display form of ApplicationIDs,
 	// populated by State.fillApplicationRefs (a deleted application falls
 	// back to its id as the name). The SPA list page reads
@@ -212,26 +223,27 @@ func oauthClientFromEntity(c *auth.OAuthClient) OAuthClientResponse {
 		appIDs = []string{}
 	}
 	return OAuthClientResponse{
-		ID:                        c.ID,
-		ClientID:                  c.ClientID,
-		ClientName:                c.ClientName,
-		ClientType:                string(c.ClientType),
-		RedirectURIs:              uris,
-		PostLogoutRedirectURIs:    plUris,
-		AllowedOrigins:            origins,
-		GrantTypes:                grants,
-		DefaultScopes:             scopes,
-		PKCERequired:              c.PKCERequired,
-		IDTokenSignedResponseAlg:  effectiveIDTokenAlg(c.IDTokenSignedResponseAlg),
-		ApplicationIDs:            appIDs,
-		Applications:              []OAuthClientApplicationRef{},
-		Active:                    c.Active,
-		ServiceAccountPrincipalID: c.PrincipalID,
-		PortalClientID:            c.PortalClientID,
-		PortalAppID:               c.PortalAppID,
-		APIAccess:                 c.APIAccess,
-		CreatedAt:                 jsontime.New(c.CreatedAt),
-		UpdatedAt:                 jsontime.New(c.UpdatedAt),
+		ID:                           c.ID,
+		ClientID:                     c.ClientID,
+		ClientName:                   c.ClientName,
+		ClientType:                   string(c.ClientType),
+		RedirectURIs:                 uris,
+		PostLogoutRedirectURIs:       plUris,
+		AllowedOrigins:               origins,
+		GrantTypes:                   grants,
+		DefaultScopes:                scopes,
+		PKCERequired:                 c.PKCERequired,
+		IDTokenSignedResponseAlg:     effectiveIDTokenAlg(c.IDTokenSignedResponseAlg),
+		AccessTokenSignedResponseAlg: c.AccessTokenSignedResponseAlg,
+		ApplicationIDs:               appIDs,
+		Applications:                 []OAuthClientApplicationRef{},
+		Active:                       c.Active,
+		ServiceAccountPrincipalID:    c.PrincipalID,
+		PortalClientID:               c.PortalClientID,
+		PortalAppID:                  c.PortalAppID,
+		APIAccess:                    c.APIAccess,
+		CreatedAt:                    jsontime.New(c.CreatedAt),
+		UpdatedAt:                    jsontime.New(c.UpdatedAt),
 		// Only surfaced while an overlap is actually in flight: absent must mean
 		// "no overlap", never "an overlap that lapsed", or the drawer would show
 		// a countdown for a client rotated with an immediate cutover.

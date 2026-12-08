@@ -4926,6 +4926,14 @@
             "readOnly": true,
             "type": "string"
           },
+          "accessTokenSignedResponseAlg": {
+            "description": "Algorithm that signs access tokens issued to this client. Omitted = the platform default (FC_JWT_ACCESS_TOKEN_ALG, RS256 unless overridden); ML-DSA-65 is post-quantum (FIPS 204). Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.",
+            "enum": [
+              "RS256",
+              "ML-DSA-65"
+            ],
+            "type": "string"
+          },
           "allowedOrigins": {
             "items": {
               "type": "string"
@@ -13093,6 +13101,14 @@
             "readOnly": true,
             "type": "string"
           },
+          "accessTokenSignedResponseAlg": {
+            "description": "Algorithm that signs access tokens issued to this client; absent = the platform default.",
+            "enum": [
+              "RS256",
+              "ML-DSA-65"
+            ],
+            "type": "string"
+          },
           "active": {
             "type": "boolean"
           },
@@ -13286,6 +13302,12 @@
             "readOnly": true,
             "type": "string"
           },
+          "access_token_signing_alg_values_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "authorization_endpoint": {
             "type": "string"
           },
@@ -13379,6 +13401,7 @@
           "response_types_supported",
           "subject_types_supported",
           "id_token_signing_alg_values_supported",
+          "access_token_signing_alg_values_supported",
           "scopes_supported",
           "token_endpoint_auth_methods_supported",
           "grant_types_supported",
@@ -21281,6 +21304,10 @@
             ],
             "format": "uri",
             "readOnly": true,
+            "type": "string"
+          },
+          "accessTokenSignedResponseAlg": {
+            "description": "Algorithm that signs access tokens issued to this client: RS256 or ML-DSA-65. Empty string resets to the platform default; omitted keeps the current value. Choose ML-DSA-65 only when every service that verifies this client's access tokens can verify ML-DSA-65.",
             "type": "string"
           },
           "allowedOrigins": {

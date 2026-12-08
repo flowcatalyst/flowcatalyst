@@ -19,6 +19,12 @@ class OAuthClientResponse
      */
     protected $dollarSchema;
     /**
+     * Algorithm that signs access tokens issued to this client; absent = the platform default.
+     *
+     * @var string|null
+     */
+    protected $accessTokenSignedResponseAlg;
+    /**
      * @var bool|null
      */
     protected $active;
@@ -128,6 +134,28 @@ class OAuthClientResponse
     {
         $this->initialized['dollarSchema'] = true;
         $this->dollarSchema = $dollarSchema;
+        return $this;
+    }
+    /**
+     * Algorithm that signs access tokens issued to this client; absent = the platform default.
+     *
+     * @return string|null
+     */
+    public function getAccessTokenSignedResponseAlg(): ?string
+    {
+        return $this->accessTokenSignedResponseAlg;
+    }
+    /**
+     * Algorithm that signs access tokens issued to this client; absent = the platform default.
+     *
+     * @param string|null $accessTokenSignedResponseAlg
+     *
+     * @return self
+     */
+    public function setAccessTokenSignedResponseAlg(?string $accessTokenSignedResponseAlg): self
+    {
+        $this->initialized['accessTokenSignedResponseAlg'] = true;
+        $this->accessTokenSignedResponseAlg = $accessTokenSignedResponseAlg;
         return $this;
     }
     /**

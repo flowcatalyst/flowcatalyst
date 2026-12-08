@@ -697,7 +697,7 @@ func (s *State) handleClientCredentialsGrant(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	s.mintClientCredentialsToken(w, r, p, req, loginattempt.AttemptServiceAccountToken,
+	s.mintClientCredentialsToken(w, r, p, req, client, loginattempt.AttemptServiceAccountToken,
 		"the service account's granted permissions")
 }
 
@@ -752,7 +752,9 @@ func (s *State) handleDeveloperCredentialGrant(w http.ResponseWriter, r *http.Re
 		s.rewriteDevClientSecretRef(r.Context(), string(p.ID), req.ClientSecret)
 	}
 
-	s.mintClientCredentialsToken(w, r, p, req, loginattempt.AttemptDeveloperToken,
+	// No OAuth client is in hand on the developer path (client_id is the
+	// principal's own id): the platform default algorithm signs the token.
+	s.mintClientCredentialsToken(w, r, p, req, nil, loginattempt.AttemptDeveloperToken,
 		"your granted permissions")
 }
 
@@ -765,7 +767,7 @@ func (s *State) handleDeveloperCredentialGrant(w http.ResponseWriter, r *http.Re
 // ("the service account's granted permissions" vs "your granted permissions").
 func (s *State) mintClientCredentialsToken(
 	w http.ResponseWriter, r *http.Request,
-	p *principal.Principal, req tokenRequest,
+	p *principal.Principal, req tokenRequest, client *auth.OAuthClient,
 	attemptType loginattempt.AttemptType, deniedScopeSubject string,
 ) {
 	res, oerr := s.requestedResource(r.Context(), req.Resources)
@@ -774,7 +776,7 @@ func (s *State) mintClientCredentialsToken(
 		return
 	}
 	if res != nil {
-		s.mintClientCredentialsResourceToken(w, r, p, req, res, attemptType)
+		s.mintClientCredentialsResourceToken(w, r, p, req, client, res, attemptType)
 		return
 	}
 	granted, explicit, err := s.grantedScope(r.Context(), p, req.Scope)
@@ -791,8 +793,11 @@ func (s *State) mintClientCredentialsToken(
 			"Requested scope exceeds "+deniedScopeSubject)
 		return
 	}
-	accessToken, err := s.Auth.GenerateAccessTokenWithScope(p, granted)
+	accessToken, err := s.Auth.GenerateAccessTokenWithScopeAlg(p, granted, accessTokenAlgOf(client))
 	if err != nil {
+		if client != nil {
+			logUnavailableAccessTokenAlg(r.Context(), err, client.ClientID, client.AccessTokenSignedResponseAlg)
+		}
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 		return
 	}
@@ -817,10 +822,10 @@ func (s *State) mintClientCredentialsToken(
 // that leaves no permission.
 func (s *State) mintClientCredentialsResourceToken(
 	w http.ResponseWriter, r *http.Request,
-	p *principal.Principal, req tokenRequest, res *oauthresource.Resource,
+	p *principal.Principal, req tokenRequest, client *auth.OAuthClient, res *oauthresource.Resource,
 	attemptType loginattempt.AttemptType,
 ) {
-	accessToken, granted, err := s.mintResourceToken(r.Context(), p, res, req.Scope, "")
+	accessToken, granted, err := s.mintResourceToken(r.Context(), p, res, req.Scope, "", accessTokenAlgOf(client))
 	if errors.Is(err, errEmptyGrant) {
 		reason := "no permission of the resource's application is granted"
 		s.recordAttempt(r, attemptType, loginattempt.OutcomeFailure, req.ClientID, ids.StringPtr(&p.ID), &reason)
@@ -941,7 +946,7 @@ func (s *State) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Requ
 	responseScope := code.Scope
 	if res != nil {
 		var granted []string
-		accessToken, granted, err = s.mintResourceToken(r.Context(), p, res, scope, client.ClientID)
+		accessToken, granted, err = s.mintResourceToken(r.Context(), p, res, scope, client.ClientID, accessTokenAlgOf(client))
 		if errors.Is(err, errEmptyGrant) {
 			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "No permission of the resource's application is granted")
 			return
@@ -1122,7 +1127,7 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 			azp = *stored.OAuthClientID
 		}
 		var granted []string
-		accessToken, granted, err = s.mintResourceToken(r.Context(), p, resource, strings.Join(stored.Scopes, " "), azp)
+		accessToken, granted, err = s.mintResourceToken(r.Context(), p, resource, strings.Join(stored.Scopes, " "), azp, accessTokenAlgOf(refreshClient))
 		if errors.Is(err, errEmptyGrant) {
 			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "No permission of the resource's application is granted")
 			return
@@ -1335,6 +1340,24 @@ func idTokenAlgOf(client *auth.OAuthClient) string {
 		return ""
 	}
 	return client.IDTokenSignedResponseAlg
+}
+
+// accessTokenAlgOf is the client's chosen access-token signing algorithm
+// ("" = the platform default).
+func accessTokenAlgOf(client *auth.OAuthClient) string {
+	if client == nil {
+		return ""
+	}
+	return client.AccessTokenSignedResponseAlg
+}
+
+// logUnavailableAccessTokenAlg names the cause of the server_error a client
+// gets when it is set to an access-token algorithm this server holds no key for.
+func logUnavailableAccessTokenAlg(ctx context.Context, err error, clientID, alg string) {
+	if errors.Is(err, authservice.ErrSigningAlgUnavailable) {
+		slog.ErrorContext(ctx, "access token not issued: the client's access_token_signed_response_alg has no signing key on this server (configure an ML-DSA signing key, or set the client back to the platform default)",
+			"client_id", clientID, "alg", alg)
+	}
 }
 
 // logUnavailableIDTokenAlg names the cause of the server_error a client gets

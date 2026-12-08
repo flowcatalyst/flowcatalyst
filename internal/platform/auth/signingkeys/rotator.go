@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
@@ -48,6 +49,14 @@ func DefaultPolicy(retireGrace time.Duration) Policy {
 		},
 		RetireGrace: retireGrace,
 	}
+}
+
+// Without returns p without alg: the rotator neither generates, imports,
+// promotes, retires nor expires keys of that algorithm, and leaves any row of
+// it as it is.
+func (p Policy) Without(alg string) Policy {
+	p.Algs = slices.DeleteFunc(slices.Clone(p.Algs), func(a string) bool { return a == alg })
+	return p
 }
 
 // minLead is the shortest lead a scheduled rotation may use: every replica
@@ -264,6 +273,9 @@ func hasKID(recs []Record, kid string) bool {
 // ErrNotFound: no key has that kid.
 var ErrNotFound = errors.New("signing key not found")
 
+// ErrAlgNotInPolicy is RotateNow for an algorithm the policy does not keep.
+var ErrAlgNotInPolicy = errors.New("signing keys: algorithm is not kept by this policy")
+
 // RotateNow prepares a successor for alg now. With immediate, the successor
 // signs at once and the old key is retired (it keeps verifying for the
 // retire grace, so nothing in flight breaks); without, the scheduled lead
@@ -272,6 +284,9 @@ var ErrNotFound = errors.New("signing key not found")
 // kid). Replicas pick the key up within ReloadEvery; until then a replica
 // that has not reloaded still signs with the retired key, which verifies.
 func (r *Rotator) RotateNow(ctx context.Context, alg string, immediate bool) ([]Event, error) {
+	if !slices.Contains(r.policy.Algs, alg) {
+		return nil, fmt.Errorf("%w: %s", ErrAlgNotInPolicy, alg)
+	}
 	var events []Event
 	_, err := r.store.withLock(ctx, true, func(q *dbq.Queries) error {
 		recs, err := r.store.list(ctx, q, false)

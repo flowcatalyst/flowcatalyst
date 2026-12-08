@@ -163,7 +163,7 @@ func TestAPIAccessPortalConflict(t *testing.T) {
 
 	owner := "clt_apiacc_owner"
 	yes := true
-	_, err := usecaseop.Run(testpg.AnchorCtx(), uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	_, err := usecaseop.Run(testpg.AnchorCtx(), uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, auth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName: "Conflicted", ClientType: "PUBLIC",
 			PortalClientID: &owner, APIAccess: &yes,

@@ -160,7 +160,7 @@ func ParsePublic(alg, kid string, data []byte) (Key, error) {
 // ─── ML-DSA signing method ───────────────────────────────────────────────
 
 // signingMethodMLDSA is a golang-jwt SigningMethod for one ML-DSA parameter
-// set: pure ML-DSA over the JWS signing input with an empty context (RFC 9802 §2).
+// set: pure ML-DSA over the JWS signing input with an empty context (RFC 9964 §2).
 type signingMethodMLDSA struct {
 	name   string
 	params mldsa.Parameters

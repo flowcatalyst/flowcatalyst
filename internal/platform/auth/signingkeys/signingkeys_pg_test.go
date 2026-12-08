@@ -256,3 +256,50 @@ func TestKeyThatDoesNotOpenIsSkipped(t *testing.T) {
 	assert.False(t, ok)
 	assert.NotEmpty(t, ring.Published(), "public keys need no app key")
 }
+
+// A keyring and rotator narrowed to the three other algorithms (ML-DSA-65
+// switched off) neither generate nor load ML-DSA-65, and leave its rows as they are.
+func TestNarrowedPolicyLeavesMLDSARowsAlone(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, nil)
+	r.tick(t)
+	var kid string
+	for k := range r.statuses(t, jwtkeys.MLDSA65) {
+		kid = k
+	}
+	require.NotEmpty(t, kid)
+
+	// Far past the rotation interval: the full policy would prepare a successor.
+	narrow := DefaultPolicy(25 * time.Hour).Without(jwtkeys.MLDSA65)
+	rot := NewRotator(r.store, narrow, nil)
+	rot.now = func() time.Time { return r.clock.Add(400 * 24 * time.Hour) }
+	require.NoError(t, rot.Tick(ctx))
+	assert.Equal(t, map[string]string{kid: StatusActive}, r.statuses(t, jwtkeys.MLDSA65), "the ML-DSA-65 row is untouched")
+
+	require.NoError(t, r.ring.Reload(ctx))
+	ring := NewKeyring(r.store).WithAlgs(narrow.Algs)
+	require.NoError(t, ring.Reload(ctx))
+	_, ok := ring.Signing(jwtkeys.MLDSA65)
+	assert.False(t, ok, "does not sign")
+	assert.Empty(t, ring.Verifying(jwtkeys.MLDSA65, kid), "does not verify")
+	assert.Len(t, ring.Published(), len(r.ring.Published())-1, "is not published")
+	_, ok = ring.Signing(jwtkeys.RS256)
+	assert.True(t, ok)
+
+	_, err := rot.RotateNow(ctx, jwtkeys.MLDSA65, true)
+	assert.ErrorIs(t, err, ErrAlgNotInPolicy)
+	assert.Equal(t, map[string]string{kid: StatusActive}, r.statuses(t, jwtkeys.MLDSA65))
+}
+
+// A narrowed policy bootstraps three algorithms and no ML-DSA-65 key.
+func TestNarrowedPolicyBootstrapsWithoutMLDSA(t *testing.T) {
+	r := newRig(t, nil)
+	r.rot = NewRotator(r.store, DefaultPolicy(25*time.Hour).Without(jwtkeys.MLDSA65), nil)
+	r.rot.now = func() time.Time { return r.clock }
+	r.ring = NewKeyring(r.store).WithAlgs(DefaultPolicy(0).Without(jwtkeys.MLDSA65).Algs)
+	r.tick(t)
+	assert.Empty(t, r.statuses(t, jwtkeys.MLDSA65))
+	assert.NotEmpty(t, r.statuses(t, jwtkeys.RS256))
+	assert.NotEmpty(t, r.statuses(t, jwtkeys.EdDSA))
+	assert.NotEmpty(t, r.statuses(t, jwtkeys.HS256))
+}

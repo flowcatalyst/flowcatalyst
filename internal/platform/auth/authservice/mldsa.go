@@ -1,7 +1,7 @@
 package authservice
 
 // ID-token signing algorithms. RS256 is the default for every token; an OAuth
-// client may choose EdDSA (Ed25519) or ML-DSA-65 (post-quantum, RFC 9802) for
+// client may choose EdDSA (Ed25519) or ML-DSA-65 (post-quantum, RFC 9964) for
 // its ID tokens with oauth_clients.id_token_signed_response_alg. Access
 // tokens follow Config.AccessTokenAlg; session cookies, field tokens and
 // client assertions do not change with either.

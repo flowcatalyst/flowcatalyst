@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/framework/go/ui/ds"
 	"github.com/flowcatalyst/framework/go/ui/kit"
+	"github.com/flowcatalyst/go-sdk/usecase"
 )
 
 // The create and edit dialogs (the SPA's OAuthClientCreateDrawer and the
@@ -38,6 +40,7 @@ var ocFieldCodes = map[string]string{
 	"CLIENT_NAME_REQUIRED":              "clientName",
 	"INVALID_CLIENT_TYPE":               "clientType",
 	"INVALID_ID_TOKEN_SIGNING_ALG":      "idTokenSignedResponseAlg",
+	"INVALID_ACCESS_TOKEN_SIGNING_ALG":  "accessTokenSignedResponseAlg",
 	"PORTAL_API_ACCESS_CONFLICT":        "apiAccess",
 	"PORTAL_APP_REQUIRES_PORTAL_CLIENT": "portalAppId",
 	"PORTAL_APP_CLIENT_MISMATCH":        "portalAppId",
@@ -49,6 +52,13 @@ var (
 		{Value: platformauth.IDTokenAlgRS256, Label: "RS256 (default)"},
 		{Value: platformauth.IDTokenAlgEdDSA, Label: "EdDSA (Ed25519)"},
 		{Value: platformauth.IDTokenAlgMLDSA65, Label: "ML-DSA-65 (post-quantum)"},
+	}
+	// ocAccessTokenAlgOptions: "" is the platform default, which is not the
+	// same as RS256 (FC_JWT_ACCESS_TOKEN_ALG may move the default).
+	ocAccessTokenAlgOptions = []kit.Option{
+		{Value: "", Label: "Platform default"},
+		{Value: platformauth.AccessTokenAlgRS256, Label: "RS256"},
+		{Value: platformauth.AccessTokenAlgMLDSA65, Label: "ML-DSA-65 (post-quantum)"},
 	}
 	ocTypeOptions = []kit.Option{
 		{Value: string(platformauth.OAuthClientPublic), Label: "Public (SPA, Mobile)"},
@@ -83,9 +93,14 @@ type ocForm struct {
 	PortalClient, PortalApp                   string
 	// IDTokenAlg is the ID-token signing algorithm; "" is the default, RS256.
 	IDTokenAlg string
+	// AccessTokenAlg is the access-token signing algorithm; "" is the platform default.
+	AccessTokenAlg string
 
 	Errs formErrors
 	Open bool
+	// MLDSA is whether ML-DSA-65 is enabled on the platform
+	// (FC_JWT_MLDSA_ENABLED); off, the algorithm selects do not offer it.
+	MLDSA bool
 
 	// The options: the fixed lists plus whatever the client already holds, so
 	// saving never drops a value the form cannot offer. CanPickApps and
@@ -106,7 +121,7 @@ func (f ocForm) id(key string) string         { return fieldID(ocFormDialog, key
 func (f ocForm) fieldError(key string) string { return f.Errs.Fields[key] }
 
 func (f ocForm) keys() []string {
-	k := []string{"clientName", "redirectUris", "postLogoutRedirectUris", "allowedOrigins", "grantTypes", "defaultScopes", "pkceRequired", "idTokenSignedResponseAlg", "applicationIds", "portalClientId", "portalAppId", "apiAccess"}
+	k := []string{"clientName", "redirectUris", "postLogoutRedirectUris", "allowedOrigins", "grantTypes", "defaultScopes", "pkceRequired", "idTokenSignedResponseAlg", "accessTokenSignedResponseAlg", "applicationIds", "portalClientId", "portalAppId", "apiAccess"}
 	if f.Edit {
 		return k
 	}
@@ -214,7 +229,8 @@ func submittedOCForm(r *http.Request, edit bool) ocForm {
 		Grants: saPosted(r.PostForm["grantTypes"]), Scopes: saPosted(r.PostForm["defaultScopes"]), Apps: saPosted(r.PostForm["applicationIds"]),
 		PKCE: r.PostFormValue("pkceRequired") == "true", APIAccess: r.PostFormValue("apiAccess") == "true",
 		PortalClient: strings.TrimSpace(r.PostFormValue("portalClientId")), PortalApp: strings.TrimSpace(r.PostFormValue("portalAppId")),
-		IDTokenAlg: ocAlgFromForm(r.PostFormValue("idTokenSignedResponseAlg")),
+		IDTokenAlg:     ocAlgFromForm(r.PostFormValue("idTokenSignedResponseAlg")),
+		AccessTokenAlg: strings.TrimSpace(r.PostFormValue("accessTokenSignedResponseAlg")),
 	}
 }
 
@@ -321,6 +337,7 @@ func (h *OAuthClients) fill(ctx context.Context, ac *auth.AuthContext, f *ocForm
 	f.ScopeOptions = holding(slices.Clone(ocScopeOptions), f.Scopes, plainLabel)
 	h.fillPortalApps(ctx, ac, f)
 	h.fillPub(f)
+	f.MLDSA = h.SigningAlgs.MLDSA65
 }
 
 // fillPub draws the publishing control: the checkbox as the deployment's
@@ -454,7 +471,7 @@ func (h *OAuthClients) create(w http.ResponseWriter, r *http.Request) {
 	// The SPA's POST body: optional fields only when set; PKCE is always on
 	// for a public client; the portal app only with its owner.
 	cmd := authops.CreateOAuthClientCommand{
-		ClientName: f.Name, ClientType: f.Type, RedirectURIs: f.Redirects, GrantTypes: f.Grants, PKCERequired: &f.PKCE, IDTokenSignedResponseAlg: &f.IDTokenAlg,
+		ClientName: f.Name, ClientType: f.Type, RedirectURIs: f.Redirects, GrantTypes: f.Grants, PKCERequired: &f.PKCE, IDTokenSignedResponseAlg: &f.IDTokenAlg, AccessTokenSignedResponseAlg: &f.AccessTokenAlg,
 	}
 	if len(f.PostLogout) > 0 {
 		cmd.PostLogoutRedirectURIs = f.PostLogout
@@ -484,7 +501,9 @@ func (h *OAuthClients) create(w http.ResponseWriter, r *http.Request) {
 	}
 	issued, err := h.Ops.Create(ctx, cmd)
 	if err != nil {
-		applyPublishErr(&f.Errs, r, err, ocFieldCodes)
+		if !f.applySigningAlgErr(err) {
+			applyPublishErr(&f.Errs, r, err, ocFieldCodes)
+		}
 		h.formFailed(w, r, ac, f)
 		return
 	}
@@ -555,7 +574,7 @@ func (h *OAuthClients) editForm(w http.ResponseWriter, r *http.Request) {
 		Name: c.ClientName, Type: string(c.ClientType),
 		RedirectText: strings.Join(c.RedirectURIs, "\n"), PostLogoutText: strings.Join(c.PostLogoutRedirectURIs, "\n"), OriginsText: strings.Join(c.AllowedOrigins, "\n"),
 		Grants: slices.Clone(c.GrantTypes), Scopes: slices.Clone(c.Scopes), Apps: slices.Clone(c.ApplicationIDs),
-		PKCE: c.PKCERequired, APIAccess: c.APIAccess, IDTokenAlg: c.IDTokenSignedResponseAlg,
+		PKCE: c.PKCERequired, APIAccess: c.APIAccess, IDTokenAlg: c.IDTokenSignedResponseAlg, AccessTokenAlg: c.AccessTokenSignedResponseAlg,
 		PortalClient: deref(c.PortalClientID), PortalApp: deref(c.PortalAppID),
 	}
 	h.showForm(w, r, ac, f)
@@ -600,10 +619,12 @@ func (h *OAuthClients) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.Ops.Update(ctx, authops.UpdateOAuthClientCommand{
 		ID: id, ClientName: &f.Name, RedirectURIs: f.Redirects, PostLogoutRedirectURIs: f.PostLogout, AllowedOrigins: f.Origins,
-		GrantTypes: f.Grants, Scopes: nonNil(f.Scopes), ApplicationIDs: nonNil(f.Apps), PKCERequired: &f.PKCE, IDTokenSignedResponseAlg: &f.IDTokenAlg,
+		GrantTypes: f.Grants, Scopes: nonNil(f.Scopes), ApplicationIDs: nonNil(f.Apps), PKCERequired: &f.PKCE, IDTokenSignedResponseAlg: &f.IDTokenAlg, AccessTokenSignedResponseAlg: &f.AccessTokenAlg,
 		PortalClientID: &f.PortalClient, PortalAppID: &portalApp, APIAccess: &f.APIAccess,
 	}); err != nil {
-		f.Errs.apply(r, err, ocFieldCodes)
+		if !f.applySigningAlgErr(err) {
+			f.Errs.apply(r, err, ocFieldCodes)
+		}
 		h.formFailed(w, r, ac, f)
 		return
 	}
@@ -791,10 +812,73 @@ func ocAlgFromForm(v string) string {
 	return v
 }
 
+// ocMLDSANotEnabledLabel names ML-DSA-65 in a select of a client that holds it
+// while the platform has it off, so the form shows what is stored.
+const ocMLDSANotEnabledLabel = "ML-DSA-65 (not enabled on this platform)"
+
+// algOptions is opts as the form offers them: with ML-DSA-65 off, the
+// option is left out, unless the form holds it (a stored value, or the one a
+// refused save posted), when it is kept under a label that says it is off.
+func (f ocForm) algOptions(opts []kit.Option, held string) []kit.Option {
+	if f.MLDSA {
+		return opts
+	}
+	out := make([]kit.Option, 0, len(opts))
+	for _, o := range opts {
+		if o.Value == platformauth.IDTokenAlgMLDSA65 {
+			if held != platformauth.IDTokenAlgMLDSA65 {
+				continue
+			}
+			o.Label = ocMLDSANotEnabledLabel
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+func (f ocForm) idTokenAlgOptions() []kit.Option {
+	return f.algOptions(ocIDTokenAlgOptions, f.IDTokenAlg)
+}
+
+func (f ocForm) accessTokenAlgOptions() []kit.Option {
+	return f.algOptions(ocAccessTokenAlgOptions, f.AccessTokenAlg)
+}
+
+// applySigningAlgErr puts SIGNING_ALG_NOT_ENABLED on the field(s) that posted
+// ML-DSA-65 (the code is shared by both selects). It reports whether err was
+// that refusal.
+func (f *ocForm) applySigningAlgErr(err error) bool {
+	ue, ok := errors.AsType[*usecase.Error](err)
+	if !ok || ue.Code != "SIGNING_ALG_NOT_ENABLED" {
+		return false
+	}
+	placed := false
+	if f.IDTokenAlg == platformauth.IDTokenAlgMLDSA65 {
+		f.Errs.field("idTokenSignedResponseAlg", sentence(ue.Message))
+		placed = true
+	}
+	if f.AccessTokenAlg == platformauth.AccessTokenAlgMLDSA65 {
+		f.Errs.field("accessTokenSignedResponseAlg", sentence(ue.Message))
+		placed = true
+	}
+	if placed {
+		f.Errs.Status = ue.HTTPStatus()
+	}
+	return placed
+}
+
 // ocAlgSelected is the option the select shows: the default for "".
 func ocAlgSelected(alg string) string {
 	if alg == "" {
 		return platformauth.IDTokenAlgRS256
+	}
+	return alg
+}
+
+// ocAccessTokenAlgLabel is how the detail page names the access-token algorithm.
+func ocAccessTokenAlgLabel(alg string) string {
+	if alg == "" {
+		return "Platform default"
 	}
 	return alg
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	platformauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
@@ -220,6 +221,8 @@ type Config struct {
 	// password reset approvals page.
 	OAuthClients   pages.OAuthClientStore
 	OAuthClientOps pages.OAuthClientCommands
+	// SigningAlgs are the optional signing algorithms this deployment has on.
+	SigningAlgs    platformauth.SigningAlgs
 	ResetApprovals pages.ResetApprovalService
 
 	// IdentityProviders and EmailDomains back the identity providers and email
@@ -411,7 +414,7 @@ func Mount(r chi.Router, cfg Config) error {
 			(&pages.FieldWorkers{Store: cfg.Field, Ops: cfg.FieldOps, Clients: cfg.ClientStore, Photos: cfg.FieldPhotos, Shell: sh}).Mount(r)
 			(&pages.FieldDevices{Store: cfg.Field, Ops: cfg.FieldOps, Clients: cfg.ClientStore, BaseURL: cfg.FieldBaseURL, Shell: sh}).Mount(r)
 			(&pages.FieldPolicy{Store: cfg.Field, Ops: cfg.FieldOps, Clients: cfg.ClientStore, Photos: cfg.FieldPhotos, Attestation: cfg.FieldAttestation, Shell: sh}).Mount(r)
-			(&pages.OAuthClients{Clients: cfg.OAuthClients, Ops: cfg.OAuthClientOps, Apps: cfg.ApplicationStore, ClientNames: cfg.ClientStore, Portal: cfg.Portal, Publish: cfg.CredentialPublishing, Accounts: cfg.ServiceAccountStore, Shell: sh}).Mount(r)
+			(&pages.OAuthClients{Clients: cfg.OAuthClients, Ops: cfg.OAuthClientOps, Apps: cfg.ApplicationStore, ClientNames: cfg.ClientStore, Portal: cfg.Portal, Publish: cfg.CredentialPublishing, Accounts: cfg.ServiceAccountStore, SigningAlgs: cfg.SigningAlgs, Shell: sh}).Mount(r)
 			(&pages.ResetApprovals{Service: cfg.ResetApprovals, Shell: sh}).Mount(r)
 			(&pages.IdentityProviders{Store: cfg.IdentityProviders, Ops: cfg.IdentityProviderOps, Roles: cfg.Roles, Clients: cfg.Clients, ClientNames: cfg.ClientStore, Certs: cfg.IdentityProviderCerts, CertOps: cfg.IdentityProviderCertOps, Issuer: cfg.IdentityProviderIssuer, Shell: sh}).Mount(r)
 			(&pages.EmailDomains{Store: cfg.EmailDomains, Ops: cfg.EmailDomainOps, IdPs: cfg.IdentityProviders, Clients: cfg.Clients, ClientNames: cfg.ClientStore, Shell: sh}).Mount(r)

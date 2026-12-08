@@ -60,6 +60,9 @@ type OAuthClientOps struct {
 	// CredentialPublish is the deployment's publishing setting; a create follows
 	// its default (docs/credential-publishing.md).
 	CredentialPublish credentialpublish.Config
+	// SigningAlgs are the optional signing algorithms this deployment has on
+	// (FC_JWT_MLDSA_ENABLED), as the API enforces them.
+	SigningAlgs platformauth.SigningAlgs
 }
 
 // Create runs CreateOAuthClient and collects the plaintext secret the use
@@ -68,7 +71,7 @@ func (o OAuthClientOps) Create(ctx context.Context, cmd authops.CreateOAuthClien
 	if err := authapi.ResolvePortalApp(ctx, o.PortalApps, cmd.PortalAppID, &cmd.PortalClientID); err != nil {
 		return IssuedOAuthClient{}, err
 	}
-	event, err := usecaseop.Run(ctx, o.UoW, authops.CreateOAuthClient(o.Repo, o.CredentialPublish), cmd, auth.NewExecutionContext(ctx))
+	event, err := usecaseop.Run(ctx, o.UoW, authops.CreateOAuthClient(o.Repo, o.CredentialPublish, o.SigningAlgs), cmd, auth.NewExecutionContext(ctx))
 	if err != nil {
 		return IssuedOAuthClient{}, err
 	}
@@ -81,7 +84,7 @@ func (o OAuthClientOps) Update(ctx context.Context, cmd authops.UpdateOAuthClien
 	if err := authapi.ResolvePortalApp(ctx, o.PortalApps, cmd.PortalAppID, &cmd.PortalClientID); err != nil {
 		return err
 	}
-	_, err := usecaseop.Run(ctx, o.UoW, authops.UpdateOAuthClient(o.Repo), cmd, auth.NewExecutionContext(ctx))
+	_, err := usecaseop.Run(ctx, o.UoW, authops.UpdateOAuthClient(o.Repo, o.SigningAlgs), cmd, auth.NewExecutionContext(ctx))
 	return err
 }
 

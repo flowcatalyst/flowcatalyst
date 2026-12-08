@@ -193,10 +193,13 @@ type Config struct {
 	// (PKIX PEM) in the JWKS during a rotation.
 	MLDSAPublicKeyPreviousPEM string
 
-	// AccessTokenAlg is the algorithm access tokens are minted with: RS256
-	// (default) or EdDSA. Every platform verifier accepts both, so switching is
-	// safe for the platform itself; external verifiers (the SDKs) must support
-	// EdDSA first. Ignored when the key Set holds no key for it.
+	// AccessTokenAlg is the platform default for access tokens: RS256 (the
+	// default), EdDSA or ML-DSA-65 (see CheckAccessTokenAlg). Every platform
+	// verifier accepts all three, so switching is safe for the platform itself;
+	// external verifiers (the SDKs) must support the algorithm first. An OAuth
+	// client's own access_token_signed_response_alg overrides it. A configured
+	// algorithm with no signing key fails closed (ErrSigningAlgUnavailable): it
+	// is never replaced by RS256. Not used by a secret-only (HS256) service.
 	AccessTokenAlg string
 
 	// SecretKey is the HS256 fallback secret (used when RSA keys absent).
@@ -308,10 +311,11 @@ func NewWithKeys(config Config, keys jwtkeys.Set, defaultAlg string) *AuthServic
 	config.applyDefaults()
 	bearer := []string{defaultAlg}
 	if defaultAlg == jwtkeys.RS256 {
-		// Access tokens may move to EdDSA (Config.AccessTokenAlg); a platform
-		// bearer of either verifies. HS256 never does: it is the session
-		// cookie's, and those are not bearers.
-		bearer = []string{jwtkeys.RS256, jwtkeys.EdDSA}
+		// Access tokens may move to EdDSA (Config.AccessTokenAlg) or, per OAuth
+		// client, to ML-DSA-65 (access_token_signed_response_alg); a platform
+		// bearer of any verifies, each only against a key the keyring publishes.
+		// HS256 never does: it is the session cookie's, and those are not bearers.
+		bearer = []string{jwtkeys.RS256, jwtkeys.EdDSA, jwtkeys.MLDSA65}
 	}
 	return &AuthService{config: config, keys: keys, defaultAlg: defaultAlg, bearerAlgs: bearer}
 }
@@ -415,15 +419,79 @@ func (s *AuthService) KeyID() string {
 // Algorithm returns the default signing algorithm: "RS256" or "HS256".
 func (s *AuthService) Algorithm() string { return s.defaultAlg }
 
-// accessAlg is the algorithm access tokens are minted with: Config.AccessTokenAlg
-// when this service can sign it, else the default.
+// CheckAccessTokenAlg reports whether alg is a value the platform default for
+// access tokens (FC_JWT_ACCESS_TOKEN_ALG) may take: unset, RS256, EdDSA or
+// ML-DSA-65. HS256 is the session cookie's and never signs an access token.
+func CheckAccessTokenAlg(alg string) error {
+	switch alg {
+	case "", jwtkeys.RS256, jwtkeys.EdDSA, jwtkeys.MLDSA65:
+		return nil
+	}
+	return fmt.Errorf("access-token algorithm %q: want %s, %s or %s", alg, jwtkeys.RS256, jwtkeys.EdDSA, jwtkeys.MLDSA65)
+}
+
+// accessAlg is the platform default for access tokens: Config.AccessTokenAlg
+// (EdDSA or ML-DSA-65) on an RS256 service, else the service's own default.
+// Whether a key exists for it is accessAlgFor's concern, so a configured
+// algorithm is never quietly replaced by another.
 func (s *AuthService) accessAlg() string {
-	if a := s.config.AccessTokenAlg; a != "" && a != s.defaultAlg && s.defaultAlg == jwtkeys.RS256 {
-		if _, ok := s.keys.Signing(a); ok {
-			return a
-		}
+	if a := s.config.AccessTokenAlg; s.defaultAlg == jwtkeys.RS256 && (a == jwtkeys.EdDSA || a == jwtkeys.MLDSA65) {
+		return a
 	}
 	return s.defaultAlg
+}
+
+// CanSignAccessTokens reports whether this service holds a signing key for the
+// platform default access-token algorithm.
+func (s *AuthService) CanSignAccessTokens() bool {
+	_, ok := s.keys.Signing(s.accessAlg())
+	return ok
+}
+
+// BearerAlgs lists the algorithms the platform accepts on an API bearer. A
+// token in one still needs a published key of that algorithm to verify.
+func (s *AuthService) BearerAlgs() []string { return slices.Clone(s.bearerAlgs) }
+
+// accessAlgFor is the algorithm an access token is signed with. clientAlg is
+// the OAuth client's access_token_signed_response_alg: "" (also: no client in
+// hand) follows the platform default (accessAlg); a set value is used as
+// chosen. Either way it fails closed with ErrSigningAlgUnavailable when this
+// service holds no active signing key for the algorithm, never falling back to
+// another one.
+func (s *AuthService) accessAlgFor(clientAlg string) (string, error) {
+	if clientAlg == "" {
+		a := s.accessAlg()
+		if _, ok := s.keys.Signing(a); !ok {
+			return "", fmt.Errorf("%w: %q", ErrSigningAlgUnavailable, a)
+		}
+		return a, nil
+	}
+	if clientAlg == s.defaultAlg {
+		return clientAlg, nil
+	}
+	if s.defaultAlg == jwtkeys.RS256 {
+		if _, ok := s.keys.Signing(clientAlg); ok {
+			return clientAlg, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %q", ErrSigningAlgUnavailable, clientAlg)
+}
+
+// AccessTokenSigningAlgs lists the algorithms access tokens can be signed
+// with, the platform default (Config.AccessTokenAlg) first: RS256, ML-DSA-65
+// when the keyring holds an active key for it, and EdDSA only when it is the
+// platform default. What discovery advertises as access_token_signing_alg_values_supported.
+func (s *AuthService) AccessTokenSigningAlgs() []string {
+	algs := []string{s.accessAlg()}
+	if s.defaultAlg == jwtkeys.RS256 {
+		if !slices.Contains(algs, jwtkeys.RS256) {
+			algs = append(algs, jwtkeys.RS256)
+		}
+		if _, ok := s.keys.Signing(jwtkeys.MLDSA65); ok && !slices.Contains(algs, jwtkeys.MLDSA65) {
+			algs = append(algs, jwtkeys.MLDSA65)
+		}
+	}
+	return algs
 }
 
 // AccessTokenTTLSecs is the configured access-token lifetime. Token responses
@@ -446,7 +514,7 @@ func (s *AuthService) AllJWKSKeys() []jwtkeys.JWK {
 // GenerateAccessToken mints a short-lived, authority-bearing access token for
 // API calls (TokenUseAPI).
 func (s *AuthService) GenerateAccessToken(p *principal.Principal) (string, error) {
-	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, nil, true, "")
+	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, nil, true, "", "")
 }
 
 // GenerateAccessTokenWithScope mints a short-lived, authority-bearing access
@@ -456,14 +524,23 @@ func (s *AuthService) GenerateAccessToken(p *principal.Principal) (string, error
 // nil/empty is equivalent to GenerateAccessToken (no scope claim). Used by the
 // client_credentials grant.
 func (s *AuthService) GenerateAccessTokenWithScope(p *principal.Principal, scope []string) (string, error) {
-	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, scope, true, "")
+	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, scope, true, "", "")
+}
+
+// GenerateAccessTokenWithScopeAlg is GenerateAccessTokenWithScope for a token
+// minted for an OAuth client, signed with the client's
+// access_token_signed_response_alg ("" = the platform default). No azp: the
+// client_credentials grant has never carried one.
+func (s *AuthService) GenerateAccessTokenWithScopeAlg(p *principal.Principal, scope []string, alg string) (string, error) {
+	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, scope, true, "", alg)
 }
 
 // GenerateAccessTokenWithScopeFor is GenerateAccessTokenWithScope for a token
 // minted through an OAuth client, stamping azp so /oauth/userinfo can confine
-// its answer to that client's applications.
-func (s *AuthService) GenerateAccessTokenWithScopeFor(p *principal.Principal, scope []string, clientID string) (string, error) {
-	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, scope, true, clientID)
+// its answer to that client's applications. alg is the client's
+// access_token_signed_response_alg ("" = the platform default).
+func (s *AuthService) GenerateAccessTokenWithScopeFor(p *principal.Principal, scope []string, clientID, alg string) (string, error) {
+	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, scope, true, clientID, alg)
 }
 
 // GenerateResourceAccessToken mints an authority-bearing access token
@@ -474,10 +551,16 @@ func (s *AuthService) GenerateAccessTokenWithScopeFor(p *principal.Principal, sc
 // narrowed p to the resource's application and computed scope. azp is the
 // OAuth client for an interactive grant, "" for client_credentials.
 func (s *AuthService) GenerateResourceAccessToken(p *principal.Principal, scope []string, azp, resource string) (string, error) {
+	return s.GenerateResourceAccessTokenAlg(p, scope, azp, resource, "")
+}
+
+// GenerateResourceAccessTokenAlg is GenerateResourceAccessToken signed with alg
+// (the client's access_token_signed_response_alg; "" = the platform default).
+func (s *AuthService) GenerateResourceAccessTokenAlg(p *principal.Principal, scope []string, azp, resource, alg string) (string, error) {
 	if resource == "" || resource == s.config.Audience {
 		return "", errors.New("a resource token needs a resource other than the platform")
 	}
-	return s.mintAccessTokenFor(subjectOf(p), s.config.AccessTokenExpirySecs, scope, true, azp, resource)
+	return s.mintAccessTokenFor(subjectOf(p), s.config.AccessTokenExpirySecs, scope, true, azp, resource, alg)
 }
 
 // GenerateIdentityAccessToken mints the access token an interactive login
@@ -489,15 +572,16 @@ func (s *AuthService) GenerateResourceAccessToken(p *principal.Principal, scope 
 // relying-party app read the principal's identity. Apps obtain the user's
 // roles from the (per-application-narrowed) id_token, not from this token.
 func (s *AuthService) GenerateIdentityAccessToken(p *principal.Principal) (string, error) {
-	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, nil, false, "")
+	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, nil, false, "", "")
 }
 
 // GenerateIdentityAccessTokenFor is GenerateIdentityAccessToken for a token
 // minted through an OAuth client, stamping azp. Without it /oauth/userinfo
 // cannot tell which relying party is asking, and so cannot confine its answer
-// the way that client's id_token was confined.
-func (s *AuthService) GenerateIdentityAccessTokenFor(p *principal.Principal, clientID string) (string, error) {
-	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, nil, false, clientID)
+// the way that client's id_token was confined. alg is the client's
+// access_token_signed_response_alg ("" = the platform default).
+func (s *AuthService) GenerateIdentityAccessTokenFor(p *principal.Principal, clientID, alg string) (string, error) {
+	return s.generateTokenWithExpiry(p, s.config.AccessTokenExpirySecs, nil, false, clientID, alg)
 }
 
 // PortalSubject is a portal identity as a token subject. It is not a
@@ -544,32 +628,34 @@ func (ps PortalSubject) subject() subject {
 // GeneratePortalAccessToken mints the identity access token for a portal
 // login, bound to the OAuth client (azp) like every other interactive
 // identity token.
-func (s *AuthService) GeneratePortalAccessToken(sub PortalSubject, clientID string) (string, error) {
-	return s.mintAccessToken(sub.subject(), s.config.AccessTokenExpirySecs, nil, false, clientID)
+func (s *AuthService) GeneratePortalAccessToken(sub PortalSubject, clientID, alg string) (string, error) {
+	return s.mintAccessToken(sub.subject(), s.config.AccessTokenExpirySecs, nil, false, clientID, alg)
 }
 
 // GenerateSessionToken mints a longer-lived, authority-bearing token for cookie
 // sessions.
 func (s *AuthService) GenerateSessionToken(p *principal.Principal) (string, error) {
-	return s.generateTokenWithExpiry(p, s.config.SessionTokenExpirySecs, nil, true, "")
+	return s.generateTokenWithExpiry(p, s.config.SessionTokenExpirySecs, nil, true, "", "")
 }
 
 // generateTokenWithExpiry builds and signs an access token. When authoritative
 // is true the token carries the principal's full authority and is marked
 // TokenUseAPI; when false it carries only identity (sub/tier/type/name/email),
 // emits empty authority arrays, and is marked TokenUseIdentity.
-func (s *AuthService) generateTokenWithExpiry(p *principal.Principal, expirySecs int64, scope []string, authoritative bool, azp string) (string, error) {
-	return s.mintAccessToken(subjectOf(p), expirySecs, scope, authoritative, azp)
+func (s *AuthService) generateTokenWithExpiry(p *principal.Principal, expirySecs int64, scope []string, authoritative bool, azp, alg string) (string, error) {
+	return s.mintAccessToken(subjectOf(p), expirySecs, scope, authoritative, azp, alg)
 }
 
 // mintAccessToken is generateTokenWithExpiry for any subject. An authoritative
 // token needs a principal to read authority from; a portal identity has none.
-func (s *AuthService) mintAccessToken(sub subject, expirySecs int64, scope []string, authoritative bool, azp string) (string, error) {
-	return s.mintAccessTokenFor(sub, expirySecs, scope, authoritative, azp, s.config.Audience)
+// alg is the OAuth client's access_token_signed_response_alg ("" = the
+// platform default); see accessAlgFor.
+func (s *AuthService) mintAccessToken(sub subject, expirySecs int64, scope []string, authoritative bool, azp, alg string) (string, error) {
+	return s.mintAccessTokenFor(sub, expirySecs, scope, authoritative, azp, s.config.Audience, alg)
 }
 
 // mintAccessTokenFor is mintAccessToken with the audience given.
-func (s *AuthService) mintAccessTokenFor(sub subject, expirySecs int64, scope []string, authoritative bool, azp, aud string) (string, error) {
+func (s *AuthService) mintAccessTokenFor(sub subject, expirySecs int64, scope []string, authoritative bool, azp, aud, alg string) (string, error) {
 	if authoritative && sub.p == nil {
 		return "", errors.New("authoritative token requires a principal")
 	}
@@ -607,7 +693,11 @@ func (s *AuthService) mintAccessTokenFor(sub subject, expirySecs int64, scope []
 	} else {
 		claims.TokenUse = TokenUseIdentity
 	}
-	return s.sign(claims)
+	signAlg, err := s.accessAlgFor(alg)
+	if err != nil {
+		return "", err
+	}
+	return jwtkeys.Sign(s.keys, signAlg, claims, nil)
 }
 
 // GenerateIDToken mints an OIDC ID token addressed to clientID, echoing
@@ -720,11 +810,6 @@ func (s *AuthService) idTokenClaims(sub subject, clientID string, nonce *string,
 		Clients:         clients,
 	}
 	return claims
-}
-
-// sign signs access-token-class claims with the access-token algorithm.
-func (s *AuthService) sign(claims jwt.Claims) (string, error) {
-	return jwtkeys.Sign(s.keys, s.accessAlg(), claims, nil)
 }
 
 // TokenUseClientAssertion marks a JWT minted by SignClientAssertion: an RFC 7523

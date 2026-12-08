@@ -162,8 +162,10 @@ func TestIDTokenPerAlgorithm(t *testing.T) {
 	}
 }
 
-// ML-DSA tokens are never platform bearers; EdDSA ones are (the access-token
-// switch); an HS256 token never is, even signed with a key in the Set.
+// ML-DSA-65 (a client's access_token_signed_response_alg) and EdDSA (the
+// access-token switch) access tokens are platform bearers beside RS256; an
+// HS256 token never is, even signed with a key in the Set. ID tokens are told
+// apart by audience, whatever their algorithm (TestAccessTokenAlgPerClient).
 func TestBearerAlgorithms(t *testing.T) {
 	svc, _ := newMultiAlg(t)
 	claims := AccessTokenClaims{
@@ -173,7 +175,7 @@ func TestBearerAlgorithms(t *testing.T) {
 		Aud:       svc.config.Audience,
 		TokenUse:  TokenUseAPI,
 	}
-	for alg, wantOK := range map[string]bool{jwtkeys.RS256: true, jwtkeys.EdDSA: true, jwtkeys.MLDSA65: false} {
+	for alg, wantOK := range map[string]bool{jwtkeys.RS256: true, jwtkeys.EdDSA: true, jwtkeys.MLDSA65: true} {
 		tok, err := jwtkeys.Sign(svc.keys, alg, claims, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -207,11 +209,11 @@ func TestAccessTokenAlgSwitch(t *testing.T) {
 	if jwtHeader(t, ca)["alg"] != jwtkeys.RS256 {
 		t.Errorf("client assertion alg = %v", jwtHeader(t, ca)["alg"])
 	}
-	// Without an EdDSA key the switch is ignored.
+	// Without an EdDSA key no token is minted: the configured algorithm is
+	// never replaced by RS256.
 	only := NewWithKeys(cfg, jwtkeys.NewStatic([]jwtkeys.Key{keys[jwtkeys.RS256]}, nil), jwtkeys.RS256)
-	tok, _ = only.GenerateAccessToken(anchorUser())
-	if jwtHeader(t, tok)["alg"] != jwtkeys.RS256 {
-		t.Errorf("access token alg without EdDSA key = %v", jwtHeader(t, tok)["alg"])
+	if tok, err := only.GenerateAccessToken(anchorUser()); !errors.Is(err, ErrSigningAlgUnavailable) || tok != "" {
+		t.Errorf("without an EdDSA key: tok=%q err=%v, want ErrSigningAlgUnavailable", tok, err)
 	}
 }
 

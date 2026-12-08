@@ -44,10 +44,11 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 	ingestionRepo := ingestion.NewRepository(pool).WithLease(cfg.IngestionLease)
 	ingestionResolver := ingestion.NewResolver(repos.applicationRepo, repos.clientRepo,
 		repos.dispatchPoolRepo, repos.connectionRepo, repos.serviceAccountRepo, repos.eventTypeRepo, nil)
-	oauthOps := pages.OAuthClientOps{Repo: repos.authRepo.OAuthClients, PortalApps: repos.portalAppRepo, UoW: uow, CredentialPublish: cfg.CredentialPublish}
+	oauthOps := pages.OAuthClientOps{Repo: repos.authRepo.OAuthClients, PortalApps: repos.portalAppRepo, UoW: uow, CredentialPublish: cfg.CredentialPublish, SigningAlgs: cfg.SigningAlgs()}
 	return ui.Mount(r, ui.Config{
 		// The new sign-in pages (/ui/auth/*) call the public auth endpoints of
 		// this same router in-process.
+		SigningAlgs:     cfg.SigningAlgs(),
 		SignInUpstream:  r,
 		FormDestination: formDestination(repos.authRepo.OAuthClients),
 

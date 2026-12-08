@@ -171,13 +171,14 @@ func (s *State) resourceGrant(ctx context.Context, p *principal.Principal, res *
 }
 
 // mintResourceToken mints the token of spec section 3.3 for p at res. azp is
-// the client for an interactive grant ("" for client_credentials).
-func (s *State) mintResourceToken(ctx context.Context, p *principal.Principal, res *oauthresource.Resource, requestedScope, azp string) (string, []string, error) {
+// the client for an interactive grant ("" for client_credentials). alg is the
+// client's access_token_signed_response_alg ("" = the platform default).
+func (s *State) mintResourceToken(ctx context.Context, p *principal.Principal, res *oauthresource.Resource, requestedScope, azp, alg string) (string, []string, error) {
 	narrowed, granted, err := s.resourceGrant(ctx, p, res, requestedScope)
 	if err != nil {
 		return "", nil, err
 	}
-	tok, err := s.Auth.GenerateResourceAccessToken(narrowed, granted, azp, res.URI)
+	tok, err := s.Auth.GenerateResourceAccessTokenAlg(narrowed, granted, azp, res.URI, alg)
 	if err != nil {
 		return "", nil, err
 	}

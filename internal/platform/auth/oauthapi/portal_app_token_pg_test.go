@@ -43,7 +43,7 @@ func TestPortalCodeRedemptionReportsApp(t *testing.T) {
 	appEv, err := usecaseop.Run(ctx, uow, portalidentity.CreateApp(apps, clients),
 		portalidentity.CreateAppCommand{ClientID: tenantID, Code: "Customer-Portal", Name: "Customer Portal"}, testpg.TestEC())
 	require.NoError(t, err)
-	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+	oauthEv, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, auth.SigningAlgs{MLDSA65: true}),
 		authops.CreateOAuthClientCommand{
 			ClientName: "App Token Portal", ClientType: "PUBLIC",
 			RedirectURIs: []string{"https://portal.app-token.test/cb"}, GrantTypes: []string{"authorization_code"},

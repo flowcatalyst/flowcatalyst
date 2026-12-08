@@ -35,6 +35,8 @@ type CreateOAuthClientCommand struct {
 	PortalAppID              *string  `json:"portalAppId,omitempty"`
 	APIAccess                *bool    `json:"apiAccess,omitempty"`
 	IDTokenSignedResponseAlg *string  `json:"idTokenSignedResponseAlg,omitempty"`
+	// AccessTokenSignedResponseAlg: RS256 or ML-DSA-65; "" = the platform default.
+	AccessTokenSignedResponseAlg *string `json:"accessTokenSignedResponseAlg,omitempty"`
 	// PublishCredentials copies a CONFIDENTIAL client's id and secret to the
 	// configured store (docs/credential-publishing.md). nil takes the
 	// deployment's default, which a PUBLIC client or one wired to a service
@@ -49,7 +51,7 @@ type CreateOAuthClientCommand struct {
 // "ClientID" is the OAuth2 client_id string, not a tenant, so there is no
 // per-client resource dimension and the operation is intentionally open
 // (Authorize: Public). The controller gates writes with auth.RequireAnchor.
-func CreateOAuthClient(repo *auth.OAuthClientRepo, publish credentialpublish.Config) usecaseop.Operation[CreateOAuthClientCommand, OAuthClientCreated] {
+func CreateOAuthClient(repo *auth.OAuthClientRepo, publish credentialpublish.Config, algs auth.SigningAlgs) usecaseop.Operation[CreateOAuthClientCommand, OAuthClientCreated] {
 	return usecaseop.Operation[CreateOAuthClientCommand, OAuthClientCreated]{
 		Name: "CreateOAuthClient",
 		Validate: func(_ context.Context, cmd CreateOAuthClientCommand) error {
@@ -59,7 +61,10 @@ func CreateOAuthClient(repo *auth.OAuthClientRepo, publish credentialpublish.Con
 			if _, ok := auth.ParseOAuthClientType(cmd.ClientType); !ok {
 				return usecase.Validation("INVALID_CLIENT_TYPE", "clientType must be PUBLIC or CONFIDENTIAL")
 			}
-			if err := validateIDTokenAlg(cmd.IDTokenSignedResponseAlg); err != nil {
+			if err := validateIDTokenAlg(cmd.IDTokenSignedResponseAlg, algs); err != nil {
+				return err
+			}
+			if err := validateAccessTokenAlg(cmd.AccessTokenSignedResponseAlg, algs); err != nil {
 				return err
 			}
 			if _, err := publish.Want(cmd.PublishCredentials); err != nil {
@@ -114,6 +119,9 @@ func CreateOAuthClient(repo *auth.OAuthClientRepo, publish credentialpublish.Con
 			}
 			if cmd.IDTokenSignedResponseAlg != nil {
 				c.IDTokenSignedResponseAlg = *cmd.IDTokenSignedResponseAlg
+			}
+			if cmd.AccessTokenSignedResponseAlg != nil {
+				c.AccessTokenSignedResponseAlg = *cmd.AccessTokenSignedResponseAlg
 			}
 			if err := validatePlaneFlags(c); err != nil {
 				return nil, err
@@ -199,11 +207,13 @@ type UpdateOAuthClientCommand struct {
 	PortalAppID              *string  `json:"portalAppId,omitempty"`
 	APIAccess                *bool    `json:"apiAccess,omitempty"`
 	IDTokenSignedResponseAlg *string  `json:"idTokenSignedResponseAlg,omitempty"`
+	// AccessTokenSignedResponseAlg: RS256 or ML-DSA-65; "" = the platform default.
+	AccessTokenSignedResponseAlg *string `json:"accessTokenSignedResponseAlg,omitempty"`
 }
 
 // UpdateOAuthClient mutates the supplied fields and emits [OAuthClientUpdated].
 // Platform-level config (Authorize: Public); the controller gates on anchor.
-func UpdateOAuthClient(repo *auth.OAuthClientRepo) usecaseop.Operation[UpdateOAuthClientCommand, OAuthClientUpdated] {
+func UpdateOAuthClient(repo *auth.OAuthClientRepo, algs auth.SigningAlgs) usecaseop.Operation[UpdateOAuthClientCommand, OAuthClientUpdated] {
 	return usecaseop.Operation[UpdateOAuthClientCommand, OAuthClientUpdated]{
 		Name: "UpdateOAuthClient",
 		Validate: func(_ context.Context, cmd UpdateOAuthClientCommand) error {
@@ -213,7 +223,10 @@ func UpdateOAuthClient(repo *auth.OAuthClientRepo) usecaseop.Operation[UpdateOAu
 			if cmd.ClientName != nil && strings.TrimSpace(*cmd.ClientName) == "" {
 				return usecase.Validation("CLIENT_NAME_REQUIRED", "clientName cannot be empty")
 			}
-			if err := validateIDTokenAlg(cmd.IDTokenSignedResponseAlg); err != nil {
+			if err := validateIDTokenAlg(cmd.IDTokenSignedResponseAlg, algs); err != nil {
+				return err
+			}
+			if err := validateAccessTokenAlg(cmd.AccessTokenSignedResponseAlg, algs); err != nil {
 				return err
 			}
 			return nil
@@ -273,6 +286,9 @@ func UpdateOAuthClient(repo *auth.OAuthClientRepo) usecaseop.Operation[UpdateOAu
 			}
 			if cmd.IDTokenSignedResponseAlg != nil {
 				c.IDTokenSignedResponseAlg = *cmd.IDTokenSignedResponseAlg
+			}
+			if cmd.AccessTokenSignedResponseAlg != nil {
+				c.AccessTokenSignedResponseAlg = *cmd.AccessTokenSignedResponseAlg
 			}
 			if err := validatePlaneFlags(c); err != nil {
 				return nil, err
@@ -565,10 +581,32 @@ func GenerateClientSecret() (plaintext, ref string, err error) { return generate
 
 // validateIDTokenAlg rejects an unknown id_token_signed_response_alg. nil
 // leaves it unchanged (update) or defaulted (create); "" is the default.
-func validateIDTokenAlg(alg *string) error {
+func validateIDTokenAlg(alg *string, algs auth.SigningAlgs) error {
 	if alg != nil && !auth.ValidIDTokenSigningAlg(*alg) {
 		return usecase.Validation("INVALID_ID_TOKEN_SIGNING_ALG",
 			"idTokenSignedResponseAlg must be one of "+auth.IDTokenAlgRS256+", "+auth.IDTokenAlgEdDSA+", "+auth.IDTokenAlgMLDSA65)
+	}
+	return checkSigningAlgEnabled(alg, algs)
+}
+
+// validateAccessTokenAlg rejects an unknown access_token_signed_response_alg.
+// nil leaves it unchanged (update) or defaulted (create); "" is the platform
+// default. EdDSA is deliberately not selectable per client.
+func validateAccessTokenAlg(alg *string, algs auth.SigningAlgs) error {
+	if alg != nil && !auth.ValidAccessTokenSigningAlg(*alg) {
+		return usecase.Validation("INVALID_ACCESS_TOKEN_SIGNING_ALG",
+			"accessTokenSignedResponseAlg must be one of "+auth.AccessTokenAlgRS256+", "+auth.AccessTokenAlgMLDSA65)
+	}
+	return checkSigningAlgEnabled(alg, algs)
+}
+
+// checkSigningAlgEnabled refuses an algorithm the deployment has not turned
+// on, even when the client already stores it and the same value is sent again.
+// nil leaves the field unchanged and is never refused.
+func checkSigningAlgEnabled(alg *string, algs auth.SigningAlgs) error {
+	if alg != nil && !algs.Allows(*alg) {
+		return usecase.Validation("SIGNING_ALG_NOT_ENABLED",
+			*alg+" is not enabled on this platform (FC_JWT_MLDSA_ENABLED)")
 	}
 	return nil
 }

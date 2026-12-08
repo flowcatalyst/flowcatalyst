@@ -54,7 +54,7 @@ func TestPortalPasswordLoginAppGate(t *testing.T) {
 	customerApp, supplierApp := mkApp("customer-portal"), mkApp("supplier-portal")
 
 	mkOAuth := func(name, redirect, appID string) string {
-		ev, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}),
+		ev, err := usecaseop.Run(ctx, uow, authops.CreateOAuthClient(authRepo.OAuthClients, credentialpublish.Config{}, platformauth.SigningAlgs{MLDSA65: true}),
 			authops.CreateOAuthClientCommand{
 				ClientName: name, ClientType: "PUBLIC",
 				RedirectURIs: []string{redirect}, GrantTypes: []string{"authorization_code"},
