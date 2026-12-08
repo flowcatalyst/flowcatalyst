@@ -57,38 +57,52 @@ func DefaultBreakerConfig() BreakerConfig {
 
 // CircuitBreaker is a per-endpoint failure-rate state machine. A single mutex
 // guards the state, sliding window, half-open success count, and last-failure
-// time; the cumulative counters and
-// lastActivity are independent atomics.
+// time; the cumulative counters, stateAtomic, allSuccessFull and lastActivity
+// are independent atomics so the steady-state Closed healthy path (Allow and
+// RecordSuccess once the ring is full of successes) is completely lock-free.
 type CircuitBreaker struct {
 	cfg BreakerConfig
 
-	successes    atomic.Uint64 // cumulative successes (metrics)
-	failures     atomic.Uint64 // cumulative failures (metrics)
-	lastActivity atomic.Int64  // unix nano of the most recent Allow/Record*; for Evict
+	successes      atomic.Uint64 // cumulative successes (metrics)
+	failures       atomic.Uint64 // cumulative failures (metrics)
+	lastActivity   atomic.Int64  // unix nano of the most recent Allow/Record*; for Evict
+	stateAtomic    atomic.Int32  // mirrors state, written under mu
+	allSuccessFull atomic.Bool   // true iff Closed && count == len(window) && windowFailures == 0
 
 	mu                sync.Mutex
 	state             CircuitState
 	window            []bool // ring buffer, len == BufferSize; true=success
 	head              int
 	count             int
+	windowFailures    int // number of false entries currently in window
 	halfOpenSuccesses int
 	lastFailureNano   int64
 }
+
+// breakerActivityGranularity coalesces lastActivity atomic stores on the hot
+// path: 1 ms is fine enough for short Evict windows while cutting cross-core
+// cache-line invalidation writes by >95% under high throughput.
+const breakerActivityGranularity = int64(time.Millisecond)
 
 // NewCircuitBreaker builds a fresh breaker in Closed state.
 func NewCircuitBreaker(cfg BreakerConfig) *CircuitBreaker {
 	bs := max(cfg.BufferSize, 1)
 	cb := &CircuitBreaker{cfg: cfg, state: CircuitClosed, window: make([]bool, bs)}
+	cb.stateAtomic.Store(int32(CircuitClosed))
 	cb.lastActivity.Store(time.Now().UnixNano())
 	return cb
+}
+
+func (cb *CircuitBreaker) touchActivity(nowNs int64) {
+	if prev := cb.lastActivity.Load(); nowNs-prev >= breakerActivityGranularity {
+		cb.lastActivity.Store(nowNs)
+	}
 }
 
 // State returns the current stored state (no transition — Open→HalfOpen
 // happens only in Allow).
 func (cb *CircuitBreaker) State() CircuitState {
-	cb.mu.Lock()
-	defer cb.mu.Unlock()
-	return cb.state
+	return CircuitState(cb.stateAtomic.Load())
 }
 
 // ResetTimeout returns the configured open→half-open wait. The mediator uses it
@@ -98,14 +112,18 @@ func (cb *CircuitBreaker) ResetTimeout() time.Duration { return cb.cfg.ResetTime
 // Allow reports whether a request is permitted. Open transitions to HalfOpen
 // once ResetTimeout has elapsed since the last failure.
 func (cb *CircuitBreaker) Allow() error {
-	now := time.Now()
-	cb.lastActivity.Store(now.UnixNano())
+	nowNs := time.Now().UnixNano()
+	cb.touchActivity(nowNs)
+	if CircuitState(cb.stateAtomic.Load()) == CircuitClosed {
+		return nil
+	}
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
 	switch cb.state {
 	case CircuitOpen:
-		if cb.lastFailureNano != 0 && now.Sub(time.Unix(0, cb.lastFailureNano)) >= cb.cfg.ResetTimeout {
+		if cb.lastFailureNano != 0 && nowNs-cb.lastFailureNano >= int64(cb.cfg.ResetTimeout) {
 			cb.state = CircuitHalfOpen
+			cb.stateAtomic.Store(int32(CircuitHalfOpen))
 			cb.halfOpenSuccesses = 0
 			return nil
 		}
@@ -121,7 +139,12 @@ func (cb *CircuitBreaker) Allow() error {
 // consecutive successes close the breaker and clear the window.
 func (cb *CircuitBreaker) RecordSuccess() {
 	cb.successes.Add(1)
-	cb.lastActivity.Store(time.Now().UnixNano())
+	cb.touchActivity(time.Now().UnixNano())
+	// When the breaker is Closed and the entire sliding window is already full
+	// of successes, pushing another true is a mathematical no-op; skip the lock.
+	if cb.allSuccessFull.Load() {
+		return
+	}
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
 	cb.pushLocked(true)
@@ -129,9 +152,13 @@ func (cb *CircuitBreaker) RecordSuccess() {
 		cb.halfOpenSuccesses++
 		if cb.halfOpenSuccesses >= cb.cfg.SuccessThreshold {
 			cb.state = CircuitClosed
+			cb.stateAtomic.Store(int32(CircuitClosed))
 			cb.clearWindowLocked()
 			cb.halfOpenSuccesses = 0
 		}
+	}
+	if cb.state == CircuitClosed && cb.count == len(cb.window) && cb.windowFailures == 0 {
+		cb.allSuccessFull.Store(true)
 	}
 }
 
@@ -140,19 +167,22 @@ func (cb *CircuitBreaker) RecordSuccess() {
 // buffered); in HalfOpen any failure immediately re-opens.
 func (cb *CircuitBreaker) RecordFailure() {
 	cb.failures.Add(1)
-	now := time.Now()
-	cb.lastActivity.Store(now.UnixNano())
+	nowNs := time.Now().UnixNano()
+	cb.lastActivity.Store(nowNs)
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
-	cb.lastFailureNano = now.UnixNano()
+	cb.allSuccessFull.Store(false)
+	cb.lastFailureNano = nowNs
 	cb.pushLocked(false)
 	switch cb.state {
 	case CircuitClosed:
 		if cb.count >= cb.cfg.MinCalls && cb.failureRateLocked() >= cb.cfg.FailureRateThreshold {
 			cb.state = CircuitOpen
+			cb.stateAtomic.Store(int32(CircuitOpen))
 		}
 	case CircuitHalfOpen:
 		cb.state = CircuitOpen
+		cb.stateAtomic.Store(int32(CircuitOpen))
 		cb.halfOpenSuccesses = 0
 	case CircuitOpen:
 		// stay open
@@ -160,33 +190,35 @@ func (cb *CircuitBreaker) RecordFailure() {
 }
 
 func (cb *CircuitBreaker) pushLocked(ok bool) {
-	cb.window[cb.head] = ok
-	cb.head = (cb.head + 1) % len(cb.window)
-	if cb.count < len(cb.window) {
+	if cb.count == len(cb.window) {
+		if !cb.window[cb.head] {
+			cb.windowFailures--
+		}
+	} else {
 		cb.count++
 	}
-}
-
-func (cb *CircuitBreaker) failuresLocked() int {
-	f := 0
-	for i := 0; i < cb.count; i++ {
-		if !cb.window[i] {
-			f++
-		}
+	cb.window[cb.head] = ok
+	if !ok {
+		cb.windowFailures++
 	}
-	return f
+	cb.head++
+	if cb.head == len(cb.window) {
+		cb.head = 0
+	}
 }
 
 func (cb *CircuitBreaker) failureRateLocked() float64 {
 	if cb.count == 0 {
 		return 0
 	}
-	return float64(cb.failuresLocked()) / float64(cb.count)
+	return float64(cb.windowFailures) / float64(cb.count)
 }
 
 func (cb *CircuitBreaker) clearWindowLocked() {
 	cb.head = 0
 	cb.count = 0
+	cb.windowFailures = 0
+	cb.allSuccessFull.Store(false)
 }
 
 // Reset forces the breaker back to Closed and clears the window + counters.
@@ -196,6 +228,7 @@ func (cb *CircuitBreaker) Reset() {
 	cb.lastActivity.Store(time.Now().UnixNano())
 	cb.mu.Lock()
 	cb.state = CircuitClosed
+	cb.stateAtomic.Store(int32(CircuitClosed))
 	cb.clearWindowLocked()
 	cb.halfOpenSuccesses = 0
 	cb.lastFailureNano = 0
@@ -214,7 +247,7 @@ type BreakerStats struct {
 func (cb *CircuitBreaker) Stats() BreakerStats {
 	cb.mu.Lock()
 	st := cb.state
-	rf := cb.failuresLocked()
+	rf := cb.windowFailures
 	cb.mu.Unlock()
 	return BreakerStats{
 		State:          st,
@@ -224,44 +257,35 @@ func (cb *CircuitBreaker) Stats() BreakerStats {
 	}
 }
 
-// BreakerRegistry is a per-endpoint URL → breaker map.
+// BreakerRegistry is a per-endpoint URL → breaker map backed by sync.Map so
+// hot-path Get calls are lock-free after warm-up.
 type BreakerRegistry struct {
 	cfg BreakerConfig
-	mu  sync.RWMutex
-	m   map[string]*CircuitBreaker
+	m   sync.Map // string -> *CircuitBreaker
 }
 
 // NewBreakerRegistry constructs an empty registry.
 func NewBreakerRegistry(cfg BreakerConfig) *BreakerRegistry {
-	return &BreakerRegistry{cfg: cfg, m: make(map[string]*CircuitBreaker)}
+	return &BreakerRegistry{cfg: cfg}
 }
 
 // Get returns the breaker for a target URL, creating one on first use.
 func (r *BreakerRegistry) Get(url string) *CircuitBreaker {
-	r.mu.RLock()
-	cb, ok := r.m[url]
-	r.mu.RUnlock()
-	if ok {
-		return cb
+	if v, ok := r.m.Load(url); ok {
+		return v.(*CircuitBreaker)
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if cb, ok = r.m[url]; ok {
-		return cb
-	}
-	cb = NewCircuitBreaker(r.cfg)
-	r.m[url] = cb
-	return cb
+	cb := NewCircuitBreaker(r.cfg)
+	actual, _ := r.m.LoadOrStore(url, cb)
+	return actual.(*CircuitBreaker)
 }
 
 // Snapshot returns all breakers' stats, keyed by URL.
 func (r *BreakerRegistry) Snapshot() map[string]BreakerStats {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	out := make(map[string]BreakerStats, len(r.m))
-	for url, cb := range r.m {
-		out[url] = cb.Stats()
-	}
+	out := make(map[string]BreakerStats)
+	r.m.Range(func(k, v any) bool {
+		out[k.(string)] = v.(*CircuitBreaker).Stats()
+		return true
+	})
 	return out
 }
 
@@ -273,70 +297,46 @@ func (r *BreakerRegistry) Evict(maxIdle time.Duration) int {
 	if maxIdle <= 0 {
 		return 0
 	}
-	// Two-phase: read-lock to collect candidates so the write-lock window
-	// is as short as possible.
-	r.mu.RLock()
-	if len(r.m) == 0 {
-		r.mu.RUnlock()
-		return 0
-	}
 	cutoff := time.Now().Add(-maxIdle).UnixNano()
-	idle := make([]string, 0, len(r.m))
-	for url, cb := range r.m {
-		if cb.lastActivity.Load() < cutoff {
-			idle = append(idle, url)
-		}
-	}
-	r.mu.RUnlock()
-	if len(idle) == 0 {
-		return 0
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	evicted := 0
-	for _, url := range idle {
-		cb, ok := r.m[url]
-		// Re-check under the write lock: activity may have resumed between
-		// the read-lock collection and the write-lock acquisition.
-		if !ok || cb.lastActivity.Load() >= cutoff {
-			continue
+	r.m.Range(func(k, v any) bool {
+		cb := v.(*CircuitBreaker)
+		if cb.lastActivity.Load() < cutoff && r.m.CompareAndDelete(k, v) {
+			evicted++
 		}
-		delete(r.m, url)
-		evicted++
-	}
+		return true
+	})
 	return evicted
 }
 
 // Reset clears a single breaker's state (by URL key). Returns false if the
 // URL has no registered breaker.
 func (r *BreakerRegistry) Reset(url string) bool {
-	r.mu.RLock()
-	cb, ok := r.m[url]
-	r.mu.RUnlock()
+	v, ok := r.m.Load(url)
 	if !ok {
 		return false
 	}
-	cb.Reset()
+	v.(*CircuitBreaker).Reset()
 	return true
 }
 
 // ResetAll clears every registered breaker. Returns the number reset.
 func (r *BreakerRegistry) ResetAll() int {
-	r.mu.RLock()
-	breakers := make([]*CircuitBreaker, 0, len(r.m))
-	for _, cb := range r.m {
-		breakers = append(breakers, cb)
-	}
-	r.mu.RUnlock()
-	for _, cb := range breakers {
-		cb.Reset()
-	}
-	return len(breakers)
+	n := 0
+	r.m.Range(func(_, v any) bool {
+		v.(*CircuitBreaker).Reset()
+		n++
+		return true
+	})
+	return n
 }
 
 // Len reports the number of active breakers in the registry.
 func (r *BreakerRegistry) Len() int {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return len(r.m)
+	n := 0
+	r.m.Range(func(_, _ any) bool {
+		n++
+		return true
+	})
+	return n
 }

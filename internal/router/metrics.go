@@ -27,12 +27,18 @@ func DefaultMetricsConfig() MetricsConfig {
 	}
 }
 
-// metricSample is one record in the rolling buffer. Kept small (24 B)
-// so retaining 10k entries costs ~240 KB per pool.
+// metricSample is one record in the rolling circular buffer. Storing tsNs as
+// int64 keeps it 24 B and pointer-free (noscan), so the GC never scans the
+// 10k-entry sample ring.
 type metricSample struct {
-	ts         time.Time
+	tsNs       int64
 	durationMs uint64
 	success    bool
+}
+
+type rateLimitBucket struct {
+	slot  int64
+	count uint64
 }
 
 // PoolMetricsCollector aggregates per-pool throughput + latency for the
@@ -52,21 +58,29 @@ type PoolMetricsCollector struct {
 	// Cumulative mediation-latency histogram, emitted as the Prometheus
 	// fc_mediation_duration_seconds histogram. Monotonic across the process
 	// lifetime — distinct from the sliding `samples` window used for the
-	// dashboard percentiles. durationBuckets[i] counts observations <=
-	// mediationBucketsSeconds[i] (cumulative "le" semantics).
+	// dashboard percentiles. durationBuckets[i] stores the NON-cumulative
+	// count for bucket i (1 atomic Add per observation instead of 11);
+	// HistogramSnapshot computes the cumulative "le" prefix sums on scrape.
 	durationCount   atomic.Uint64
 	durationSumMs   atomic.Uint64
 	durationBuckets [len(mediationBucketsSeconds)]atomic.Uint64
 
-	mu                sync.Mutex
-	samples           []metricSample // ring-trimmed; oldest first
-	rateLimitedEvents []time.Time    // ring-trimmed; oldest first
+	mu           sync.Mutex
+	samples      []metricSample // circular ring buffer, oldest at sampleHead
+	sampleHead   int
+	sampleCount  int
+	rlBucketNs   int64
+	rlBuckets    []rateLimitBucket // fixed time-bucket ring for rate-limit counts
 }
 
 // mediationBucketsSeconds are the Prometheus histogram upper bounds (seconds)
 // for fc_mediation_duration_seconds — the default client_golang latency
 // buckets. (+Inf is implicit in the exposition.)
 var mediationBucketsSeconds = [...]float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
+
+// mediationBucketsMs mirrors mediationBucketsSeconds in whole milliseconds so
+// observeDuration compares integers with no float conversion.
+var mediationBucketsMs = [...]uint64{5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000}
 
 // MediationHistogram is a cumulative-histogram snapshot for Prometheus.
 type MediationHistogram struct {
@@ -93,7 +107,23 @@ func NewPoolMetricsCollectorWithConfig(cfg MetricsConfig) *PoolMetricsCollector 
 	if cfg.LongWindow <= 0 {
 		cfg.LongWindow = 30 * time.Minute
 	}
-	return &PoolMetricsCollector{cfg: cfg}
+	// Size the rate-limit time buckets to cover LongWindow at ~ShortWindow/10
+	// resolution (e.g., 30s buckets for 5m/30m -> 61 buckets = ~1 KiB), clamped
+	// so short test windows also expire cleanly.
+	rlWidth := max(cfg.ShortWindow/10, time.Millisecond)
+	rlCount := min(max(int((cfg.LongWindow+rlWidth-1)/rlWidth)+1, 1), 360)
+	if int64(rlCount)*int64(rlWidth) < int64(cfg.LongWindow) {
+		rlWidth = (cfg.LongWindow + time.Duration(rlCount-1)) / time.Duration(rlCount)
+	}
+	rlBuckets := make([]rateLimitBucket, rlCount)
+	for i := range rlBuckets {
+		rlBuckets[i].slot = -1
+	}
+	return &PoolMetricsCollector{
+		cfg:        cfg,
+		rlBucketNs: int64(rlWidth),
+		rlBuckets:  rlBuckets,
+	}
 }
 
 // RecordSuccess records a successful delivery. duration_ms = mediator
@@ -133,19 +163,18 @@ func (c *PoolMetricsCollector) RecordSuppressed() {
 func (c *PoolMetricsCollector) RecordRateLimited() {
 	c.totalRateLimited.Add(1)
 
+	slot := time.Now().UnixNano() / c.rlBucketNs
+	idx := int(slot % int64(len(c.rlBuckets)))
+	if idx < 0 {
+		idx += len(c.rlBuckets)
+	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := time.Now()
-	cutoff := now.Add(-c.cfg.LongWindow)
-	// trim front
-	i := 0
-	for i < len(c.rateLimitedEvents) && c.rateLimitedEvents[i].Before(cutoff) {
-		i++
+	b := &c.rlBuckets[idx]
+	if b.slot != slot {
+		*b = rateLimitBucket{slot: slot}
 	}
-	if i > 0 {
-		c.rateLimitedEvents = c.rateLimitedEvents[i:]
-	}
-	c.rateLimitedEvents = append(c.rateLimitedEvents, now)
+	b.count++
+	c.mu.Unlock()
 }
 
 // Reset clears every counter and sample. Test helper.
@@ -160,19 +189,23 @@ func (c *PoolMetricsCollector) Reset() {
 		c.durationBuckets[i].Store(0)
 	}
 	c.mu.Lock()
-	c.samples = c.samples[:0]
-	c.rateLimitedEvents = c.rateLimitedEvents[:0]
+	c.sampleHead = 0
+	c.sampleCount = 0
+	for i := range c.rlBuckets {
+		c.rlBuckets[i] = rateLimitBucket{slot: -1}
+	}
 	c.mu.Unlock()
 }
 
 // observeDuration records one mediation into the cumulative histogram.
+// Increments only the first matching bucket; HistogramSnapshot sums them.
 func (c *PoolMetricsCollector) observeDuration(durationMs uint64) {
 	c.durationCount.Add(1)
 	c.durationSumMs.Add(durationMs)
-	secs := float64(durationMs) / 1000.0
-	for i, ub := range mediationBucketsSeconds {
-		if secs <= ub {
+	for i, ub := range mediationBucketsMs {
+		if durationMs <= ub {
 			c.durationBuckets[i].Add(1)
+			return
 		}
 	}
 }
@@ -180,8 +213,10 @@ func (c *PoolMetricsCollector) observeDuration(durationMs uint64) {
 // HistogramSnapshot returns the cumulative mediation-latency histogram.
 func (c *PoolMetricsCollector) HistogramSnapshot() MediationHistogram {
 	counts := make([]uint64, len(c.durationBuckets))
+	var cum uint64
 	for i := range c.durationBuckets {
-		counts[i] = c.durationBuckets[i].Load()
+		cum += c.durationBuckets[i].Load()
+		counts[i] = cum
 	}
 	bounds := make([]float64, len(mediationBucketsSeconds))
 	copy(bounds, mediationBucketsSeconds[:])
@@ -195,24 +230,73 @@ func (c *PoolMetricsCollector) HistogramSnapshot() MediationHistogram {
 
 func (c *PoolMetricsCollector) addSample(durationMs uint64, success bool) {
 	c.observeDuration(durationMs)
+	nowNs := time.Now().UnixNano()
+	cutoffNs := nowNs - int64(c.cfg.LongWindow)
+	s := metricSample{tsNs: nowNs, durationMs: durationMs, success: success}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := time.Now()
-	// Drop samples older than the long window — these can never count
-	// toward last_30_min.
-	cutoff := now.Add(-c.cfg.LongWindow)
-	i := 0
-	for i < len(c.samples) && c.samples[i].ts.Before(cutoff) {
-		i++
+	// Drop samples older than the long window from the ring head.
+	for c.sampleCount > 0 && c.samples[c.sampleHead].tsNs < cutoffNs {
+		c.sampleHead++
+		if c.sampleHead == len(c.samples) {
+			c.sampleHead = 0
+		}
+		c.sampleCount--
 	}
-	if i > 0 {
-		c.samples = c.samples[i:]
+	c.pushSampleLocked(s)
+}
+
+// pushSampleLocked appends one sample to the circular ring, growing up to
+// cfg.MaxSamples and overwriting the oldest entry once full. Caller holds c.mu.
+func (c *PoolMetricsCollector) pushSampleLocked(s metricSample) {
+	if c.sampleCount == len(c.samples) {
+		if len(c.samples) < c.cfg.MaxSamples {
+			newCap := min(max(len(c.samples)*2, 64), c.cfg.MaxSamples)
+			grown := make([]metricSample, newCap)
+			if c.sampleCount > 0 {
+				first := copy(grown, c.samples[c.sampleHead:])
+				if first < c.sampleCount {
+					copy(grown[first:], c.samples[:c.sampleCount-first])
+				}
+			}
+			c.samples = grown
+			c.sampleHead = 0
+			c.samples[c.sampleCount] = s
+			c.sampleCount++
+			return
+		}
+		// Ring is at MaxSamples: overwrite oldest and advance head.
+		c.samples[c.sampleHead] = s
+		c.sampleHead++
+		if c.sampleHead == len(c.samples) {
+			c.sampleHead = 0
+		}
+		return
 	}
-	c.samples = append(c.samples, metricSample{ts: now, durationMs: durationMs, success: success})
-	// Enforce MaxSamples bound by dropping oldest.
-	if over := len(c.samples) - c.cfg.MaxSamples; over > 0 {
-		c.samples = c.samples[over:]
+	idx := c.sampleHead + c.sampleCount
+	if idx >= len(c.samples) {
+		idx -= len(c.samples)
 	}
+	c.samples[idx] = s
+	c.sampleCount++
+}
+
+// seedSample appends a backdated sample directly into the ring for whitebox tests.
+func (c *PoolMetricsCollector) seedSample(ts time.Time, durationMs uint64, success bool) {
+	c.mu.Lock()
+	c.pushSampleLocked(metricSample{tsNs: ts.UnixNano(), durationMs: durationMs, success: success})
+	c.mu.Unlock()
+}
+
+// sampleAtLocked returns the i-th oldest sample (0 <= i < sampleCount). Caller
+// holds c.mu.
+func (c *PoolMetricsCollector) sampleAtLocked(i int) metricSample {
+	idx := c.sampleHead + i
+	if idx >= len(c.samples) {
+		idx -= len(c.samples)
+	}
+	return c.samples[idx]
 }
 
 // CompletionRate estimates the pool's current throughput in deliveries per
@@ -237,20 +321,28 @@ func (c *PoolMetricsCollector) CompletionRate(window time.Duration) (perSec floa
 // need to know whether a rate is trustworthy — not just whether one exists —
 // look at n.
 func (c *PoolMetricsCollector) CompletionSample(window time.Duration) (n int, span time.Duration) {
-	now := time.Now()
-	cutoff := now.Add(-window)
+	nowNs := time.Now().UnixNano()
+	cutoffNs := nowNs - int64(window)
 	c.mu.Lock()
-	recent := filterSamples(c.samples, cutoff)
-	n = len(recent)
-	var oldest time.Time
+	lo, hi := 0, c.sampleCount
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if c.sampleAtLocked(mid).tsNs < cutoffNs {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	n = c.sampleCount - lo
+	var oldestNs int64
 	if n > 0 {
-		oldest = recent[0].ts
+		oldestNs = c.sampleAtLocked(lo).tsNs
 	}
 	c.mu.Unlock()
 	if n == 0 {
 		return 0, 0
 	}
-	return n, max(now.Sub(oldest), time.Second)
+	return n, max(time.Duration(nowNs-oldestNs), time.Second)
 }
 
 // Snapshot returns the dashboard-shaped metrics. Safe to call at any
@@ -261,23 +353,40 @@ func (c *PoolMetricsCollector) Snapshot() common.EnhancedPoolMetrics {
 	totalRateLimited := c.totalRateLimited.Load()
 	totalSuppressed := c.totalSuppressed.Load()
 
+	now := time.Now()
+	nowNs := now.UnixNano()
+	shortCutoffNs := nowNs - int64(c.cfg.ShortWindow)
+	longCutoffNs := nowNs - int64(c.cfg.LongWindow)
+	nowSlot := nowNs / c.rlBucketNs
+	shortMinSlot := shortCutoffNs / c.rlBucketNs
+	longMinSlot := longCutoffNs / c.rlBucketNs
+
 	c.mu.Lock()
-	// Take a copy so percentile sort doesn't reorder the live buffer.
-	samples := make([]metricSample, len(c.samples))
-	copy(samples, c.samples)
-	rateLimitedEvents := make([]time.Time, len(c.rateLimitedEvents))
-	copy(rateLimitedEvents, c.rateLimitedEvents)
+	// Copy ring in chronological order so percentile sort doesn't reorder live state.
+	samples := make([]metricSample, c.sampleCount)
+	if c.sampleCount > 0 {
+		first := copy(samples, c.samples[c.sampleHead:min(len(c.samples), c.sampleHead+c.sampleCount)])
+		if first < c.sampleCount {
+			copy(samples[first:], c.samples[:c.sampleCount-first])
+		}
+	}
+	var rateLimited5m, rateLimited30m uint64
+	for i := range c.rlBuckets {
+		b := c.rlBuckets[i]
+		if b.slot < 0 || b.slot > nowSlot {
+			continue
+		}
+		if b.slot >= longMinSlot {
+			rateLimited30m += b.count
+		}
+		if b.slot >= shortMinSlot {
+			rateLimited5m += b.count
+		}
+	}
 	c.mu.Unlock()
 
-	now := time.Now()
-	shortCutoff := now.Add(-c.cfg.ShortWindow)
-	longCutoff := now.Add(-c.cfg.LongWindow)
-
-	short := filterSamples(samples, shortCutoff)
-	long := filterSamples(samples, longCutoff)
-
-	rateLimited5m := countSince(rateLimitedEvents, shortCutoff)
-	rateLimited30m := countSince(rateLimitedEvents, longCutoff)
+	short := filterSamples(samples, shortCutoffNs)
+	long := filterSamples(samples, longCutoffNs)
 
 	successRate := 1.0
 	if total := totalSuccess + totalFailure; total > 0 {
@@ -301,23 +410,19 @@ func (c *PoolMetricsCollector) Snapshot() common.EnhancedPoolMetrics {
 	}
 }
 
-// filterSamples returns the suffix of samples with ts >= cutoff. The
-// caller's slice is sorted by ts (insert order is monotonic), so a
-// linear scan from the front is O(n) once.
-func filterSamples(samples []metricSample, cutoff time.Time) []metricSample {
-	i := 0
-	for i < len(samples) && samples[i].ts.Before(cutoff) {
-		i++
+// filterSamples returns the suffix of samples with tsNs >= cutoffNs using
+// binary search (samples are in monotonic insert order).
+func filterSamples(samples []metricSample, cutoffNs int64) []metricSample {
+	lo, hi := 0, len(samples)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if samples[mid].tsNs < cutoffNs {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
 	}
-	return samples[i:]
-}
-
-func countSince(events []time.Time, cutoff time.Time) uint64 {
-	i := 0
-	for i < len(events) && events[i].Before(cutoff) {
-		i++
-	}
-	return uint64(len(events) - i)
+	return samples[lo:]
 }
 
 func windowedFromSamples(samples []metricSample, window time.Duration) common.WindowedMetrics {

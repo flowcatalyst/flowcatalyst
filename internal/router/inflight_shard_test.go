@@ -24,9 +24,7 @@ func TestTrackerShardIsCacheLinePadded(t *testing.T) {
 }
 
 // assertShardInvariant checks the sharding invariant documented on
-// InFlightTracker: every byMessage entry sits in its message id's shard, and
-// every byBroker alias sits in the same shard as — and points at the very
-// entry held by — its message's byMessage slot.
+// InFlightTracker: every byMessage entry sits in its message id's shard.
 func assertShardInvariant(t *testing.T, tr *InFlightTracker) {
 	t.Helper()
 	for i := range tr.shards {
@@ -36,23 +34,19 @@ func assertShardInvariant(t *testing.T, tr *InFlightTracker) {
 			assert.True(t, s == tr.shardFor(id), "byMessage[%s] is in the wrong shard", id)
 			assert.Equal(t, id, im.MessageID)
 		}
-		for key, im := range s.byBroker {
-			assert.True(t, s == tr.shardFor(im.MessageID), "byBroker[%v] is in the wrong shard", key)
-			assert.True(t, im == s.byMessage[im.MessageID], "byBroker[%v] is not its message's live entry", key)
-		}
 		s.mu.Unlock()
 	}
 }
 
-func trackerEntries(tr *InFlightTracker) (byMessage, byBroker int) {
+func trackerEntries(tr *InFlightTracker) int {
+	n := 0
 	for i := range tr.shards {
 		s := &tr.shards[i]
 		s.mu.Lock()
-		byMessage += len(s.byMessage)
-		byBroker += len(s.byBroker)
+		n += len(s.byMessage)
 		s.mu.Unlock()
 	}
-	return byMessage, byBroker
+	return n
 }
 
 // TestInFlightTrackerConcurrentRegisterRequeueRemove drives every hot-path
@@ -157,9 +151,7 @@ func TestInFlightTrackerConcurrentRegisterRequeueRemove(t *testing.T) {
 
 	assert.Zero(t, tr.Count())
 	assert.Empty(t, tr.Snapshot())
-	nm, nb := trackerEntries(tr)
-	assert.Zero(t, nm, "no byMessage entry may survive Remove")
-	assert.Zero(t, nb, "no byBroker alias may survive Remove (it would dedup-drop a later copy)")
+	assert.Zero(t, trackerEntries(tr), "no byMessage entry may survive Remove")
 }
 
 // TestInFlightTrackerWholeTrackerViewsSpanShards: the counting and snapshot

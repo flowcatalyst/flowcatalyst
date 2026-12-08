@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 
 // fakeSQS records every send and can be told to fail specific entries.
 type fakeSQS struct {
+	mu      sync.Mutex
 	sends   []*sqs.SendMessageBatchInput
 	created []string
 	// failIDs are entry ids SQS reports as failed, per send.
@@ -29,6 +32,8 @@ type fakeSQS struct {
 }
 
 func (f *fakeSQS) SendMessageBatch(_ context.Context, in *sqs.SendMessageBatchInput, _ ...func(*sqs.Options)) (*sqs.SendMessageBatchOutput, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.sends = append(f.sends, in)
 	if f.sendErr != nil {
 		return nil, f.sendErr
@@ -48,6 +53,8 @@ func (f *fakeSQS) SendMessageBatch(_ context.Context, in *sqs.SendMessageBatchIn
 }
 
 func (f *fakeSQS) CreateQueue(_ context.Context, in *sqs.CreateQueueInput, _ ...func(*sqs.Options)) (*sqs.CreateQueueOutput, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.created = append(f.created, *in.QueueName)
 	for url := range f.missingUntilCreated {
 		if strings.HasSuffix(url, "/"+*in.QueueName) {
@@ -124,19 +131,42 @@ func TestSQSPublish_ChunksAtTenAndPartitionsByQueue(t *testing.T) {
 	if len(f.sends) != 3 {
 		t.Fatalf("sends = %d, want 3 (10 + 2 for acme, 1 for globex)", len(f.sends))
 	}
-	if got := len(f.sends[0].Entries); got != 10 {
-		t.Errorf("first chunk = %d entries, want SQS's cap of 10", got)
+	const (
+		acmeURL   = "https://sqs.eu-west-1.amazonaws.com/123456789012/FC-test-acme-DEFAULT.fifo"
+		globexURL = "https://sqs.eu-west-1.amazonaws.com/123456789012/FC-test-globex-DEFAULT.fifo"
+	)
+	var acmeSizes []int
+	var acmeFull *sqs.SendMessageBatchInput
+	var globexSends int
+	for _, s := range f.sends {
+		switch *s.QueueUrl {
+		case acmeURL:
+			acmeSizes = append(acmeSizes, len(s.Entries))
+			if len(s.Entries) == 10 {
+				acmeFull = s
+			}
+		case globexURL:
+			globexSends++
+			if len(s.Entries) != 1 || *s.Entries[0].Id != "z" {
+				t.Errorf("globex send = %v, want [z]", entryIDs(s))
+			}
+		default:
+			t.Errorf("unexpected queue URL %q", *s.QueueUrl)
+		}
 	}
-	if got := len(f.sends[1].Entries); got != 2 {
-		t.Errorf("second chunk = %d entries, want the remainder", got)
+	slices.Sort(acmeSizes)
+	if !slices.Equal(acmeSizes, []int{2, 10}) {
+		t.Errorf("acme chunk sizes = %v, want [2 10]", acmeSizes)
 	}
-	// One call addresses one queue.
-	if *f.sends[2].QueueUrl != "https://sqs.eu-west-1.amazonaws.com/123456789012/FC-test-globex-DEFAULT.fifo" {
-		t.Errorf("third chunk went to %q", *f.sends[2].QueueUrl)
+	if globexSends != 1 {
+		t.Errorf("globex sends = %d, want 1", globexSends)
 	}
-	// Claim order is preserved within a destination.
-	if got := entryIDs(f.sends[0]); got[0] != "a" || got[9] != "j" {
-		t.Errorf("first chunk = %v, want claim order a..j", got)
+	// Claim order is preserved within the full chunk.
+	if acmeFull == nil {
+		t.Fatalf("missing full acme chunk of 10")
+	}
+	if got := entryIDs(acmeFull); got[0] != "a" || got[9] != "j" {
+		t.Errorf("full chunk = %v, want claim order a..j", got)
 	}
 }
 
@@ -526,4 +556,69 @@ func TestSQSPublish_PoisoningSkipsAFailedGroupsLaterJobsWhenPacked(t *testing.T)
 			t.Errorf("%s of the unrelated group was not sent", id)
 		}
 	}
+}
+
+// barrierSQS verifies that disjoint chunks in a wave actually run concurrently:
+// it waits until `need` sends are in flight simultaneously before releasing.
+type barrierSQS struct {
+	mu       sync.Mutex
+	inFlight int
+	maxSeen  int
+	need     int
+	release  chan struct{}
+	once     sync.Once
+	sends    []*sqs.SendMessageBatchInput
+}
+
+func (b *barrierSQS) SendMessageBatch(ctx context.Context, in *sqs.SendMessageBatchInput, _ ...func(*sqs.Options)) (*sqs.SendMessageBatchOutput, error) {
+	b.mu.Lock()
+	b.inFlight++
+	if b.inFlight > b.maxSeen {
+		b.maxSeen = b.inFlight
+	}
+	b.sends = append(b.sends, in)
+	if b.inFlight >= b.need {
+		b.once.Do(func() { close(b.release) })
+	}
+	b.mu.Unlock()
+
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	b.mu.Lock()
+	b.inFlight--
+	b.mu.Unlock()
+
+	out := &sqs.SendMessageBatchOutput{}
+	for _, e := range in.Entries {
+		out.Successful = append(out.Successful, sqstypes.SendMessageBatchResultEntry{Id: e.Id})
+	}
+	return out, nil
+}
+
+func (b *barrierSQS) CreateQueue(context.Context, *sqs.CreateQueueInput, ...func(*sqs.Options)) (*sqs.CreateQueueOutput, error) {
+	return &sqs.CreateQueueOutput{}, nil
+}
+
+func TestSQSPublish_DisjointChunksRunConcurrentlyWithinWave(t *testing.T) {
+	b := &barrierSQS{need: 2, release: make(chan struct{})}
+	p := testSQSPublisher(b, stubDestinations{})
+
+	// 20 groups x 2 jobs = 2 full chunks of 10 in wave 0 (concurrent), then 2 in wave 1.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	unpublished, err := p.Publish(ctx, groupedItems(20, 2))
+	if err != nil || unpublished != nil {
+		t.Fatalf("Publish = %v, %v", unpublished, err)
+	}
+	if b.maxSeen < 2 {
+		t.Fatalf("max concurrent sends = %d, want >= 2", b.maxSeen)
+	}
+	if len(b.sends) != 4 {
+		t.Fatalf("total sends = %d, want 4", len(b.sends))
+	}
+	assertChunkInvariants(t, b.sends)
 }

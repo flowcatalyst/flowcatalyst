@@ -23,13 +23,10 @@ func primedPool(t *testing.T, perMessage time.Duration, completions int, queued 
 		func(string) queue.Consumer { return nil })
 	// Backdate the samples so the span the rate is measured over is
 	// completions*perMessage, not "all within the last microsecond".
-	p.metrics.mu.Lock()
 	now := time.Now()
 	for i := completions; i > 0; i-- {
-		p.metrics.samples = append(p.metrics.samples,
-			metricSample{ts: now.Add(-time.Duration(i) * perMessage), durationMs: 1, success: true})
+		p.metrics.seedSample(now.Add(-time.Duration(i)*perMessage), 1, true)
 	}
-	p.metrics.mu.Unlock()
 	p.queueSize.Store(queued)
 	return p
 }
@@ -89,10 +86,7 @@ func TestAdmissionDelayFallsBackWithoutARate(t *testing.T) {
 func TestAdmissionDelayIgnoresARateFromFewerCompletionsThanWorkers(t *testing.T) {
 	p := NewPool(common.PoolConfig{Code: "COLD", Concurrency: 64}, nil, nil,
 		func(string) queue.Consumer { return nil })
-	p.metrics.mu.Lock()
-	p.metrics.samples = append(p.metrics.samples,
-		metricSample{ts: time.Now().Add(-2 * time.Second), durationMs: 1, success: true})
-	p.metrics.mu.Unlock()
+	p.metrics.seedSample(time.Now().Add(-2*time.Second), 1, true)
 	p.queueSize.Store(2560)
 
 	got := p.admissionDelay(time.Now(), true, false)
@@ -100,17 +94,18 @@ func TestAdmissionDelayIgnoresARateFromFewerCompletionsThanWorkers(t *testing.T)
 		"booked within the fallback window, not 2560s at a one-completion 'rate'")
 
 	// At a worker's-worth of completions the measured rate takes over.
-	p.metrics.mu.Lock()
 	for range 63 {
-		p.metrics.samples = append(p.metrics.samples,
-			metricSample{ts: time.Now().Add(-time.Second), durationMs: 1, success: true})
+		p.metrics.seedSample(time.Now().Add(-time.Second), 1, true)
 	}
-	p.metrics.mu.Unlock()
 	rated := NewPool(common.PoolConfig{Code: "WARM", Concurrency: 64}, nil, nil,
 		func(string) queue.Consumer { return nil })
+	p.metrics.mu.Lock()
 	rated.metrics.mu.Lock()
-	rated.metrics.samples = append([]metricSample(nil), p.metrics.samples...)
+	for i := range p.metrics.sampleCount {
+		rated.metrics.pushSampleLocked(p.metrics.sampleAtLocked(i))
+	}
 	rated.metrics.mu.Unlock()
+	p.metrics.mu.Unlock()
 	rated.queueSize.Store(2560)
 	got = rated.admissionDelay(time.Now(), true, false)
 	assert.Greater(t, got, 30*time.Second, "64 completions in ~2s = ~32/s; 2560 buffered needs ~80s")
@@ -167,12 +162,10 @@ func TestAdmissionDelaySpacesReservationsOnAnUnorderedBroker(t *testing.T) {
 // not the whole window — the rate of a pool that only just started.
 func TestCompletionRateUsesTheSpanOfTheSamples(t *testing.T) {
 	c := NewPoolMetricsCollector()
-	c.mu.Lock()
 	now := time.Now()
 	for i := 10; i > 0; i-- {
-		c.samples = append(c.samples, metricSample{ts: now.Add(-time.Duration(i) * time.Second)})
+		c.seedSample(now.Add(-time.Duration(i)*time.Second), 0, false)
 	}
-	c.mu.Unlock()
 	rate, ok := c.CompletionRate(5 * time.Minute)
 	require.True(t, ok)
 	assert.InDelta(t, 1.0, rate, 0.15, "ten completions over ten seconds is one per second, not ten per five minutes")

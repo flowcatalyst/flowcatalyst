@@ -106,15 +106,22 @@ type Pool struct {
 	// nil (every pool outside a test that sets it) is time.Now; see clock.
 	now func() time.Time
 
-	// mediating is keyed per WORKER, not per message: the process-time dedup
-	// backstop means two copies of one message id can briefly sit in two
-	// workers, and keying by id would then under-report the count and let the
-	// loser's exit delete the owner's entry. Unlike the InFlightTracker it is
-	// never reaped, so a long-running delivery stays visible for its whole
-	// duration.
-	mediatingMu sync.Mutex
-	mediating   map[uint64]MediatingEntry
-	workerSeq   atomic.Uint64
+	// mediating is stored in a compact free-list slot slice keyed per WORKER,
+	// not per message: the process-time dedup backstop means two copies of one
+	// message id can briefly sit in two workers, and keying by id would then
+	// under-report the count and let the loser's exit delete the owner's entry.
+	// Unlike the InFlightTracker it is never reaped, so a long-running delivery
+	// stays visible for its whole duration. Using a slot slice instead of a
+	// monotonic-key map eliminates map hashing and periodic bucket evacuations.
+	mediatingMu    sync.Mutex
+	mediatingSlots []mediatingSlot
+	mediatingFree  []int
+	activeWorkers  atomic.Int32
+
+	// logMeta caches the immutable *poolQueueMeta per QueueIdentifier so
+	// processOneReleasing avoids allocating a lazyMessageHandler + *slog.Logger
+	// on every message that emits no log lines.
+	logMeta sync.Map // string (queueID) -> *poolQueueMeta
 
 	stopped atomic.Bool
 
@@ -140,6 +147,12 @@ type Pool struct {
 	// and reportSettled in settled.go/pool.go.
 	srMu            sync.RWMutex
 	settledReporter SettledReporter
+}
+
+// mediatingSlot is one slot in Pool.mediatingSlots.
+type mediatingSlot struct {
+	active bool
+	entry  MediatingEntry
 }
 
 // MediatingEntry is one message currently inside a pool worker (in processOne:
@@ -179,7 +192,6 @@ func NewPool(cfg common.PoolConfig, mediator Mediator, tracker *InFlightTracker,
 		resolveConsumer: resolveConsumer,
 		sem:             newSemaphore(concurrency),
 		groupQs:         make(map[string]*groupQueue),
-		mediating:       make(map[uint64]MediatingEntry),
 		stopCh:          make(chan struct{}),
 	}
 }
@@ -318,10 +330,9 @@ func (p *Pool) ackTracked(ctx context.Context, qm common.QueuedMessage) {
 func (p *Pool) nackMsg(ctx context.Context, qm common.QueuedMessage, delay *uint32, reason string) {
 	receipt := qm.ReceiptHandle
 	if p.tracker != nil {
-		if rh, ok := p.tracker.CurrentReceipt(qm.Message.ID, qm.BrokerMessageID); ok {
+		if rh, ok := p.tracker.TakeReceipt(qm.Message.ID, qm.BrokerMessageID); ok {
 			receipt = rh
 		}
-		p.tracker.Remove(qm.Message.ID, qm.BrokerMessageID)
 	}
 	c := p.consumerFor(qm)
 	if c == nil {
@@ -338,6 +349,16 @@ func (p *Pool) nackMsg(ctx context.Context, qm common.QueuedMessage, delay *uint
 // into the broker, which may be what panicked in the first place).
 func (p *Pool) nackSafely(ctx context.Context, qm common.QueuedMessage, delay *uint32, reason string) {
 	safely("pool.nack", func() { p.nackMsg(ctx, qm, delay, reason) }, p.msgAttrs(qm)...)
+}
+
+// queueMeta returns the cached (pool, queue) metadata for queueID.
+func (p *Pool) queueMeta(queueID string) *poolQueueMeta {
+	if v, ok := p.logMeta.Load(queueID); ok {
+		return v.(*poolQueueMeta)
+	}
+	meta := &poolQueueMeta{pool: p.cfg.Code, queue: queueID}
+	actual, _ := p.logMeta.LoadOrStore(queueID, meta)
+	return actual.(*poolQueueMeta)
 }
 
 // logger is the per-message logger (see messageLogger).

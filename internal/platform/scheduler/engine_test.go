@@ -124,7 +124,7 @@ func TestOrdering_GroupsStayInOrderAcrossClaimsLanesAndFailures(t *testing.T) {
 		}
 		require.Equal(t, want, published[key], "group %s must be published once each, in order", key)
 	}
-	assert.Zero(t, len(p.permits), "permits all back")
+	assert.Zero(t, p.permitsInUse(), "permits all back")
 	assert.Zero(t, p.inflight.size(), "in-flight set empty")
 }
 
@@ -184,7 +184,7 @@ func TestOrdering_ClaimConcurrentWithAFailureCannotOvertake(t *testing.T) {
 	<-hookEntered // X has its generation and has not snapshotted
 
 	close(gate) // the lane now handles A's failure
-	require.Eventually(t, func() bool { return len(p.permits) == 2 }, 5*time.Second, time.Millisecond,
+	require.Eventually(t, func() bool { return p.permitsInUse() == 2 }, 5*time.Second, time.Millisecond,
 		"the lane must finish A's batch (only X's permits remain)")
 	require.Zero(t, p.inflight.size(), "A's jobs left the in-flight set")
 	close(hookRelease)
@@ -344,7 +344,7 @@ func TestInflight_NoJobIsSubmittedTwiceWhileInFlight(t *testing.T) {
 	close(gate)
 	waitIdle(t, p)
 	assert.Zero(t, p.inflight.size(), "ids leave the set on success")
-	assert.Zero(t, len(p.permits), "permits all back")
+	assert.Zero(t, p.permitsInUse(), "permits all back")
 	assert.Len(t, s.published(), 8)
 }
 
@@ -356,7 +356,7 @@ func TestInflight_IdsLeaveTheSetAndPermitsReturnOnFailure(t *testing.T) {
 	res := settleOnce(t, p, context.Background())
 	require.Equal(t, 3, res.submitted)
 	assert.Zero(t, p.inflight.size(), "ids leave the set on failure")
-	assert.Zero(t, len(p.permits))
+	assert.Zero(t, p.permitsInUse())
 	assert.Equal(t, 3, s.pending(), "failed jobs stay PENDING")
 	assert.True(t, p.laneFailed.Load(), "the failure is reported to the poller")
 
@@ -444,7 +444,7 @@ func TestPoller_NonLeaderDoesNotClaim(t *testing.T) {
 	res := p.claimOnce(context.Background())
 	assert.Zero(t, res.claimed)
 	assert.Zero(t, s.claimCount())
-	assert.Zero(t, len(p.permits))
+	assert.Zero(t, p.permitsInUse())
 }
 
 func TestPoller_LeaderClaims(t *testing.T) {
@@ -551,8 +551,10 @@ func laneFixture(t *testing.T, s *fakeStore, batch []laneJob) *lane {
 // track registers jobs as a claim would have left them: a permit each, and in the
 // in-flight set.
 func track(l *lane, jobs ...laneJob) {
-	for range jobs {
-		l.p.permits <- struct{}{}
+	if len(jobs) > 0 {
+		if _, err := l.p.acquireUpTo(context.Background(), len(jobs)); err != nil {
+			panic(err)
+		}
 	}
 	l.p.inflight.add(jobs)
 }
@@ -569,6 +571,7 @@ func setPoison(l *lane, group string, gen uint64, at time.Time) {
 	l.p.inflight.mu.Lock()
 	defer l.p.inflight.mu.Unlock()
 	l.p.inflight.poison[group] = poisonEntry{gen: gen, at: at}
+	l.p.inflight.poisonCount.Store(int32(len(l.p.inflight.poison)))
 }
 
 func lj(id, group string, gen uint64) laneJob {
@@ -610,7 +613,7 @@ func TestLane_FirstJobPastThePoisonMarkClearsIt(t *testing.T) {
 	l.process(context.Background(), older)
 	assert.Empty(t, s.published(), "a job at or below the mark is dropped")
 	assert.Zero(t, l.p.inflight.size(), "a dropped job leaves the in-flight set")
-	assert.Zero(t, len(l.p.permits), "a dropped job's permit is released")
+	assert.Zero(t, l.p.permitsInUse(), "a dropped job's permit is released")
 
 	newer := []laneJob{lj("g-00", "g", 6), lj("g-01", "g", 6)}
 	track(l, newer...)
@@ -716,7 +719,7 @@ func TestPoller_AClaimThatSawADoomedInFlightJobDoesNotSubmitTheJobsBehindIt(t *t
 	p.release(1)
 	l.p.inflight.remove([]string{"g-01"})
 	p.release(1)
-	require.Zero(t, len(p.permits))
+	require.Zero(t, p.permitsInUse())
 	res = settleOnce(t, p, context.Background())
 	assert.Equal(t, 4, res.submitted)
 	assert.Equal(t, []string{"g-00", "g-01", "g-02", "h-00"}, s.published())
@@ -919,4 +922,70 @@ func TestConfig_NormalizedFillsZeroValues(t *testing.T) {
 	assert.Equal(t, 500, DefaultBatchSize)
 	assert.Equal(t, 100, DefaultLaneBatch)
 	assert.Equal(t, time.Second, DefaultConfig().PollInterval)
+}
+
+func TestPoller_SkipsHoldBackWhenNoBlockOnErrorClaims(t *testing.T) {
+	jobs := append(ungroupedJobs("u", 3), groupJobs("g", 2)...)
+	for _, j := range jobs {
+		j.mode = "NEXT_ON_ERROR"
+	}
+	s := newFakeStore(jobs...)
+	p := newTestEngine(Config{PollInterval: time.Millisecond, Dispatchers: 1, BufferCapacity: 10, BatchSize: 10}, s)
+	holdBackCalls := 0
+	p.holdBack = func(_ context.Context, last map[string]jobKey) (map[string]jobKey, error) {
+		holdBackCalls++
+		return map[string]jobKey{}, nil
+	}
+	res := settleOnce(t, p, context.Background())
+	require.NoError(t, res.err)
+	assert.Equal(t, 5, res.submitted)
+	assert.Zero(t, holdBackCalls, "holdBack must not run when no claimed job is BLOCK_ON_ERROR")
+}
+
+func TestPoller_HoldBackQueriesOnlyBlockOnErrorGroups(t *testing.T) {
+	jBlock := groupJobs("b", 2)
+	for _, j := range jBlock {
+		j.mode = "BLOCK_ON_ERROR"
+	}
+	jNext := groupJobs("n", 2)
+	for _, j := range jNext {
+		j.mode = "NEXT_ON_ERROR"
+	}
+	s := newFakeStore(append(jBlock, jNext...)...)
+	p := newTestEngine(Config{PollInterval: time.Millisecond, Dispatchers: 1, BufferCapacity: 10, BatchSize: 10}, s)
+	var queried map[string]jobKey
+	p.holdBack = func(_ context.Context, last map[string]jobKey) (map[string]jobKey, error) {
+		queried = last
+		return map[string]jobKey{}, nil
+	}
+	res := settleOnce(t, p, context.Background())
+	require.NoError(t, res.err)
+	assert.Equal(t, 4, res.submitted)
+	require.Len(t, queried, 1)
+	assert.Contains(t, queried, "b")
+	assert.NotContains(t, queried, "n")
+}
+
+func TestPermitPool_BatchReleaseWakesForFullBatch(t *testing.T) {
+	pp := newPermitPool(10)
+	got, err := pp.acquireUpTo(context.Background(), 10)
+	require.NoError(t, err)
+	require.Equal(t, 10, got)
+
+	wantCh := make(chan int, 1)
+	go func() {
+		n, err := pp.acquireUpTo(context.Background(), 10)
+		if err == nil {
+			wantCh <- n
+		}
+	}()
+	time.Sleep(5 * time.Millisecond)
+	pp.release(10)
+
+	select {
+	case n := <-wantCh:
+		assert.Equal(t, 10, n, "blocked acquireUpTo must wake to see all 10 released permits atomically")
+	case <-time.After(2 * time.Second):
+		t.Fatal("acquireUpTo did not wake after batch release")
+	}
 }

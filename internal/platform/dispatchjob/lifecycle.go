@@ -124,8 +124,7 @@ type JobRow struct {
 	Status         string
 }
 
-const returningCols = ` RETURNING j.id, j.created_at, j.message_group, j.sequence, j.scheduled_for,
-	j.subscription_id, j.dispatch_pool_id, j.client_id, j.mode, j.queue, j.updated_at, j.status`
+const returningID = ` RETURNING j.id`
 
 // jobRowCols are the columns of a JobRow, unqualified.
 const jobRowCols = `id, created_at, message_group, sequence, scheduled_for,
@@ -381,8 +380,10 @@ func statusList(ss []common.DispatchStatus) string {
 	return strings.Join(q, ", ")
 }
 
-// buildTransition renders the one UPDATE a transition issues.
-func buildTransition(t Transition, sel selector, ch *changes) (string, []any, selection) {
+// buildTransition renders the one UPDATE a transition issues. returning is the
+// optional RETURNING clause ("" for count-only Exec transitions, returningID
+// when the caller needs the moved ids).
+func buildTransition(t Transition, sel selector, ch *changes, returning string) (string, []any, selection) {
 	if ch == nil {
 		ch = &changes{}
 	}
@@ -416,8 +417,11 @@ func buildTransition(t Transition, sel selector, ch *changes) (string, []any, se
 			b.WriteString(" AND j.status IN (" + statusList(t.From) + ")")
 		}
 	}
-	b.WriteString(returningCols)
-	return b.String(), append(append([]any(nil), ch.args...), s.args...), s
+	b.WriteString(returning)
+	args := make([]any, 0, len(ch.args)+len(s.args))
+	args = append(args, ch.args...)
+	args = append(args, s.args...)
+	return b.String(), args, s
 }
 
 // Statement is one transition's rendered SQL, for plan tests.
@@ -430,41 +434,53 @@ type Statement struct {
 // StaleRecoveryStatements renders the two stale-recovery statements for a
 // cutoff, so the scheduler's plan test can EXPLAIN exactly what runs.
 func StaleRecoveryStatements(cutoff time.Time) []Statement {
-	q, qa, _ := buildTransition(TStaleQueued, staleBefore(cutoff), staleQueuedChanges())
-	p, pa, _ := buildTransition(TStaleProcessing, staleBefore(cutoff), staleProcessingChanges(StaleProcessingReason))
+	q, qa, _ := buildTransition(TStaleQueued, staleBefore(cutoff), staleQueuedChanges(), "")
+	p, pa, _ := buildTransition(TStaleProcessing, staleBefore(cutoff), staleProcessingChanges(StaleProcessingReason), "")
 	return []Statement{{TStaleQueued.Name, q, qa}, {TStaleProcessing.Name, p, pa}}
 }
 
 // StrandedStatement renders the reaper's sweep statement, for plan tests.
 func StrandedStatement(liveBefore time.Time) Statement {
-	q, qa, _ := buildTransition(TSweepStranded, strandedSiblings(liveBefore), new(changes).raw("scheduled_for", "NULL").set("last_error", "reaper"))
+	q, qa, _ := buildTransition(TSweepStranded, strandedSiblings(liveBefore), new(changes).raw("scheduled_for", "NULL").set("last_error", "reaper"), returningID)
 	return Statement{TSweepStranded.Name, q, qa}
 }
 
 // MarkQueuedStatement renders mark-QUEUED for the given claimed pairs, for plan tests.
 func MarkQueuedStatement(ids []string, createdAts, updatedAts []time.Time) Statement {
-	q, qa, _ := buildTransition(TMarkQueued, byClaims(ids, createdAts, updatedAts), new(changes).raw("queued_at", "NOW()"))
+	q, qa, _ := buildTransition(TMarkQueued, byClaims(ids, createdAts, updatedAts), new(changes).raw("queued_at", "NOW()"), "")
 	return Statement{TMarkQueued.Name, q, qa}
 }
 
-// run executes a built transition and does the refusal accounting. A
-// lifecycle with a companion (Alongside) sends the companion with it.
-func (l *Lifecycle) run(ctx context.Context, t Transition, sel selector, ch *changes) ([]JobRow, error) {
-	sql, args, s := buildTransition(t, sel, ch)
+// runCount executes a count-only transition via Exec (no RETURNING) and does
+// the refusal accounting. A lifecycle with a companion (Alongside) sends the
+// companion with it in one batch.
+func (l *Lifecycle) runCount(ctx context.Context, t Transition, sel selector, ch *changes) (int64, error) {
+	sql, args, s := buildTransition(t, sel, ch, "")
 	if l.companion != nil {
-		return l.runWithCompanion(ctx, t, sql, args, s)
+		return l.runCountWithCompanion(ctx, t, sql, args, s)
 	}
-	return l.runAlone(ctx, t, sql, args, s)
+	return l.runCountAlone(ctx, t, sql, args, s)
 }
 
-// runAlone executes a built transition on its own and does the refusal
-// accounting.
-func (l *Lifecycle) runAlone(ctx context.Context, t Transition, sql string, args []any, s selection) ([]JobRow, error) {
+func (l *Lifecycle) runCountAlone(ctx context.Context, t Transition, sql string, args []any, s selection) (int64, error) {
+	tag, err := l.ex.Exec(ctx, sql, args...)
+	if err != nil {
+		return 0, err
+	}
+	moved := tag.RowsAffected()
+	l.countRefused(ctx, t, s, int(moved))
+	return moved, nil
+}
+
+// runIDs executes a transition that needs the moved ids (RETURNING j.id) and
+// does the refusal accounting.
+func (l *Lifecycle) runIDs(ctx context.Context, t Transition, sel selector, ch *changes) ([]string, error) {
+	sql, args, s := buildTransition(t, sel, ch, returningID)
 	rows, err := l.ex.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, scanJobRow)
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, err
 	}
@@ -472,10 +488,10 @@ func (l *Lifecycle) runAlone(ctx context.Context, t Transition, sql string, args
 	return out, nil
 }
 
-// runWithCompanion sends the companion and the transition as one batch: one
-// round trip, run by the server as one implicit transaction. The outcomes:
+// runCountWithCompanion sends the companion and the transition as one batch:
+// one round trip, run by the server as one implicit transaction. The outcomes:
 //
-//   - Everything succeeded: the transition's rows are returned.
+//   - Everything succeeded: the transition's affected row count is returned.
 //   - The server rejected something (one of the errors is a *pgconn.PgError, whichever
 //     read reported it: pgx can report a statement's rejection on an earlier
 //     read, e.g. a failed prepare, on every read after it, and again on Close):
@@ -489,18 +505,14 @@ func (l *Lifecycle) runAlone(ctx context.Context, t Transition, sql string, args
 //     to PENDING, itself a live status, so one that did commit would be
 //     applied twice. The caller already treats a failed status write as
 //     "outcome unwritten".
-func (l *Lifecycle) runWithCompanion(ctx context.Context, t Transition, sql string, args []any, s selection) ([]JobRow, error) {
+func (l *Lifecycle) runCountWithCompanion(ctx context.Context, t Transition, sql string, args []any, s selection) (int64, error) {
 	c := l.companion
 	b := &pgx.Batch{}
 	b.Queue(c.sql, c.args...)
 	b.Queue(sql, args...)
 	br := l.ex.SendBatch(ctx, b)
 	_, execErr := br.Exec()
-	var out []JobRow
-	rows, queryErr := br.Query()
-	if queryErr == nil {
-		out, queryErr = pgx.CollectRows(rows, scanJobRow)
-	}
+	tag, transitionErr := br.Exec()
 	// Close always: the connection is held until then. It reports the first
 	// error of the batch, or the commit's.
 	closeErr := br.Close()
@@ -508,7 +520,7 @@ func (l *Lifecycle) runWithCompanion(ctx context.Context, t Transition, sql stri
 	// first is the first error any read reported; rejection the first that
 	// carries the server's rejection.
 	var first, rejection error
-	for _, err := range []error{execErr, queryErr, closeErr} {
+	for _, err := range []error{execErr, transitionErr, closeErr} {
 		if err == nil {
 			continue
 		}
@@ -521,10 +533,11 @@ func (l *Lifecycle) runWithCompanion(ctx context.Context, t Transition, sql stri
 	}
 	switch {
 	case first == nil:
-		l.countRefused(ctx, t, s, len(out))
-		return out, nil
+		moved := tag.RowsAffected()
+		l.countRefused(ctx, t, s, int(moved))
+		return moved, nil
 	case rejection == nil:
-		return nil, first
+		return 0, first
 	}
 
 	// The job, when the transition names one, so the logs say which.
@@ -538,7 +551,7 @@ func (l *Lifecycle) runWithCompanion(ctx context.Context, t Transition, sql stri
 		slog.WarnContext(ctx, "dispatch job: companion write failed",
 			"transition", t.Name, "job_id", jobID, "what", c.what, "err", err)
 	}
-	return l.runAlone(ctx, t, sql, args, s)
+	return l.runCountAlone(ctx, t, sql, args, s)
 }
 
 func (l *Lifecycle) countRefused(ctx context.Context, t Transition, s selection, moved int) {
@@ -560,15 +573,23 @@ func (l *Lifecycle) countRefused(ctx context.Context, t Transition, s selection,
 }
 
 // enterPending is THE place a job becomes (or is refreshed as) PENDING.
-func (l *Lifecycle) enterPending(ctx context.Context, t Transition, sel selector, ch *changes) ([]JobRow, error) {
+func (l *Lifecycle) enterPending(ctx context.Context, t Transition, sel selector, ch *changes) (int64, error) {
 	if t.To != common.DispatchPending {
 		panic("dispatchjob: enterPending used for transition " + t.Name + " that does not end PENDING")
 	}
-	return l.run(ctx, t, sel, ch)
+	return l.runCount(ctx, t, sel, ch)
+}
+
+// enterPendingIDs is enterPending for callers that need the moved job ids.
+func (l *Lifecycle) enterPendingIDs(ctx context.Context, t Transition, sel selector, ch *changes) ([]string, error) {
+	if t.To != common.DispatchPending {
+		panic("dispatchjob: enterPendingIDs used for transition " + t.Name + " that does not end PENDING")
+	}
+	return l.runIDs(ctx, t, sel, ch)
 }
 
 // leavePending is THE place a job stops being PENDING.
-func (l *Lifecycle) leavePending(ctx context.Context, t Transition, sel selector, ch *changes) ([]JobRow, error) {
+func (l *Lifecycle) leavePending(ctx context.Context, t Transition, sel selector, ch *changes) (int64, error) {
 	leaves := false
 	for _, s := range t.From {
 		if s == common.DispatchPending {
@@ -578,11 +599,11 @@ func (l *Lifecycle) leavePending(ctx context.Context, t Transition, sel selector
 	if !leaves || t.To == common.DispatchPending {
 		panic("dispatchjob: leavePending used for transition " + t.Name + " that does not leave PENDING")
 	}
-	return l.run(ctx, t, sel, ch)
+	return l.runCount(ctx, t, sel, ch)
 }
 
 // passThrough is for transitions that involve PENDING on neither side.
-func (l *Lifecycle) passThrough(ctx context.Context, t Transition, sel selector, ch *changes) ([]JobRow, error) {
+func (l *Lifecycle) passThrough(ctx context.Context, t Transition, sel selector, ch *changes) (int64, error) {
 	for _, s := range t.From {
 		if s == common.DispatchPending {
 			panic("dispatchjob: passThrough used for transition " + t.Name + " that involves PENDING")
@@ -591,7 +612,7 @@ func (l *Lifecycle) passThrough(ctx context.Context, t Transition, sel selector,
 	if t.To == common.DispatchPending {
 		panic("dispatchjob: passThrough used for transition " + t.Name + " that ends PENDING")
 	}
-	return l.run(ctx, t, sel, ch)
+	return l.runCount(ctx, t, sel, ch)
 }
 
 // ── creation (enters PENDING) ───────────────────────────────────────────
@@ -867,9 +888,9 @@ var fanOutCols = []insCol{
 // delivery of the job is already in flight, or the job is settled.
 func (l *Lifecycle) ClaimForDelivery(ctx context.Context, id string, createdAt time.Time) (bool, error) {
 	now := time.Now().UTC()
-	rows, err := l.leavePending(ctx, TClaimForDelivery, byKey(id, createdAt),
+	moved, err := l.leavePending(ctx, TClaimForDelivery, byKey(id, createdAt),
 		new(changes).set("last_attempt_at", now).set("updated_at", now))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // ReclaimStaleDelivery takes over a delivery whose attempt died with its
@@ -878,13 +899,13 @@ func (l *Lifecycle) ClaimForDelivery(ctx context.Context, id string, createdAt t
 func (l *Lifecycle) ReclaimStaleDelivery(ctx context.Context, id string, createdAt, claimedBefore time.Time) (bool, error) {
 	now := time.Now().UTC()
 	claimedBefore = claimedBefore.UTC()
-	rows, err := l.passThrough(ctx, TReclaimStale, func(n int) selection {
+	moved, err := l.passThrough(ctx, TReclaimStale, func(n int) selection {
 		s := byKey(id, createdAt)(n)
 		s.where += fmt.Sprintf(" AND COALESCE(j.last_attempt_at, j.updated_at) < $%d", n+2)
 		s.args = append(s.args, claimedBefore)
 		return s
 	}, new(changes).set("last_attempt_at", now).set("updated_at", now))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // Complete records a successful delivery: -> COMPLETED, stamping completed_at
@@ -893,10 +914,10 @@ func (l *Lifecycle) ReclaimStaleDelivery(ctx context.Context, id string, created
 // status: a settled job is never overwritten by a late callback.
 func (l *Lifecycle) Complete(ctx context.Context, id string, createdAt time.Time, durationMillis int64) (bool, error) {
 	now := time.Now().UTC()
-	rows, err := l.leavePending(ctx, TComplete, byKey(id, createdAt),
+	moved, err := l.leavePending(ctx, TComplete, byKey(id, createdAt),
 		new(changes).set("completed_at", now).set("duration_millis", durationMillis).set("updated_at", now).
 			raw("attempt_count", "j.attempt_count + 1"))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // Fail records a terminal failure: -> FAILED, stamping last_error,
@@ -904,10 +925,10 @@ func (l *Lifecycle) Complete(ctx context.Context, id string, createdAt time.Time
 // attempt (F31). Only from a live status.
 func (l *Lifecycle) Fail(ctx context.Context, id string, createdAt time.Time, lastError *string, durationMillis int64) (bool, error) {
 	now := time.Now().UTC()
-	rows, err := l.leavePending(ctx, TFail, byKey(id, createdAt),
+	moved, err := l.leavePending(ctx, TFail, byKey(id, createdAt),
 		new(changes).set("completed_at", now).set("duration_millis", durationMillis).
 			set("last_error", lastError).set("updated_at", now).raw("attempt_count", "j.attempt_count + 1"))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // Expire records that the job was reached after its expires_at: -> EXPIRED,
@@ -915,9 +936,9 @@ func (l *Lifecycle) Fail(ctx context.Context, id string, createdAt time.Time, la
 // nothing was sent. Only from a live status.
 func (l *Lifecycle) Expire(ctx context.Context, id string, createdAt time.Time, reason string) (bool, error) {
 	now := time.Now().UTC()
-	rows, err := l.leavePending(ctx, TExpire, byKey(id, createdAt),
+	moved, err := l.leavePending(ctx, TExpire, byKey(id, createdAt),
 		new(changes).set("completed_at", now).set("last_error", reason).set("updated_at", now))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // FailUndelivered records a terminal failure the delivery callback found
@@ -927,9 +948,9 @@ func (l *Lifecycle) Expire(ctx context.Context, id string, createdAt time.Time, 
 // docs/payload-offload-design.md section 7): retrying cannot bring it back.
 func (l *Lifecycle) FailUndelivered(ctx context.Context, id string, createdAt time.Time, reason string) (bool, error) {
 	now := time.Now().UTC()
-	rows, err := l.leavePending(ctx, TFail, byKey(id, createdAt),
+	moved, err := l.leavePending(ctx, TFail, byKey(id, createdAt),
 		new(changes).set("completed_at", now).set("last_error", reason).set("updated_at", now))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // AwaitNotBefore stamps updated_at on a QUEUED job whose delivery the
@@ -940,40 +961,40 @@ func (l *Lifecycle) FailUndelivered(ctx context.Context, id string, createdAt ti
 // a message on the queue, to be published a second time. That outcome is the
 // normal one, so it is not counted as a refusal.
 func (l *Lifecycle) AwaitNotBefore(ctx context.Context, id string, createdAt time.Time) (bool, error) {
-	rows, err := l.passThrough(ctx, TAwaitNotBefore, func(n int) selection {
+	moved, err := l.passThrough(ctx, TAwaitNotBefore, func(n int) selection {
 		s := byKey(id, createdAt)(n)
 		s.expect = 0
 		return s
 	}, nil)
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // Retry bumps attempt_count, stamps last_error and scheduled_for and puts the
 // job back to PENDING for the poller to pick up once due. Only from a live
 // status.
 func (l *Lifecycle) Retry(ctx context.Context, id string, createdAt, scheduledFor time.Time, lastError *string) (bool, error) {
-	rows, err := l.enterPending(ctx, TRetry, byKey(id, createdAt),
+	moved, err := l.enterPending(ctx, TRetry, byKey(id, createdAt),
 		new(changes).raw("attempt_count", "j.attempt_count + 1").set("scheduled_for", scheduledFor).
 			set("last_error", lastError).raw("last_attempt_at", "NOW()"))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // Defer puts a job back to PENDING with a future scheduled_for WITHOUT
 // bumping attempt_count: cooperative back-pressure (ack=false, HTTP 429) is a
 // "try again later", not a delivery failure. Only from a live status.
 func (l *Lifecycle) Defer(ctx context.Context, id string, createdAt, scheduledFor time.Time) (bool, error) {
-	rows, err := l.enterPending(ctx, TDefer, byKey(id, createdAt),
+	moved, err := l.enterPending(ctx, TDefer, byKey(id, createdAt),
 		new(changes).set("scheduled_for", scheduledFor.UTC()))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // Hold puts a job back to PENDING because an earlier job of its
 // BLOCK_ON_ERROR group is holding the group. Same effect as Defer, its own
 // transition so a refusal is attributable.
 func (l *Lifecycle) Hold(ctx context.Context, id string, createdAt, scheduledFor time.Time) (bool, error) {
-	rows, err := l.enterPending(ctx, THold, byKey(id, createdAt),
+	moved, err := l.enterPending(ctx, THold, byKey(id, createdAt),
 		new(changes).set("scheduled_for", scheduledFor.UTC()))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // ── the scheduler ───────────────────────────────────────────────────────
@@ -984,9 +1005,8 @@ func (l *Lifecycle) Hold(ctx context.Context, id string, createdAt, scheduledFor
 // delivered, processed and rescheduled before this ran is left alone rather
 // than stranded QUEUED with no message on the queue. Returns rows moved.
 func (l *Lifecycle) MarkQueued(ctx context.Context, ids []string, createdAts, updatedAts []time.Time) (int64, error) {
-	rows, err := l.leavePending(ctx, TMarkQueued, byClaims(ids, createdAts, updatedAts),
+	return l.leavePending(ctx, TMarkQueued, byClaims(ids, createdAts, updatedAts),
 		new(changes).raw("queued_at", "NOW()"))
-	return int64(len(rows)), err
 }
 
 // ── recovery ────────────────────────────────────────────────────────────
@@ -1005,15 +1025,13 @@ func staleProcessingChanges(reason string) *changes { return new(changes).set("l
 // message_group, sequence, created_at, id) — migration 067 — and filter
 // updated_at on the heap.
 func (l *Lifecycle) RecoverStaleQueued(ctx context.Context, cutoff time.Time) (int64, error) {
-	rows, err := l.enterPending(ctx, TStaleQueued, staleBefore(cutoff), staleQueuedChanges())
-	return int64(len(rows)), err
+	return l.enterPending(ctx, TStaleQueued, staleBefore(cutoff), staleQueuedChanges())
 }
 
 // RecoverStaleProcessing returns PROCESSING jobs not touched since cutoff to
 // PENDING, recording StaleProcessingReason.
 func (l *Lifecycle) RecoverStaleProcessing(ctx context.Context, cutoff time.Time) (int64, error) {
-	rows, err := l.enterPending(ctx, TStaleProcessing, staleBefore(cutoff), staleProcessingChanges(StaleProcessingReason))
-	return int64(len(rows)), err
+	return l.enterPending(ctx, TStaleProcessing, staleBefore(cutoff), staleProcessingChanges(StaleProcessingReason))
 }
 
 // SettleAcked is the router -> platform settled-message hook: resets the
@@ -1026,26 +1044,16 @@ func (l *Lifecycle) SettleAcked(ctx context.Context, ids []string, reason string
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := l.enterPending(ctx, TSettleAcked, byIDs(ids),
+	return l.enterPendingIDs(ctx, TSettleAcked, byIDs(ids),
 		new(changes).raw("scheduled_for", "NULL").set("last_error", reason))
-	return jobIDs(rows), err
 }
 
 // SweepStranded is the reaper backstop: resets to PENDING any QUEUED/PROCESSING
 // job whose message group is headed by a terminally FAILED job under
 // BLOCK_ON_ERROR (see strandedSiblings). Returns the ids reset.
 func (l *Lifecycle) SweepStranded(ctx context.Context, liveBefore time.Time, reason string) ([]string, error) {
-	rows, err := l.enterPending(ctx, TSweepStranded, strandedSiblings(liveBefore),
+	return l.enterPendingIDs(ctx, TSweepStranded, strandedSiblings(liveBefore),
 		new(changes).raw("scheduled_for", "NULL").set("last_error", reason))
-	return jobIDs(rows), err
-}
-
-func jobIDs(rows []JobRow) []string {
-	out := make([]string, len(rows))
-	for i, r := range rows {
-		out[i] = r.ID
-	}
-	return out
 }
 
 // ── operator actions ────────────────────────────────────────────────────
@@ -1058,8 +1066,8 @@ func jobIDs(rows []JobRow) []string {
 // delivery is under way: resetting it may deliver twice; see RequeueInFlight),
 // and so is COMPLETED (see Redrive). Reports whether a row was reset.
 func (l *Lifecycle) Requeue(ctx context.Context, id string, createdAt time.Time) (bool, error) {
-	rows, err := l.enterPending(ctx, TRequeue, byKey(id, createdAt), resetForRetry())
-	return len(rows) == 1, err
+	moved, err := l.enterPending(ctx, TRequeue, byKey(id, createdAt), resetForRetry())
+	return moved == 1, err
 }
 
 // RequeueInFlight is the operator's reset of a job in flight (QUEUED or
@@ -1068,16 +1076,16 @@ func (l *Lifecycle) Requeue(ctx context.Context, id string, createdAt time.Time)
 // the new one. A separate transition so that the in-flight guard sits in SQL
 // and an ordinary requeue can never reach it.
 func (l *Lifecycle) RequeueInFlight(ctx context.Context, id string, createdAt time.Time) (bool, error) {
-	rows, err := l.enterPending(ctx, TRequeueInFlight, byKey(id, createdAt), resetForRetry())
-	return len(rows) == 1, err
+	moved, err := l.enterPending(ctx, TRequeueInFlight, byKey(id, createdAt), resetForRetry())
+	return moved == 1, err
 }
 
 // Redrive is the operator's re-delivery of a job that already COMPLETED: back
 // to PENDING with the same reset as Requeue. A separate transition so that the
 // COMPLETED guard sits in SQL and an ordinary requeue can never reach it.
 func (l *Lifecycle) Redrive(ctx context.Context, id string, createdAt time.Time) (bool, error) {
-	rows, err := l.enterPending(ctx, TRedrive, byKey(id, createdAt), resetForRetry())
-	return len(rows) == 1, err
+	moved, err := l.enterPending(ctx, TRedrive, byKey(id, createdAt), resetForRetry())
+	return moved == 1, err
 }
 
 // resetForRetry is the operator's fresh delivery cycle. It also clears
@@ -1099,9 +1107,9 @@ func resetForRetry() *changes {
 // do complete and fail, so a delivery already under way cannot move it on.
 func (l *Lifecycle) OperatorCancel(ctx context.Context, id string, createdAt time.Time) (bool, error) {
 	now := time.Now().UTC()
-	rows, err := l.leavePending(ctx, TOperatorCancel, byKey(id, createdAt),
+	moved, err := l.leavePending(ctx, TOperatorCancel, byKey(id, createdAt),
 		new(changes).set("completed_at", now).set("updated_at", now))
-	return len(rows) == 1, err
+	return moved == 1, err
 }
 
 // EditableStatuses are the statuses an operator may rewrite a job's payload in:
@@ -1172,7 +1180,7 @@ func (l *Lifecycle) EditPayloadRow(ctx context.Context, id string, createdAt tim
 // guard as OperatorCancel.
 func (l *Lifecycle) OperatorComplete(ctx context.Context, id string, createdAt time.Time) (bool, error) {
 	now := time.Now().UTC()
-	rows, err := l.passThrough(ctx, TOperatorComplete, byKey(id, createdAt),
+	moved, err := l.passThrough(ctx, TOperatorComplete, byKey(id, createdAt),
 		new(changes).set("completed_at", now).set("updated_at", now))
-	return len(rows) == 1, err
+	return moved == 1, err
 }

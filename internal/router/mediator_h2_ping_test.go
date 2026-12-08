@@ -119,10 +119,8 @@ func selfSignedTLS(t *testing.T) *tls.Config {
 func deliverTo(t *testing.T, cfg MediatorConfig, url string, deadline time.Duration) (time.Duration, error) {
 	t.Helper()
 	client := newClientBuilder(cfg)()
-	if rt, ok := client.Transport.(*schemeRoundTripper); ok {
-		if tr, ok := rt.other.(*http.Transport); ok {
-			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // G402: test peer's self-signed cert
-		}
+	if rt, ok := client.Transport.(*schemeRoundTripper); ok && rt.other != nil {
+		rt.other.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // G402: test peer's self-signed cert
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()

@@ -10,13 +10,11 @@ import (
 )
 
 // beginMediating records a message as actively inside a worker and returns the
-// key to end it with. Called at the top of processOne, paired with
+// slot index to end it with. Called at the top of processOne, paired with
 // endMediating on exit — the pair is also what makes ActiveWorkers true, so
 // neither half is optional.
-func (p *Pool) beginMediating(qm common.QueuedMessage) uint64 {
-	worker := p.workerSeq.Add(1)
-	p.mediatingMu.Lock()
-	p.mediating[worker] = MediatingEntry{
+func (p *Pool) beginMediating(qm common.QueuedMessage) int {
+	entry := MediatingEntry{
 		MessageID:  qm.Message.ID,
 		PoolCode:   p.cfg.Code,
 		Group:      qm.Message.GroupID(),
@@ -25,13 +23,26 @@ func (p *Pool) beginMediating(qm common.QueuedMessage) uint64 {
 		Attempts:   qm.Attempts,
 		MediatedAt: time.Now(),
 	}
+	p.mediatingMu.Lock()
+	var idx int
+	if n := len(p.mediatingFree); n > 0 {
+		idx = p.mediatingFree[n-1]
+		p.mediatingFree = p.mediatingFree[:n-1]
+		p.mediatingSlots[idx] = mediatingSlot{active: true, entry: entry}
+	} else {
+		idx = len(p.mediatingSlots)
+		p.mediatingSlots = append(p.mediatingSlots, mediatingSlot{active: true, entry: entry})
+	}
+	p.activeWorkers.Add(1)
 	p.mediatingMu.Unlock()
-	return worker
+	return idx
 }
 
-func (p *Pool) endMediating(worker uint64) {
+func (p *Pool) endMediating(idx int) {
 	p.mediatingMu.Lock()
-	delete(p.mediating, worker)
+	p.mediatingSlots[idx] = mediatingSlot{}
+	p.mediatingFree = append(p.mediatingFree, idx)
+	p.activeWorkers.Add(-1)
 	p.mediatingMu.Unlock()
 }
 
@@ -446,11 +457,10 @@ func (p *Pool) processOneReleasing(ctx context.Context, qm common.QueuedMessage,
 	worker := p.beginMediating(qm)
 	defer p.endMediating(worker)
 
-	// One logger for everything said about this message from here down,
-	// carried on ctx so the mediator's lines carry the same correlation set
-	// (message id, group, pool, queue) without knowing the pool or queue.
-	log := p.logger(qm)
-	ctx = withMessageLogger(ctx, log)
+	// Attach the cached (pool, queue) metadata to ctx so mediator log lines
+	// carry the same correlation set (message id, group, pool, queue) without
+	// allocating a logger on the common zero-log path.
+	ctx = withPoolQueueMeta(ctx, p.queueMeta(qm.QueueIdentifier))
 
 	// Profiler and tracer correlation, stdlib only. The pprof labels name
 	// the message this goroutine is working on, so a goroutine dump taken
@@ -505,6 +515,7 @@ func (p *Pool) processOneReleasing(ctx context.Context, qm common.QueuedMessage,
 			// requeue that slipped past route-time dedup). ACK-delete THIS
 			// copy with its own receipt handle — leaving it un-acked would let
 			// it redeliver forever — and leave the owner's entry alone.
+			log := p.logger(qm)
 			log.Info("external requeue duplicate (process-time backstop); ACKing copy")
 			slot.release()
 			if c := p.consumerFor(qm); c != nil {
@@ -524,7 +535,7 @@ func (p *Pool) processOneReleasing(ctx context.Context, qm common.QueuedMessage,
 	// itself. Suppression is TTL-bounded, so once the window lapses the next
 	// message probes the target again.
 	if group := qm.Message.GroupID(); group != "" && p.flushes.Suppressed(group) {
-		log.Debug("message group flushed; ACKing without delivery")
+		p.logger(qm).Debug("message group flushed; ACKing without delivery")
 		// R-53: a suppressed ACK previously left no pool metric at all, so a
 		// pool suppressing a whole flushed group read idle rather than
 		// busy-but-suppressed. No mediation happened (no HTTP call, no
@@ -552,7 +563,14 @@ func (p *Pool) processOneReleasing(ctx context.Context, qm common.QueuedMessage,
 	outcome := p.mediator.Mediate(ctx, &qm.Message)
 	durationMs := uint64(time.Since(start).Milliseconds())
 
-	d := p.settleRetry(qm, DispositionOf(outcome, qm.Attempts, qm.Message.DispatchMode, p.honoursDelayedReturn(qm)))
+	// honoursDelayedReturn is only consulted by DispositionOf for a delay-bearing
+	// MediationDeferred; skipping it on every other outcome avoids an extra
+	// consumer-registry lookup per delivery.
+	honoursDelay := false
+	if outcome.Result == common.MediationDeferred && outcome.DelaySeconds > 0 {
+		honoursDelay = p.honoursDelayedReturn(qm)
+	}
+	d := p.settleRetry(qm, DispositionOf(outcome, qm.Attempts, qm.Message.DispatchMode, honoursDelay))
 	p.recordMetric(d.Metric, durationMs)
 	p.events.processedOutcome(outcome.Result, d.Metric)
 
@@ -560,7 +578,7 @@ func (p *Pool) processOneReleasing(ctx context.Context, qm common.QueuedMessage,
 	// (it is a 2xx), yet it can hold a message back for as long as the target
 	// names — so say who asked, and for how long.
 	if outcome.Result == common.MediationDeferred {
-		log.Info("target deferred message (ack=false)",
+		p.logger(qm).Info("target deferred message (ack=false)",
 			"delay_seconds", outcome.DelaySeconds, "status", outcome.StatusCode)
 	}
 
@@ -574,10 +592,10 @@ func (p *Pool) processOneReleasing(ctx context.Context, qm common.QueuedMessage,
 			if group := qm.Message.GroupID(); group != "" {
 				ttl := time.Duration(outcome.DelaySeconds) * time.Second
 				if p.flushes.Flush(group, ttl) {
-					log.Info("message group flushed by target", "delay_seconds", outcome.DelaySeconds)
+					p.logger(qm).Info("message group flushed by target", "delay_seconds", outcome.DelaySeconds)
 				}
 			} else {
-				log.Warn("flushGroup ignored: message has no message group")
+				p.logger(qm).Warn("flushGroup ignored: message has no message group")
 			}
 		}
 		slot.release()

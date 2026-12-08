@@ -337,32 +337,38 @@ func (rc *runningConsumer) destPools() []string {
 // bounce, so the loop parks until a pool frees or a deferred message comes
 // due (awaitCapacity).
 func (m *Manager) hasCapacityFor(rc *runningConsumer) bool {
-	m.poolMu.RLock()
-	defer m.poolMu.RUnlock()
-	if len(m.pools) == 0 {
+	var pools map[string]*Pool
+	if snap := m.poolsSnap.Load(); snap != nil {
+		pools = *snap
+	} else {
+		m.poolMu.RLock()
+		defer m.poolMu.RUnlock()
+		pools = m.pools
+	}
+	if len(pools) == 0 {
 		return false // nothing to route to
 	}
-	if m.destHasRoom(rc) {
+	if destHasRoomIn(pools, rc) {
 		return true
 	}
 	return rc.deferrals.outstanding(time.Now()) < m.deferralBudgetValue()
 }
 
-// destHasRoom reports whether any pool this consumer's last batch fed has
-// room. Caller holds poolMu.
-func (m *Manager) destHasRoom(rc *runningConsumer) bool {
+// destHasRoomIn reports whether any pool this consumer's last batch fed has
+// room.
+func destHasRoomIn(pools map[string]*Pool, rc *runningConsumer) bool {
 	dests := rc.destPools()
 	if len(dests) == 0 {
 		// Nothing routed yet (first poll, or every message was deduped): fall
 		// back to "somewhere has room", which is what admits the first batch.
-		return m.anyPoolHasRoom()
+		return anyPoolHasRoomIn(pools)
 	}
 	for _, code := range dests {
-		p, ok := m.pools[code]
+		p, ok := pools[code]
 		if !ok {
 			// The pool went away under a reconfigure; the next batch re-learns
 			// where this queue's traffic goes.
-			return m.anyPoolHasRoom()
+			return anyPoolHasRoomIn(pools)
 		}
 		if p.QueueSize() < p.queueCapacity() {
 			return true
@@ -371,10 +377,9 @@ func (m *Manager) destHasRoom(rc *runningConsumer) bool {
 	return false
 }
 
-// anyPoolHasRoom reports whether at least one pool has room. Caller holds
-// poolMu.
-func (m *Manager) anyPoolHasRoom() bool {
-	for _, p := range m.pools {
+// anyPoolHasRoomIn reports whether at least one pool has room.
+func anyPoolHasRoomIn(pools map[string]*Pool) bool {
+	for _, p := range pools {
 		if p.QueueSize() < p.queueCapacity() {
 			return true
 		}

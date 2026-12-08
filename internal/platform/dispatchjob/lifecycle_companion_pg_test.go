@@ -123,7 +123,7 @@ func TestTransitionRejectedByTheServerReturnsItsErrorAndTheCompanionIsWrittenOnc
 	// chk_msg_dispatch_jobs_retry_strategy rejects the UPDATE at execution,
 	// after the companion's INSERT has run in the same implicit transaction.
 	_, err := NewLifecycle(pool).Alongside("delivery attempt", sql, args...).
-		run(ctx, TComplete, byKey(id, createdAt), new(changes).set("retry_strategy", "not-a-strategy"))
+		runCount(ctx, TComplete, byKey(id, createdAt), new(changes).set("retry_strategy", "not-a-strategy"))
 
 	pgErr, isPg := errors.AsType[*pgconn.PgError](err)
 	require.True(t, isPg, "the transition's own rejection is returned: %v", err)
@@ -134,7 +134,7 @@ func TestTransitionRejectedByTheServerReturnsItsErrorAndTheCompanionIsWrittenOnc
 }
 
 // TestPgxBatchReportsARejectedSecondStatementAndRollsBackTheFirst pins the
-// pgx (v5) and server behaviour runWithCompanion relies on: in a two-statement
+// pgx (v5) and server behaviour runCountWithCompanion relies on: in a two-statement
 // batch whose second statement the server rejects at execution, the first
 // read succeeds, the rejection (a *pgconn.PgError) is reported by the second
 // read and again by Close, and the first statement's write is not committed
@@ -144,22 +144,19 @@ func TestPgxBatchReportsARejectedSecondStatementAndRollsBackTheFirst(t *testing.
 	pool := testpg.Pool(t)
 	id, createdAt := processingJob(t, pool)
 	sql, args := attemptCompanion(id)
-	upd, updArgs, _ := buildTransition(TComplete, byKey(id, createdAt), new(changes).set("retry_strategy", "not-a-strategy"))
+	upd, updArgs, _ := buildTransition(TComplete, byKey(id, createdAt), new(changes).set("retry_strategy", "not-a-strategy"), "")
 
 	b := &pgx.Batch{}
 	b.Queue(sql, args...)
 	b.Queue(upd, updArgs...)
 	br := pool.SendBatch(ctx, b)
 	_, execErr := br.Exec()
-	rows, queryErr := br.Query()
-	if queryErr == nil {
-		_, queryErr = pgx.CollectRows(rows, scanJobRow)
-	}
+	_, transitionErr := br.Exec()
 	closeErr := br.Close()
 
 	require.NoError(t, execErr, "the first statement's own read succeeds")
-	_, isPg := errors.AsType[*pgconn.PgError](queryErr)
-	assert.True(t, isPg, "the second read reports the rejection: %v", queryErr)
+	_, isPg := errors.AsType[*pgconn.PgError](transitionErr)
+	assert.True(t, isPg, "the second read reports the rejection: %v", transitionErr)
 	_, isPg = errors.AsType[*pgconn.PgError](closeErr)
 	assert.True(t, isPg, "Close reports it again: %v", closeErr)
 	assert.Equal(t, 0, attemptRows(t, pool, id), "the first statement was rolled back")
@@ -173,17 +170,17 @@ func TestPgxBatchReportsARejectedFirstStatementOnEveryRead(t *testing.T) {
 	ctx := context.Background()
 	pool := testpg.Pool(t)
 	id, createdAt := processingJob(t, pool)
-	upd, updArgs, _ := buildTransition(TComplete, byKey(id, createdAt), nil)
+	upd, updArgs, _ := buildTransition(TComplete, byKey(id, createdAt), nil, "")
 
 	b := &pgx.Batch{}
 	b.Queue(`INSERT INTO msg_dispatch_job_attempts (id, dispatch_job_id, created_at) VALUES ($1, NULL, NOW())`, tsid.GenerateUntyped())
 	b.Queue(upd, updArgs...)
 	br := pool.SendBatch(ctx, b)
 	_, execErr := br.Exec()
-	_, queryErr := br.Query()
+	_, transitionErr := br.Exec()
 	closeErr := br.Close()
 
-	for name, err := range map[string]error{"first read": execErr, "second read": queryErr, "close": closeErr} {
+	for name, err := range map[string]error{"first read": execErr, "second read": transitionErr, "close": closeErr} {
 		_, isPg := errors.AsType[*pgconn.PgError](err)
 		assert.True(t, isPg, "%s reports the rejection: %v", name, err)
 	}

@@ -62,31 +62,18 @@ type InFlightTracker struct {
 // colliding low at any plausible GOMAXPROCS, for ~8 KiB of padded shards.
 const trackerShards = 64
 
-// trackerShard is one lock and its two maps. Padded to a 128-byte boundary
+// trackerShard is one lock and its map. Padded to a 128-byte boundary
 // (the arm64 cache-line pad size; two 64-byte lines on amd64) so neighbouring
 // shards' locks do not share a cache line and bounce it between cores.
 type trackerShard struct {
-	mu sync.Mutex
-	// keyed by (QueueIdentifier, BrokerMessageID); the message itself doubles
-	// as the lookup key when the broker ID is unavailable (Postgres-backed
-	// queues etc.).
-	//
-	// The queue identifier is part of the key, not just the broker id, because
-	// a broker message id is only unique WITHIN the queue that produced it —
-	// NATS's <streamSeq>:<consumerSeq> broker id is unique per stream only, so
-	// with several NATS streams configured, every stream's Nth message shares
-	// the same bare id. Keying on the bare id let one queue's arriving message
-	// look like a redelivery of a different queue's, swapping that entry's
-	// receipt handle and producing an ACK on the wrong consumer with a foreign
-	// receipt handle (the broker rejects it, or worse, deletes something else).
-	byBroker  map[brokerKey]*common.InFlightMessage
+	mu        sync.Mutex
 	byMessage map[string]*common.InFlightMessage
 	_         [trackerShardPad]byte
 }
 
-// trackerShardPad pads trackerShard (an 8-byte Mutex plus two map pointers)
+// trackerShardPad pads trackerShard (an 8-byte Mutex plus one map pointer)
 // to 128 bytes; TestTrackerShardIsCacheLinePadded pins the arithmetic.
-const trackerShardPad = 128 - 8 - 8 - 8
+const trackerShardPad = 128 - 8 - 8
 
 // shardFor returns the shard owning messageID — see the sharding invariant on
 // InFlightTracker.
@@ -94,19 +81,10 @@ func (t *InFlightTracker) shardFor(messageID string) *trackerShard {
 	return &t.shards[maphash.String(t.seed, messageID)&(trackerShards-1)]
 }
 
-// brokerKey scopes a broker message id to the queue that produced it — see
-// InFlightTracker.byBroker. Every lookup and mutation of byBroker must go
-// through this pair, never the bare broker id.
-type brokerKey struct {
-	queueID  string
-	brokerID string
-}
-
 // NewInFlightTracker constructs an empty tracker.
 func NewInFlightTracker() *InFlightTracker {
 	t := &InFlightTracker{seed: maphash.MakeSeed()}
 	for i := range t.shards {
-		t.shards[i].byBroker = make(map[brokerKey]*common.InFlightMessage)
 		t.shards[i].byMessage = make(map[string]*common.InFlightMessage)
 	}
 	return t
@@ -145,20 +123,6 @@ func (t *InFlightTracker) Register(im *common.InFlightMessage) RegisterOutcome {
 	s := t.shardFor(im.MessageID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if im.BrokerMessageID != "" {
-		if prev, ok := s.byBroker[brokerKey{im.QueueIdentifier, im.BrokerMessageID}]; ok {
-			if !prev.DeferredUntil.IsZero() {
-				// The copy the router deferred is back from the broker: it
-				// re-enters the pipeline as itself — fresh receipt, fresh
-				// LastSeenAt, no longer deferred — and the caller submits it.
-				prev.DeferredUntil = time.Time{}
-				prev.UpdateReceiptHandle(im.ReceiptHandle)
-				return RegisterNew
-			}
-			prev.UpdateReceiptHandle(im.ReceiptHandle)
-			return RegisterRedelivery
-		}
-	}
 	if prev, ok := s.byMessage[im.MessageID]; ok {
 		if im.BrokerMessageID != "" && prev.BrokerMessageID != "" && prev.BrokerMessageID != im.BrokerMessageID {
 			// Also the deferred case: a second broker copy of a message whose
@@ -166,16 +130,17 @@ func (t *InFlightTracker) Register(im *common.InFlightMessage) RegisterOutcome {
 			// The caller deletes it; the parked copy comes back on schedule.
 			return RegisterExternalRequeue
 		}
-		// Blank-broker-id redelivery: same logical message, adopt the handle.
+		// Same broker message (SQS visibility-timeout redelivery or deferred
+		// copy returning) or blank-broker-id redelivery: adopt the fresher handle.
 		prev.UpdateReceiptHandle(im.ReceiptHandle)
 		if !prev.DeferredUntil.IsZero() {
+			// The copy the router deferred is back from the broker: it
+			// re-enters the pipeline as itself — fresh receipt, fresh
+			// LastSeenAt, no longer deferred — and the caller submits it.
 			prev.DeferredUntil = time.Time{}
 			return RegisterNew
 		}
 		return RegisterRedelivery
-	}
-	if im.BrokerMessageID != "" {
-		s.byBroker[brokerKey{im.QueueIdentifier, im.BrokerMessageID}] = im
 	}
 	s.byMessage[im.MessageID] = im
 	return RegisterNew
@@ -191,38 +156,34 @@ func (t *InFlightTracker) Register(im *common.InFlightMessage) RegisterOutcome {
 // past route-time dedup, e.g. across a reap): the caller ACK-drops this copy
 // with its own receipt handle and must not touch the owner's entry.
 func (t *InFlightTracker) EnsureTracked(im *common.InFlightMessage) bool {
-	return t.ensureTracked(im.MessageID, im.BrokerMessageID, im.QueueIdentifier, func() *common.InFlightMessage { return im })
+	s := t.shardFor(im.MessageID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if prev, ok := s.byMessage[im.MessageID]; ok {
+		if im.BrokerMessageID != "" && prev.BrokerMessageID != "" && prev.BrokerMessageID != im.BrokerMessageID {
+			return false
+		}
+		return true
+	}
+	s.byMessage[im.MessageID] = im
+	return true
 }
 
 // EnsureTrackedMessage is EnsureTracked for a caller that has not built the
 // InFlightMessage yet: the entry is allocated only when there is none to find,
 // so the common case (route time already registered it) allocates nothing.
 func (t *InFlightTracker) EnsureTrackedMessage(m *common.Message, brokerID, queueID, batchID, receipt string) bool {
-	return t.ensureTracked(m.ID, brokerID, queueID, func() *common.InFlightMessage {
-		return common.NewInFlightMessage(m, brokerID, queueID, batchID, receipt)
-	})
-}
-
-func (t *InFlightTracker) ensureTracked(messageID, brokerID, queueID string, mk func() *common.InFlightMessage) bool {
-	s := t.shardFor(messageID)
+	s := t.shardFor(m.ID)
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if brokerID != "" {
-		if _, ok := s.byBroker[brokerKey{queueID, brokerID}]; ok {
-			return true
-		}
-	}
-	if prev, ok := s.byMessage[messageID]; ok {
+	if prev, ok := s.byMessage[m.ID]; ok {
+		s.mu.Unlock()
 		if brokerID != "" && prev.BrokerMessageID != "" && prev.BrokerMessageID != brokerID {
 			return false
 		}
 		return true
 	}
-	im := mk()
-	if brokerID != "" {
-		s.byBroker[brokerKey{queueID, brokerID}] = im
-	}
-	s.byMessage[messageID] = im
+	s.byMessage[m.ID] = common.NewInFlightMessage(m, brokerID, queueID, batchID, receipt)
+	s.mu.Unlock()
 	return true
 }
 
@@ -282,25 +243,27 @@ func (t *InFlightTracker) Lookup(messageID string) (common.InFlightMessage, bool
 }
 
 // Remove clears the message from the tracker. Idempotent.
-//
-// The byBroker eviction uses the removed entry's OWN QueueIdentifier and
-// BrokerMessageID to build the key, not the caller-supplied brokerID: since
-// byBroker is now scoped to (queue, broker id), the entry's stored queue is
-// the only reliable half of that pair, and only the entry we just removed
-// (checked by pointer identity) may be evicted — a later copy may already
-// have claimed that key, and evicting it would un-track a live delivery.
 func (t *InFlightTracker) Remove(messageID, _ string) {
 	s := t.shardFor(messageID)
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	im, ok := s.byMessage[messageID]
 	delete(s.byMessage, messageID)
-	if ok && im.BrokerMessageID != "" {
-		key := brokerKey{im.QueueIdentifier, im.BrokerMessageID}
-		if cur, exists := s.byBroker[key]; exists && cur == im {
-			delete(s.byBroker, key)
-		}
+	s.mu.Unlock()
+}
+
+// TakeReceipt returns the freshest receipt handle for messageID and removes
+// the entry under a single shard lock. Reports false when not tracked.
+func (t *InFlightTracker) TakeReceipt(messageID, _ string) (string, bool) {
+	s := t.shardFor(messageID)
+	s.mu.Lock()
+	im, ok := s.byMessage[messageID]
+	if ok {
+		delete(s.byMessage, messageID)
+		rh := im.ReceiptHandle
+		s.mu.Unlock()
+		return rh, true
 	}
+	s.mu.Unlock()
+	return "", false
 }
 
 // countWhere counts byMessage entries matching pred, visiting the shards one
@@ -513,18 +476,7 @@ func (s *trackerShard) reap(now time.Time, maxAge, absoluteMaxAge time.Duration,
 			}
 		}
 		delete(s.byMessage, id)
-		if im.BrokerMessageID != "" {
-			delete(s.byBroker, brokerKey{im.QueueIdentifier, im.BrokerMessageID})
-		}
 		reaped++
-	}
-	// Consistency sweep: drop any byBroker alias that no longer points at a
-	// live byMessage entry (defensive — the two maps are updated together, and
-	// by the sharding invariant an alias lives in its message's shard).
-	for id, im := range s.byBroker {
-		if cur, ok := s.byMessage[im.MessageID]; !ok || cur != im {
-			delete(s.byBroker, id)
-		}
 	}
 	return reaped, pastCeiling
 }

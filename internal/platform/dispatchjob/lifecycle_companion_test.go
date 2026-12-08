@@ -29,15 +29,22 @@ const companionSQL = "INSERT INTO companion_probe (x) VALUES ($1)"
 
 // fakeExecutor records every statement the lifecycle sends, in order.
 type fakeExecutor struct {
-	calls    []string // "batch", "exec:<sql>", "query:<sql>"
-	batches  []*pgx.Batch
-	results  *fakeBatchResults
-	execErr  error // what a standalone Exec returns
-	queryErr error // what a standalone Query returns
+	calls     []string // "batch", "exec:<sql>", "query:<sql>"
+	batches   []*pgx.Batch
+	results   *fakeBatchResults
+	execErr   error   // what the first standalone Exec returns (or all when execErrs is empty)
+	execErrs  []error // optional per-call errors for sequential standalone Exec calls
+	execCalls int
+	queryErr  error // what a standalone Query returns
 }
 
 func (f *fakeExecutor) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
 	f.calls = append(f.calls, "exec:"+sql)
+	idx := f.execCalls
+	f.execCalls++
+	if idx < len(f.execErrs) {
+		return pgconn.CommandTag{}, f.execErrs[idx]
+	}
 	return pgconn.CommandTag{}, f.execErr
 }
 
@@ -55,18 +62,26 @@ func (f *fakeExecutor) SendBatch(_ context.Context, b *pgx.Batch) pgx.BatchResul
 	return f.results
 }
 
-// fakeBatchResults answers the companion's read (Exec), the transition's read
-// (Query) and Close with the configured errors.
+// fakeBatchResults answers the companion's read (first Exec), the transition's
+// read (second Exec) and Close with the configured errors.
 type fakeBatchResults struct {
-	execErr, queryErr, closeErr error
-	closed                      int
+	execErr, secondErr, closeErr error
+	execCalls                    int
+	closed                       int
 }
 
-func (b *fakeBatchResults) Exec() (pgconn.CommandTag, error) { return pgconn.CommandTag{}, b.execErr }
+func (b *fakeBatchResults) Exec() (pgconn.CommandTag, error) {
+	n := b.execCalls
+	b.execCalls++
+	if n == 0 {
+		return pgconn.CommandTag{}, b.execErr
+	}
+	return pgconn.CommandTag{}, b.secondErr
+}
 
 func (b *fakeBatchResults) Query() (pgx.Rows, error) {
-	if b.queryErr != nil {
-		return &emptyRows{err: b.queryErr}, b.queryErr
+	if b.secondErr != nil {
+		return &emptyRows{err: b.secondErr}, b.secondErr
 	}
 	return &emptyRows{}, nil
 }
@@ -117,8 +132,8 @@ func TestCompanion_SentInOneBatchBeforeTheTransition(t *testing.T) {
 
 func TestCompanion_UnknownOutcomeReturnsTheErrorAndSendsNothingMore(t *testing.T) {
 	for name, res := range map[string]*fakeBatchResults{
-		"first read":  {execErr: io.ErrUnexpectedEOF, queryErr: io.ErrUnexpectedEOF, closeErr: io.ErrUnexpectedEOF},
-		"second read": {queryErr: io.ErrUnexpectedEOF, closeErr: io.ErrUnexpectedEOF},
+		"first read":  {execErr: io.ErrUnexpectedEOF, secondErr: io.ErrUnexpectedEOF, closeErr: io.ErrUnexpectedEOF},
+		"second read": {secondErr: io.ErrUnexpectedEOF, closeErr: io.ErrUnexpectedEOF},
 		"close":       {closeErr: context.DeadlineExceeded},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -138,22 +153,21 @@ func TestCompanion_UnknownOutcomeReturnsTheErrorAndSendsNothingMore(t *testing.T
 func TestCompanion_ServerRejectionWritesTheTwoSeparately(t *testing.T) {
 	rejected := &pgconn.PgError{Code: "23502", Message: "null value in column violates not-null constraint"}
 	for name, res := range map[string]*fakeBatchResults{
-		"first read":  {execErr: rejected, queryErr: rejected, closeErr: rejected},
-		"second read": {queryErr: rejected, closeErr: rejected},
+		"first read":  {execErr: rejected, secondErr: rejected, closeErr: rejected},
+		"second read": {secondErr: rejected, closeErr: rejected},
 		"close only":  {closeErr: rejected},
 		// pgx wraps a failed prepare (ErrPreprocessingBatch); the PgError is
 		// found through the wrapping.
 		"wrapped": {execErr: fmt.Errorf("error preprocessing batch (prepare): %w", rejected)},
 		"after a non-server error": {
-			execErr: io.ErrUnexpectedEOF, queryErr: rejected,
+			execErr: io.ErrUnexpectedEOF, secondErr: rejected,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			standalone := errors.New("transition written alone: its own outcome")
 			ex := &fakeExecutor{
 				results:  res,
-				execErr:  errors.New("companion written alone: rejected again"),
-				queryErr: standalone,
+				execErrs: []error{errors.New("companion written alone: rejected again"), standalone},
 			}
 
 			err := complete(ex)
@@ -161,7 +175,7 @@ func TestCompanion_ServerRejectionWritesTheTwoSeparately(t *testing.T) {
 			require.Len(t, ex.calls, 3, "%v", ex.calls)
 			assert.Equal(t, "batch", ex.calls[0])
 			assert.Equal(t, "exec:"+companionSQL, ex.calls[1], "the companion alone, first")
-			assert.True(t, strings.HasPrefix(ex.calls[2], "query:UPDATE msg_dispatch_jobs j SET status = 'COMPLETED'"),
+			assert.True(t, strings.HasPrefix(ex.calls[2], "exec:UPDATE msg_dispatch_jobs j SET status = 'COMPLETED'"),
 				"then the transition alone, though the companion failed again: %s", ex.calls[2])
 			assert.Same(t, standalone, err, "the transition's own result is returned")
 			assert.Equal(t, 1, res.closed, "the batch is closed before anything else is sent")
@@ -171,7 +185,7 @@ func TestCompanion_ServerRejectionWritesTheTwoSeparately(t *testing.T) {
 
 func TestCompanion_ServerRejectionThenTransitionAppliedAloneReturnsNoError(t *testing.T) {
 	rejected := &pgconn.PgError{Code: "23505", Message: "duplicate key"}
-	ex := &fakeExecutor{results: &fakeBatchResults{execErr: rejected, queryErr: rejected, closeErr: rejected}}
+	ex := &fakeExecutor{results: &fakeBatchResults{execErr: rejected, secondErr: rejected, closeErr: rejected}}
 
 	require.NoError(t, complete(ex), "the companion is best-effort; the transition alone succeeded")
 	assert.Len(t, ex.calls, 3)
@@ -184,7 +198,7 @@ func TestLifecycleWithoutCompanionSendsTheTransitionAlone(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, ex.calls, 1)
-	assert.True(t, strings.HasPrefix(ex.calls[0], "query:UPDATE msg_dispatch_jobs"), ex.calls[0])
+	assert.True(t, strings.HasPrefix(ex.calls[0], "exec:UPDATE msg_dispatch_jobs"), ex.calls[0])
 }
 
 func TestAlongsideLeavesTheOriginalLifecycleWithoutCompanion(t *testing.T) {
@@ -196,5 +210,5 @@ func TestAlongsideLeavesTheOriginalLifecycleWithoutCompanion(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, ex.calls, 1)
-	assert.True(t, strings.HasPrefix(ex.calls[0], "query:"), "the original sends no batch: %s", ex.calls[0])
+	assert.True(t, strings.HasPrefix(ex.calls[0], "exec:"), "the original sends no batch: %s", ex.calls[0])
 }

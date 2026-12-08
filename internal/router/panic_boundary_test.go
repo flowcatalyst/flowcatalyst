@@ -205,6 +205,7 @@ func TestRoutePanicHandsTheMessageBackAndRoutesTheRest(t *testing.T) {
 	bad.Message.PoolCode = "BROKEN"
 	m.poolMu.Lock()
 	m.pools["BROKEN"] = &Pool{cfg: common.PoolConfig{Code: "BROKEN"}} // bare: submit panics on nil sem
+	m.publishPoolsLocked()
 	m.poolMu.Unlock()
 	good := releaseMsg("good", "", common.DispatchImmediate)
 

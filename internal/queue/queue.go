@@ -117,6 +117,14 @@ type Consumer interface {
 	Counters() *Metrics
 }
 
+// ConcurrentPoller is an optional capability interface implemented by queue
+// backends whose Poll is safe and beneficial to invoke from multiple concurrent
+// poll loops (for example SQS, where ReceiveMessage returns at most 10 messages
+// per round trip and QueueConfig.Connections scales poll concurrency).
+type ConcurrentPoller interface {
+	SupportsConcurrentPolls() bool
+}
+
 // Publisher is the produce side.
 type Publisher interface {
 	Identifier() string

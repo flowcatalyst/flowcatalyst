@@ -14,3 +14,22 @@ func TestHonoursDelayedReturnIsTrue(t *testing.T) {
 		t.Fatal("Postgres must answer true — see queue.Consumer.HonoursDelayedReturn's doc comment")
 	}
 }
+
+func TestRowIDFromReceipt(t *testing.T) {
+	cases := []struct {
+		receipt string
+		want    string
+	}{
+		{"550e8400-e29b-41d4-a716-446655440000:msg-123", "msg-123"},
+		{"550e8400-e29b-41d4-a716-446655440000:ns:msg:456", "ns:msg:456"},
+		{"550e8400-e29b-41d4-a716-446655440000:", ""},
+		{"not-a-uuid:msg-123", ""},
+		{"plain-receipt", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := rowIDFromReceipt(tc.receipt); got != tc.want {
+			t.Errorf("rowIDFromReceipt(%q) = %q, want %q", tc.receipt, got, tc.want)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,11 +20,17 @@ const (
 	DefaultPoolSuffix = dispatchqueue.DefaultPoolSuffix
 )
 
-// poolRef is a dispatch pool's routing identity: its code and the client that
-// owns it. ClientIdentifier is empty for a platform-level pool.
-type poolRef struct {
-	Code             string
-	ClientIdentifier string
+// platformDefaultPoolCode is precomputed once for the wholly unresolvable case.
+const platformDefaultPoolCode = dispatchqueue.TenantPlatform + DefaultPoolSuffix
+
+// poolCodeSnapshot is an immutable point-in-time view of the pools and clients
+// tables, published atomically so concurrent lanes and the poller read without
+// locks or per-job string composition.
+type poolCodeSnapshot struct {
+	pools          map[string]string // dispatch pool id → pre-composed pool code
+	clients        map[string]string // client id → identifier
+	clientDefaults map[string]string // client id → "{identifier}-DEFAULT-POOL"
+	refreshed      time.Time
 }
 
 // PoolCodeResolver composes the pool code a dispatch job publishes.
@@ -43,21 +50,20 @@ type PoolCodeResolver struct {
 	pool *pgxpool.Pool
 	ttl  time.Duration
 
-	mu          sync.RWMutex
-	pools       map[string]poolRef // dispatch pool id → code + owning client
-	clients     map[string]string  // client id → identifier
-	lastRefresh time.Time
+	refreshMu sync.Mutex
+	snap      atomic.Pointer[poolCodeSnapshot]
 }
 
 // NewPoolCodeResolver wires the resolver.
 func NewPoolCodeResolver(pool *pgxpool.Pool, ttl time.Duration) *PoolCodeResolver {
-	return &PoolCodeResolver{
-		pool:        pool,
-		ttl:         ttl,
-		pools:       make(map[string]poolRef),
-		clients:     make(map[string]string),
-		lastRefresh: time.Now().Add(-2 * ttl), // force an initial refresh
-	}
+	r := &PoolCodeResolver{pool: pool, ttl: ttl}
+	r.snap.Store(&poolCodeSnapshot{
+		pools:          make(map[string]string),
+		clients:        make(map[string]string),
+		clientDefaults: make(map[string]string),
+		refreshed:      time.Now().Add(-2 * ttl), // force an initial refresh
+	})
+	return r
 }
 
 // Resolve returns the pool code to publish for a job, per the ruled chain:
@@ -88,30 +94,24 @@ func NewPoolCodeResolver(pool *pgxpool.Pool, ttl time.Duration) *PoolCodeResolve
 // through to the client's default pool, and an unknown client to the global one,
 // so a job always publishes a routable code rather than being dropped.
 func (r *PoolCodeResolver) Resolve(ctx context.Context, poolID, clientID string) string {
-	if err := r.ensureFresh(ctx); err != nil {
+	s, err := r.current(ctx)
+	if err != nil {
 		// Serve whatever is cached: routing a job to the previous code is far
 		// better than stalling the claim on a lookup failure.
 		slog.Warn("pool code cache refresh failed; resolving from stale cache", "err", err)
 	}
 
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
 	if poolID != "" {
-		if p, ok := r.pools[poolID]; ok && p.Code != "" {
-			var identifier *string
-			if p.ClientIdentifier != "" {
-				identifier = &p.ClientIdentifier
-			}
-			return dispatchqueue.ComposePoolCode(p.Code, identifier)
+		if code, ok := s.pools[poolID]; ok && code != "" {
+			return code
 		}
 	}
 	if clientID != "" {
-		if identifier, ok := r.clients[clientID]; ok && identifier != "" {
-			return identifier + DefaultPoolSuffix
+		if def, ok := s.clientDefaults[clientID]; ok {
+			return def
 		}
 	}
-	return dispatchqueue.TenantPlatform + DefaultPoolSuffix
+	return platformDefaultPoolCode
 }
 
 // ClientIdentifier returns the client's identifier, or nil when clientID is
@@ -122,77 +122,87 @@ func (r *PoolCodeResolver) ClientIdentifier(ctx context.Context, clientID string
 	if clientID == "" {
 		return nil
 	}
-	if err := r.ensureFresh(ctx); err != nil {
+	s, err := r.current(ctx)
+	if err != nil {
 		slog.Warn("pool code cache refresh failed; resolving client identifier from stale cache", "err", err)
 	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if identifier, ok := r.clients[clientID]; ok && identifier != "" {
+	if identifier, ok := s.clients[clientID]; ok && identifier != "" {
 		return &identifier
 	}
 	return nil
 }
 
-func (r *PoolCodeResolver) ensureFresh(ctx context.Context) error {
-	r.mu.RLock()
-	fresh := time.Since(r.lastRefresh) < r.ttl
-	r.mu.RUnlock()
-	if fresh {
-		return nil
+func (r *PoolCodeResolver) current(ctx context.Context) (*poolCodeSnapshot, error) {
+	s := r.snap.Load()
+	if r.ttl > 0 && time.Since(s.refreshed) < r.ttl {
+		return s, nil
 	}
-	return r.refresh(ctx)
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
+	s = r.snap.Load()
+	if r.ttl > 0 && time.Since(s.refreshed) < r.ttl {
+		return s, nil
+	}
+	next, err := r.load(ctx)
+	if err != nil {
+		return s, err
+	}
+	r.snap.Store(next)
+	return next, nil
 }
 
-func (r *PoolCodeResolver) refresh(ctx context.Context) error {
-	pools := make(map[string]poolRef)
+func (r *PoolCodeResolver) load(ctx context.Context) (*poolCodeSnapshot, error) {
+	pools := make(map[string]string)
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, code, client_identifier FROM msg_dispatch_pools`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for rows.Next() {
 		var id, code string
 		var identifier *string
 		if err := rows.Scan(&id, &code, &identifier); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
-		ref := poolRef{Code: code}
-		if identifier != nil {
-			ref.ClientIdentifier = *identifier
+		if code != "" {
+			pools[id] = dispatchqueue.ComposePoolCode(code, identifier)
 		}
-		pools[id] = ref
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
 	clients := make(map[string]string)
+	clientDefaults := make(map[string]string)
 	crows, err := r.pool.Query(ctx, `SELECT id, identifier FROM tnt_clients`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for crows.Next() {
 		var id, identifier string
 		if err := crows.Scan(&id, &identifier); err != nil {
 			crows.Close()
-			return err
+			return nil, err
 		}
 		clients[id] = identifier
+		if identifier != "" {
+			clientDefaults[id] = identifier + DefaultPoolSuffix
+		}
 	}
 	crows.Close()
 	if err := crows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
-	r.mu.Lock()
-	r.pools = pools
-	r.clients = clients
-	r.lastRefresh = time.Now()
-	r.mu.Unlock()
 	slog.Debug("pool code cache refreshed", "pools", len(pools), "clients", len(clients))
-	return nil
+	return &poolCodeSnapshot{
+		pools:          pools,
+		clients:        clients,
+		clientDefaults: clientDefaults,
+		refreshed:      time.Now(),
+	}, nil
 }
 
 // IsDefaultPoolCode reports whether code names a fallback pool — the global

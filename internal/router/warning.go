@@ -3,7 +3,6 @@ package router
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 )
@@ -58,8 +57,10 @@ func DefaultWarningServiceConfig() WarningServiceConfig {
 type WarningService struct {
 	cfg WarningServiceConfig
 
-	mu       sync.RWMutex
-	warnings map[string]Warning
+	mu        sync.RWMutex
+	warnings  map[string]Warning
+	order     []string // insertion-order IDs (FIFO) for O(toRemove) eviction
+	orderHead int
 
 	notifyMu sync.RWMutex
 	notifier *Notifier
@@ -113,6 +114,7 @@ func (s *WarningService) Add(category WarningCategory, severity WarningSeverity,
 		s.evictOldestLocked()
 	}
 	s.warnings[w.ID] = w
+	s.order = append(s.order, w.ID)
 	s.mu.Unlock()
 
 	s.notifyMu.RLock()
@@ -246,6 +248,7 @@ func (s *WarningService) ClearOlderThan(age time.Duration) int {
 		}
 	}
 	if removed > 0 {
+		s.compactOrderLocked()
 		slog.Info("warning service: cleared old warnings", "removed", removed)
 	}
 	return removed
@@ -261,6 +264,9 @@ func (s *WarningService) ClearAcknowledged() int {
 			delete(s.warnings, id)
 			removed++
 		}
+	}
+	if removed > 0 {
+		s.compactOrderLocked()
 	}
 	return removed
 }
@@ -345,6 +351,7 @@ func (s *WarningService) ClearAged() int {
 		}
 	}
 	if removed > 0 {
+		s.compactOrderLocked()
 		slog.Info("warning service: cleared aged warnings", "removed", removed)
 	}
 	return removed
@@ -368,23 +375,54 @@ func (s *WarningService) RunCleanupLoop(ctx context.Context, interval time.Durat
 	}
 }
 
-// evictOldestLocked removes the oldest 10% of stored warnings. Caller
-// must hold s.mu (write).
+// evictOldestLocked removes the oldest 10% of stored warnings in O(toRemove)
+// using the insertion-order queue without allocating or sorting. Caller must
+// hold s.mu (write).
 func (s *WarningService) evictOldestLocked() {
 	toRemove := len(s.warnings) / 10
 	if toRemove == 0 {
 		return
 	}
-	type kv struct {
-		id string
-		at time.Time
+	removed := 0
+	for s.orderHead < len(s.order) && removed < toRemove {
+		id := s.order[s.orderHead]
+		s.order[s.orderHead] = ""
+		s.orderHead++
+		if _, ok := s.warnings[id]; ok {
+			delete(s.warnings, id)
+			removed++
+		}
 	}
-	all := make([]kv, 0, len(s.warnings))
-	for id, w := range s.warnings {
-		all = append(all, kv{id: id, at: w.CreatedAt})
+	if s.orderHead > 0 && (s.orderHead == len(s.order) || s.orderHead*2 >= len(s.order)) {
+		rem := copy(s.order, s.order[s.orderHead:])
+		clear(s.order[rem:])
+		s.order = s.order[:rem]
+		s.orderHead = 0
 	}
-	slices.SortFunc(all, func(a, b kv) int { return a.at.Compare(b.at) })
-	for i := range toRemove {
-		delete(s.warnings, all[i].id)
+}
+
+// compactOrderLocked drops tombstoned IDs from s.order when dead entries exceed
+// half the slice, keeping memory bounded after bulk clears. Caller holds s.mu.
+func (s *WarningService) compactOrderLocked() {
+	live := len(s.warnings)
+	if live == 0 {
+		clear(s.order)
+		s.order = s.order[:0]
+		s.orderHead = 0
+		return
 	}
+	if len(s.order)-s.orderHead <= live*2 {
+		return
+	}
+	dst := 0
+	for i := s.orderHead; i < len(s.order); i++ {
+		id := s.order[i]
+		if _, ok := s.warnings[id]; ok {
+			s.order[dst] = id
+			dst++
+		}
+	}
+	clear(s.order[dst:])
+	s.order = s.order[:dst]
+	s.orderHead = 0
 }

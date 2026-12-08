@@ -2,13 +2,16 @@ package scheduler
 
 import (
 	"context"
-	"encoding/json"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -27,6 +30,10 @@ var sqsCallTimeout = 25 * time.Second
 // maxSQSBatchSize is SQS's hard cap on one SendMessageBatch — well below the
 // poller's claim size, which is why publishing chunks.
 const maxSQSBatchSize = 10
+
+// maxSQSWaveConcurrency caps how many mutually group-disjoint SendMessageBatch
+// calls one lane Publish may run in parallel within a single wave.
+const maxSQSWaveConcurrency = 8
 
 // maxDedupIDLength is SQS's hard cap on a MessageDeduplicationId.
 const maxDedupIDLength = 128
@@ -97,7 +104,17 @@ type SQSDispatchPublisher struct {
 // NewSQSDispatchPublisher builds a publisher against the SDK's default
 // credential chain, in the region the settings resolved.
 func NewSQSDispatchPublisher(ctx context.Context, settings dispatch.Settings, destinations destinationResolver) (*SQSDispatchPublisher, error) {
-	var opts []func(*awsconfig.LoadOptions) error
+	httpClient := awshttp.NewBuildableClient().WithTransportOptions(func(tr *http.Transport) {
+		// All dispatcher lanes (and wave-parallel chunks within each lane)
+		// share this client against one regional SQS endpoint. The SDK default
+		// of 10 idle connections per host churns TLS handshakes as soon as
+		// concurrency exceeds 10.
+		tr.MaxIdleConnsPerHost = 128
+		tr.MaxIdleConns = 256
+	})
+	opts := []func(*awsconfig.LoadOptions) error{
+		awsconfig.WithHTTPClient(httpClient),
+	}
 	if settings.SQSRegion != "" {
 		opts = append(opts, awsconfig.WithRegion(settings.SQSRegion))
 	}
@@ -114,33 +131,86 @@ func NewSQSDispatchPublisher(ctx context.Context, settings dispatch.Settings, de
 
 // Publish sends every item to its destination queue, returning the job ids it
 // did not publish.
+//
+// Chunks within a wave have strictly disjoint MessageGroupIds, so they are sent
+// in parallel (up to maxSQSWaveConcurrency) and the wave completes before the
+// next wave begins — preserving both FIFO invariants (never two jobs of one
+// group in a chunk, never sending job k+1 before job k succeeds). Independent
+// destination queues whose group sets do not overlap also publish concurrently.
 func (p *SQSDispatchPublisher) Publish(ctx context.Context, items []PublishItem) ([]string, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
 
-	order, byQueue, unpublished, lastErr := p.partition(ctx, items)
+	order, byQueue, unpublished, lastErr, disjointQueues := p.partition(ctx, items)
 
 	// One nonce per Publish call, shared by every chunk: the same job
 	// published on two different calls always gets two different dedup ids.
 	nonce := uuid.NewString()
-	// Scoped to this one call and shared across every destination and chunk.
-	// A group id is a plain string that nothing else can share, so one flat
-	// set is correct however many destinations are involved.
-	failedGroups := make(map[string]bool)
 
-	for _, queueName := range order {
-		chunker := newChunker(byQueue[queueName])
-		for {
-			chunk := chunker.next(failedGroups, &unpublished)
-			if len(chunk) == 0 {
-				break // every group is sent or poisoned
+	if len(order) > 1 && disjointQueues {
+		type queueResult struct {
+			unpublished []string
+			lastErr     error
+		}
+		results := make([]queueResult, len(order))
+		sem := make(chan struct{}, maxSQSWaveConcurrency)
+		var wg sync.WaitGroup
+		for i, queueName := range order {
+			wg.Add(1)
+			go func(idx int, qName string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				failed := make(map[string]bool)
+				u, err := p.publishQueue(ctx, qName, byQueue[qName], nonce, failed)
+				results[idx] = queueResult{unpublished: u, lastErr: err}
+			}(i, queueName)
+		}
+		wg.Wait()
+		for _, r := range results {
+			if len(r.unpublished) > 0 {
+				unpublished = append(unpublished, r.unpublished...)
 			}
+			if r.lastErr != nil {
+				lastErr = r.lastErr
+			}
+		}
+	} else {
+		// Scoped to this one call and shared across every destination and chunk
+		// when a group spans multiple destinations.
+		failedGroups := make(map[string]bool)
+		for _, queueName := range order {
+			u, err := p.publishQueue(ctx, queueName, byQueue[queueName], nonce, failedGroups)
+			if len(u) > 0 {
+				unpublished = append(unpublished, u...)
+			}
+			if err != nil {
+				lastErr = err
+			}
+		}
+	}
+
+	if len(unpublished) > 0 {
+		return unpublished, fmt.Errorf("sqs dispatch publish failed for %d of %d job(s): %w",
+			len(unpublished), len(items), lastErr)
+	}
+	return nil, nil
+}
+
+// publishQueue sends one destination queue's items wave by wave, running
+// mutually group-disjoint chunks within each wave concurrently.
+func (p *SQSDispatchPublisher) publishQueue(ctx context.Context, queueName string, queued []PublishItem, nonce string, failedGroups map[string]bool) (unpublished []string, lastErr error) {
+	c := newChunker(queued)
+	for {
+		wave := c.nextWave(failedGroups, &unpublished, maxSQSWaveConcurrency)
+		if len(wave) == 0 {
+			break // every group is sent or poisoned
+		}
+		if len(wave) == 1 {
+			chunk := wave[0]
 			failedIDs, err := p.sendChunk(ctx, queueName, chunk, nonce)
 			if err != nil {
-				// Every other chunk and every other group is still attempted:
-				// one client's queue must not strand every other client's jobs
-				// in the same claimed batch.
 				lastErr = err
 				for _, item := range chunk {
 					unpublished = append(unpublished, item.JobID)
@@ -156,21 +226,56 @@ func (p *SQSDispatchPublisher) Publish(ctx context.Context, items []PublishItem)
 					failedGroups[groupIDFor(item)] = true
 				}
 			}
+			continue
+		}
+
+		type chunkResult struct {
+			failedIDs map[string]bool
+			err       error
+		}
+		results := make([]chunkResult, len(wave))
+		var wg sync.WaitGroup
+		wg.Add(len(wave))
+		for i, chunk := range wave {
+			go func(idx int, ch []PublishItem) {
+				defer wg.Done()
+				failedIDs, err := p.sendChunk(ctx, queueName, ch, nonce)
+				results[idx] = chunkResult{failedIDs: failedIDs, err: err}
+			}(i, chunk)
+		}
+		wg.Wait()
+
+		for i, chunk := range wave {
+			r := results[i]
+			if r.err != nil {
+				lastErr = r.err
+				for _, item := range chunk {
+					unpublished = append(unpublished, item.JobID)
+					failedGroups[groupIDFor(item)] = true
+				}
+				slog.Warn("sqs dispatch chunk failed; job(s) will revert to PENDING",
+					"queue", queueName, "count", len(chunk), "err", r.err)
+				continue
+			}
+			for _, item := range chunk {
+				if r.failedIDs[item.JobID] {
+					unpublished = append(unpublished, item.JobID)
+					failedGroups[groupIDFor(item)] = true
+				}
+			}
 		}
 	}
-
-	if len(unpublished) > 0 {
-		return unpublished, fmt.Errorf("sqs dispatch publish failed for %d of %d job(s): %w",
-			len(unpublished), len(items), lastErr)
-	}
-	return nil, nil
+	return unpublished, lastErr
 }
 
 // partition groups the batch by destination queue, preserving claim order
 // within each. An item whose destination cannot be composed is reported
-// unpublished rather than failing the whole batch.
-func (p *SQSDispatchPublisher) partition(ctx context.Context, items []PublishItem) (order []string, byQueue map[string][]PublishItem, unpublished []string, lastErr error) {
+// unpublished rather than failing the whole batch. disjointQueues reports
+// whether no message group spans more than one destination queue.
+func (p *SQSDispatchPublisher) partition(ctx context.Context, items []PublishItem) (order []string, byQueue map[string][]PublishItem, unpublished []string, lastErr error, disjointQueues bool) {
 	byQueue = make(map[string][]PublishItem)
+	groupOwner := make(map[string]string, len(items))
+	disjointQueues = true
 	for _, item := range items {
 		name, err := p.destinations.Destination(ctx, item)
 		if err != nil {
@@ -184,8 +289,16 @@ func (p *SQSDispatchPublisher) partition(ctx context.Context, items []PublishIte
 			order = append(order, name)
 		}
 		byQueue[name] = append(byQueue[name], item)
+		if disjointQueues {
+			gid := groupIDFor(item)
+			if prev, ok := groupOwner[gid]; ok && prev != name {
+				disjointQueues = false
+			} else {
+				groupOwner[gid] = name
+			}
+		}
 	}
-	return order, byQueue, unpublished, lastErr
+	return order, byQueue, unpublished, lastErr, disjointQueues
 }
 
 // groupQueue is one group's not-yet-sent jobs, in claim order.
@@ -255,6 +368,86 @@ func (c *chunker) next(failedGroups map[string]bool, unpublished *[]string) []Pu
 			c.remove(c.cursor)
 		} else {
 			c.cursor++
+		}
+	}
+	return chunk
+}
+
+// nextWave returns up to maxChunks mutually group-disjoint chunks that can be
+// sent in parallel without reordering any group and without under-packing: a
+// subsequent chunk is added to the wave only if there are enough disjoint
+// groups left to fill a full maxSQSBatchSize chunk, or if every remaining group
+// is disjoint from the wave (draining the final remainder).
+func (c *chunker) nextWave(failedGroups map[string]bool, unpublished *[]string, maxChunks int) [][]PublishItem {
+	first := c.next(failedGroups, unpublished)
+	if len(first) == 0 {
+		return nil
+	}
+	wave := [][]PublishItem{first}
+	if maxChunks <= 1 || len(c.groups) == 0 {
+		return wave
+	}
+	waveGroups := make(map[string]bool, len(first)*2)
+	for _, item := range first {
+		waveGroups[groupIDFor(item)] = true
+	}
+	for len(wave) < maxChunks && len(c.groups) > 0 {
+		disjoint := 0
+		anyWaveLeft := false
+		for i := 0; i < len(c.groups); {
+			g := c.groups[i]
+			if failedGroups[g.id] {
+				for _, item := range g.items {
+					*unpublished = append(*unpublished, item.JobID)
+				}
+				c.remove(i)
+				if i < c.cursor {
+					c.cursor--
+				}
+				continue
+			}
+			if waveGroups[g.id] {
+				anyWaveLeft = true
+			} else {
+				disjoint++
+			}
+			i++
+		}
+		if disjoint == 0 || (disjoint < maxSQSBatchSize && anyWaveLeft) {
+			break
+		}
+		chunk := c.nextDisjoint(waveGroups)
+		if len(chunk) == 0 {
+			break
+		}
+		wave = append(wave, chunk)
+	}
+	return wave
+}
+
+// nextDisjoint takes up to maxSQSBatchSize jobs from groups not in waveGroups,
+// advancing cursor round-robin and marking each taken group in waveGroups.
+func (c *chunker) nextDisjoint(waveGroups map[string]bool) []PublishItem {
+	chunk := make([]PublishItem, 0, maxSQSBatchSize)
+	visited := 0
+	for len(chunk) < maxSQSBatchSize && len(c.groups) > 0 && visited < len(c.groups) {
+		if c.cursor >= len(c.groups) {
+			c.cursor = 0
+		}
+		g := c.groups[c.cursor]
+		if waveGroups[g.id] {
+			c.cursor++
+			visited++
+			continue
+		}
+		chunk = append(chunk, g.items[0])
+		waveGroups[g.id] = true
+		g.items = g.items[1:]
+		if len(g.items) == 0 {
+			c.remove(c.cursor)
+		} else {
+			c.cursor++
+			visited++
 		}
 	}
 	return chunk

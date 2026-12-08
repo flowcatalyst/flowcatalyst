@@ -105,26 +105,26 @@ type StreamPayload struct {
 	EventID          string           `json:"eventId"`
 	Code             string           `json:"code"`
 	Source           string           `json:"source"`
-	Subject          *string          `json:"subject,omitempty"`
-	CorrelationID    *string          `json:"correlationId,omitempty"`
-	ClientID         *string          `json:"clientId,omitempty"`
+	Subject          *string          `json:"subject,omitzero"`
+	CorrelationID    *string          `json:"correlationId,omitzero"`
+	ClientID         *string          `json:"clientId,omitzero"`
 	SubscriptionID   string           `json:"subscriptionId"`
-	ConnectionID     *string          `json:"connectionId,omitempty"`
-	ServiceAccountID *string          `json:"serviceAccountId,omitempty"`
-	DispatchPoolID   *string          `json:"dispatchPoolId,omitempty"`
-	Queue            *string          `json:"queue,omitempty"`
+	ConnectionID     *string          `json:"connectionId,omitzero"`
+	ServiceAccountID *string          `json:"serviceAccountId,omitzero"`
+	DispatchPoolID   *string          `json:"dispatchPoolId,omitzero"`
+	Queue            *string          `json:"queue,omitzero"`
 	TargetURL        string           `json:"targetUrl"`
-	DataOnly         bool             `json:"dataOnly,omitempty"`
-	TimeoutSeconds   int32            `json:"timeoutSeconds,omitempty"`
-	MaxRetries       int32            `json:"maxRetries,omitempty"`
-	Sequence         int32            `json:"sequence,omitempty"`
+	DataOnly         bool             `json:"dataOnly,omitzero"`
+	TimeoutSeconds   int32            `json:"timeoutSeconds,omitzero"`
+	MaxRetries       int32            `json:"maxRetries,omitzero"`
+	Sequence         int32            `json:"sequence,omitzero"`
 	Mode             DispatchMode     `json:"mode,omitempty"`
-	MessageGroup     *string          `json:"messageGroup,omitempty"`
-	EventGroup       *string          `json:"eventGroup,omitempty"`
-	IdempotencyKey   *string          `json:"idempotencyKey,omitempty"`
+	MessageGroup     *string          `json:"messageGroup,omitzero"`
+	EventGroup       *string          `json:"eventGroup,omitzero"`
+	IdempotencyKey   *string          `json:"idempotencyKey,omitzero"`
 	CreatedAt        time.Time        `json:"createdAt"`
-	NotBefore        *time.Time       `json:"notBefore,omitempty"`
-	ExpiresAt        *time.Time       `json:"expiresAt,omitempty"`
+	NotBefore        *time.Time       `json:"notBefore,omitzero"`
+	ExpiresAt        *time.Time       `json:"expiresAt,omitzero"`
 	Metadata         []StreamMetadata `json:"metadata,omitempty"`
 	PayloadZstd      string           `json:"payloadZstd"`
 	ContentType      string           `json:"contentType,omitempty"`
@@ -135,14 +135,14 @@ type StreamPayload struct {
 type Message struct {
 	ID              string         `json:"id"`
 	PoolCode        string         `json:"poolCode,omitempty"`
-	AuthToken       *string        `json:"authToken,omitempty"`
-	SigningSecret   *string        `json:"signingSecret,omitempty"`
+	AuthToken       *string        `json:"authToken,omitzero"`
+	SigningSecret   *string        `json:"signingSecret,omitzero"`
 	MediationType   MediationType  `json:"mediationType"`
 	MediationTarget string         `json:"mediationTarget"`
-	MessageGroupID  *string        `json:"messageGroupId,omitempty"`
-	HighPriority    bool           `json:"highPriority,omitempty"`
+	MessageGroupID  *string        `json:"messageGroupId,omitzero"`
+	HighPriority    bool           `json:"highPriority,omitzero"`
 	DispatchMode    DispatchMode   `json:"dispatchMode,omitempty"`
-	StreamPayload   *StreamPayload `json:"streamPayload,omitempty"`
+	StreamPayload   *StreamPayload `json:"streamPayload,omitzero"`
 }
 
 // QueuedMessage is a Message received from a queue with broker tracking.

@@ -41,12 +41,16 @@ var errBatcherStopped = errors.New("sqs consumer stopped")
 // deleteItem is one ack waiting for its DeleteMessageBatch entry's outcome.
 type deleteItem struct {
 	receipt string
-	done    chan error    // buffered(1): the drainer never blocks on a gone caller
+	done    chan error    // buffered(1), or nil for fire-and-forget duplicate deletes
 	pending *pendingEntry // pending-delete marker, completed when this item is answered (nil ok)
 	// urgent marks an ordered message's ack: the primary sends the batch that
 	// takes it at once instead of lingering. The mark travels with the ack, so
 	// it is spent exactly when the ack is taken, by whichever drainer takes it.
 	urgent bool
+	// bestEffort marks a duplicate redelivery delete enqueued from Poll without
+	// blocking: it is coalesced into DeleteMessageBatch, does not bump q.acked,
+	// and has no waiting caller.
+	bestEffort bool
 }
 
 // deleteItems recycles items (and their done channels), which otherwise cost
@@ -62,20 +66,22 @@ var deleteItems = sync.Pool{New: func() any { return &deleteItem{done: make(chan
 
 func getDeleteItem(receipt string, pending *pendingEntry) *deleteItem {
 	it := deleteItems.Get().(*deleteItem)
-	it.receipt, it.pending, it.urgent = receipt, pending, false
+	it.receipt, it.pending, it.urgent, it.bestEffort = receipt, pending, false, false
 	return it
 }
 
 // putDeleteItem resets it and returns it to the pool. done must be empty.
 func putDeleteItem(it *deleteItem) {
-	it.receipt, it.pending, it.urgent = "", nil, false
+	it.receipt, it.pending, it.urgent, it.bestEffort = "", nil, false, false
 	deleteItems.Put(it)
 }
 
 // finish answers the item and completes its pending-delete marker.
 func (it *deleteItem) finish(q *Queue, err error) {
 	q.markDeleteDone(it.pending)
-	it.done <- err
+	if it.done != nil {
+		it.done <- err
+	}
 }
 
 // deleteBatcher coalesces concurrent acks into DeleteMessageBatch calls. One
@@ -168,6 +174,31 @@ func (b *deleteBatcher) delete(ctx context.Context, q *Queue, receipt string, pe
 			q.markDeleteDone(pending) // the drainers are gone; nothing else will (idempotent)
 			return errBatcherStopped
 		}
+	}
+}
+
+// deleteAsync enqueues a best-effort, non-blocking delete (used by Poll for
+// redeliveries of already-acked messages) so duplicate storms coalesce into
+// DeleteMessageBatch instead of issuing sequential DeleteMessage RPCs on the
+// poll goroutine. If the queue is full or stopped the redelivery is simply
+// dropped and will be caught again on its next visibility expiry.
+func (b *deleteBatcher) deleteAsync(q *Queue, receipt string) {
+	b.init()
+	select {
+	case <-b.stopCh:
+		return
+	default:
+	}
+	b.startOnce.Do(func() {
+		b.drainers.Add(1)
+		go b.drain(q)
+	})
+	it := &deleteItem{receipt: receipt, bestEffort: true}
+	select {
+	case b.items <- it:
+		b.enqueued.Add(1)
+		b.maybeStartHelper(q)
+	default:
 	}
 }
 
@@ -346,6 +377,19 @@ func (q *Queue) sendDeleteBatch(parent context.Context, batch []*deleteItem) {
 		}
 		return
 	}
+	if len(out.Failed) == 0 {
+		var acked uint64
+		for _, it := range batch {
+			if !it.bestEffort {
+				acked++
+			}
+			it.finish(q, nil)
+		}
+		if acked > 0 {
+			q.acked.Add(acked)
+		}
+		return
+	}
 	failed := make(map[string]sqstypes.BatchResultErrorEntry, len(out.Failed))
 	for _, f := range out.Failed {
 		if f.Id != nil {
@@ -359,7 +403,9 @@ func (q *Queue) sendDeleteBatch(parent context.Context, batch []*deleteItem) {
 			it.finish(q, fmt.Errorf("DeleteMessageBatch entry: %s: %s", aws.ToString(f.Code), aws.ToString(f.Message)))
 			continue
 		}
-		q.acked.Add(1)
+		if !it.bestEffort {
+			q.acked.Add(1)
+		}
 		it.finish(q, nil)
 	}
 }

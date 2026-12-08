@@ -31,13 +31,15 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
+	json "encoding/json/v2"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
@@ -338,13 +340,37 @@ ON CONFLICT (queue_name, id) DO UPDATE SET
 	return err
 }
 
-// Ack deletes the message permanently. brokerMessageID is unused: a Postgres
-// receipt handle embeds the row id and the row is deleted outright, so there is
-// no at-least-once redelivery to guard against.
+// rowIDFromReceipt extracts the row primary-key id from Poll's receipt handle
+// format ("<36-char-uuid>:<id>"). Returns "" for any non-standard receipt so
+// callers fall back to matching receipt_handle alone.
+func rowIDFromReceipt(receipt string) string {
+	prefix, id, ok := strings.Cut(receipt, ":")
+	if !ok || id == "" || len(prefix) != 36 {
+		return ""
+	}
+	if prefix[8] != '-' || prefix[13] != '-' || prefix[18] != '-' || prefix[23] != '-' {
+		return ""
+	}
+	return id
+}
+
+// Ack deletes the message permanently. Extracts the row id embedded in Poll's
+// receipt handle so Postgres hits the PRIMARY KEY (queue_name, id) directly
+// instead of scanning the queue on receipt_handle.
 func (q *Queue) Ack(ctx context.Context, receipt string, _ string) error {
-	tag, err := q.pool.Exec(ctx,
-		`DELETE FROM queue_messages WHERE receipt_handle = $1 AND queue_name = $2`,
-		receipt, q.cfg.Name)
+	var (
+		tag pgconn.CommandTag
+		err error
+	)
+	if id := rowIDFromReceipt(receipt); id != "" {
+		tag, err = q.pool.Exec(ctx,
+			`DELETE FROM queue_messages WHERE queue_name = $1 AND id = $2 AND receipt_handle = $3`,
+			q.cfg.Name, id, receipt)
+	} else {
+		tag, err = q.pool.Exec(ctx,
+			`DELETE FROM queue_messages WHERE receipt_handle = $1 AND queue_name = $2`,
+			receipt, q.cfg.Name)
+	}
 	if err != nil {
 		return err
 	}
@@ -506,6 +532,15 @@ func (q *Queue) makeVisible(ctx context.Context, receipt string, delaySeconds *u
 		delay = int64(*delaySeconds)
 	}
 	newVisibleAt := time.Now().Unix() + delay
+	if id := rowIDFromReceipt(receipt); id != "" {
+		_, err := q.pool.Exec(ctx,
+			`UPDATE queue_messages
+			    SET receipt_handle = NULL,
+			        visible_at = $1
+			  WHERE queue_name = $2 AND id = $3 AND receipt_handle = $4`,
+			newVisibleAt, q.cfg.Name, id, receipt)
+		return err
+	}
 	_, err := q.pool.Exec(ctx,
 		`UPDATE queue_messages
 		    SET receipt_handle = NULL,

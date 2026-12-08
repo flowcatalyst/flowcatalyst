@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -59,9 +60,14 @@ func (r *DestinationResolver) Destination(ctx context.Context, item PublishItem)
 	return dispatchqueue.ComposeName(r.settings.Prefix, tenant, priority, r.settings.SQS)
 }
 
-// SubscriptionPriorityCache caches msg_subscriptions.queue — the raw stored
+type prioritySnapshot struct {
+	priorities map[string]dispatchqueue.Priority // subscription id → resolved priority
+	refreshed  time.Time
+}
+
+// SubscriptionPriorityCache caches msg_subscriptions.queue — resolved to its
 // dispatch priority — by subscription id, so a publish resolves a job's
-// priority without a query per job. A claimed job carries only
+// priority without a query or string parse per job. A claimed job carries only
 // subscription_id, and the claim query is deliberately join-free.
 //
 // Refreshed on the same cadence as the pool-code cache: both cache a
@@ -71,19 +77,18 @@ type SubscriptionPriorityCache struct {
 	pool *pgxpool.Pool
 	ttl  time.Duration
 
-	mu          sync.RWMutex
-	stored      map[string]*string // subscription id → raw queue column
-	lastRefresh time.Time
+	refreshMu sync.Mutex
+	snap      atomic.Pointer[prioritySnapshot]
 }
 
 // NewSubscriptionPriorityCache wires the cache.
 func NewSubscriptionPriorityCache(pool *pgxpool.Pool, ttl time.Duration) *SubscriptionPriorityCache {
-	return &SubscriptionPriorityCache{
-		pool:        pool,
-		ttl:         ttl,
-		stored:      make(map[string]*string),
-		lastRefresh: time.Now().Add(-2 * ttl), // force an initial refresh
-	}
+	c := &SubscriptionPriorityCache{pool: pool, ttl: ttl}
+	c.snap.Store(&prioritySnapshot{
+		priorities: make(map[string]dispatchqueue.Priority),
+		refreshed:  time.Now().Add(-2 * ttl), // force an initial refresh
+	})
+	return c
 }
 
 // PriorityFor is the priority a job raised from subscriptionID publishes at.
@@ -94,46 +99,53 @@ func (c *SubscriptionPriorityCache) PriorityFor(ctx context.Context, subscriptio
 	if subscriptionID == "" {
 		return dispatchqueue.PriorityDefault
 	}
-	if err := c.ensureFresh(ctx); err != nil {
+	s, err := c.current(ctx)
+	if err != nil {
 		slog.Warn("subscription priority cache refresh failed; resolving from stale cache", "err", err)
 	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return dispatchqueue.ForPublishing(c.stored[subscriptionID])
-}
-
-func (c *SubscriptionPriorityCache) ensureFresh(ctx context.Context) error {
-	c.mu.RLock()
-	fresh := time.Since(c.lastRefresh) < c.ttl
-	c.mu.RUnlock()
-	if fresh {
-		return nil
+	if p, ok := s.priorities[subscriptionID]; ok {
+		return p
 	}
-	return c.refresh(ctx)
+	return dispatchqueue.PriorityDefault
 }
 
-func (c *SubscriptionPriorityCache) refresh(ctx context.Context) error {
+func (c *SubscriptionPriorityCache) current(ctx context.Context) (*prioritySnapshot, error) {
+	s := c.snap.Load()
+	if c.ttl > 0 && time.Since(s.refreshed) < c.ttl {
+		return s, nil
+	}
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	s = c.snap.Load()
+	if c.ttl > 0 && time.Since(s.refreshed) < c.ttl {
+		return s, nil
+	}
+	next, err := c.load(ctx)
+	if err != nil {
+		return s, err
+	}
+	c.snap.Store(next)
+	return next, nil
+}
+
+func (c *SubscriptionPriorityCache) load(ctx context.Context) (*prioritySnapshot, error) {
 	rows, err := c.pool.Query(ctx, `SELECT id, queue FROM msg_subscriptions`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
-	stored := make(map[string]*string)
+	priorities := make(map[string]dispatchqueue.Priority)
 	for rows.Next() {
 		var id string
 		var queue *string
 		if err := rows.Scan(&id, &queue); err != nil {
-			return err
+			return nil, err
 		}
-		stored[id] = queue
+		priorities[id] = dispatchqueue.ForPublishing(queue)
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	c.mu.Lock()
-	c.stored = stored
-	c.lastRefresh = time.Now()
-	c.mu.Unlock()
-	slog.Debug("subscription priority cache refreshed", "subscriptions", len(stored))
-	return nil
+	slog.Debug("subscription priority cache refreshed", "subscriptions", len(priorities))
+	return &prioritySnapshot{priorities: priorities, refreshed: time.Now()}, nil
 }

@@ -43,17 +43,15 @@ func TestTargetCacheBoundedAndConcurrentSafe(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	for _, c := range []*counterBox{&breakerKeyCount, &hostKeyCount} {
-		if c.n > maxTargetCacheEntries {
-			t.Fatalf("cache grew past cap: %d", c.n)
-		}
+	if targetCacheCount.n > maxTargetCacheEntries {
+		t.Fatalf("cache grew past cap: %d", targetCacheCount.n)
 	}
 	// Past the cap: still correct, not stored.
 	extra := "http://overflow.example.com/x"
 	if cachedBreakerKey(extra) != extra {
 		t.Fatal("overflow target wrong")
 	}
-	if _, ok := breakerKeyCache.Load(extra); ok {
+	if _, ok := targetCache.Load(extra); ok {
 		t.Fatal("overflow target should not be stored once cap reached")
 	}
 }

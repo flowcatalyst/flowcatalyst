@@ -82,25 +82,20 @@ type Manager struct {
 
 	// Pools and consumers are reconciled together but read apart, and the
 	// routing hot path only ever needs pools, so they get a lock each.
-	poolMu sync.RWMutex
-	pools  map[string]*Pool // pool code → passive pool
+	// poolsSnap / consumersByIDSnap are immutable copy-on-write views published
+	// under poolMu / consumerMu so hot-path routing and ack/nack resolution are
+	// lock-free. (They start nil so whitebox tests that seed m.pools or
+	// m.consumersByID directly without calling Reconfigure fall back to the
+	// RWMutex.)
+	poolMu    sync.RWMutex
+	pools     map[string]*Pool // pool code → passive pool
+	poolsSnap atomic.Pointer[map[string]*Pool]
 
-	consumerMu sync.RWMutex
-	consumers  map[string]*runningConsumer   // queue name (config) → consumer + poll loop
-	queues     map[string]common.QueueConfig // queue name → cfg (for publishers)
-
-	// consumersByID mirrors consumers, keyed by each consumer's OWN
-	// Identifier() rather than the config queue name. The two differ for
-	// NATS: its Identifier() is "<stream>/<consumer>", not the operator's
-	// config-name label, and every QueuedMessage/InFlightMessage carries
-	// QueueIdentifier — the broker identity, not the config name (see
-	// resolveConsumer). Postgres and SQS happen to report the config name
-	// as their Identifier() too, so this only changes behaviour for NATS,
-	// but ack/nack resolution must always go through the identity the
-	// backend itself reports, not an operator-chosen label it may not
-	// share. Maintained in lockstep with consumers at every registration,
-	// replacement and teardown — never read or written on its own.
-	consumersByID map[string]*runningConsumer
+	consumerMu        sync.RWMutex
+	consumers         map[string]*runningConsumer   // queue name (config) → consumer + poll loop
+	queues            map[string]common.QueueConfig // queue name → cfg (for publishers)
+	consumersByID     map[string]*runningConsumer
+	consumersByIDSnap atomic.Pointer[map[string]*runningConsumer]
 	// missingQueues are configured queues the broker has no queue for yet (see
 	// queue.ErrQueueMissing): no consumer, no poll loop, no warning. Guarded by
 	// consumerMu. An entry is how the INFO line is logged once per streak
@@ -248,11 +243,34 @@ func (m *Manager) deferralBudgetValue() int {
 // so that consumer's poll loop can count what is out and wake when it
 // lands. A queue that has already been deregistered has no ledger to book
 // on, and needs none — nothing polls it.
-func (m *Manager) noteDeferral(queueID string, returnAt time.Time) {
+// publishPoolsLocked publishes an immutable copy of m.pools for lock-free
+// hot-path reads. Caller holds m.poolMu (write).
+func (m *Manager) publishPoolsLocked() {
+	snap := maps.Clone(m.pools)
+	m.poolsSnap.Store(&snap)
+}
+
+// publishConsumersByIDLocked publishes an immutable copy of m.consumersByID
+// for lock-free hot-path ack/nack/deferral resolution. Caller holds
+// m.consumerMu (write).
+func (m *Manager) publishConsumersByIDLocked() {
+	snap := maps.Clone(m.consumersByID)
+	m.consumersByIDSnap.Store(&snap)
+}
+
+func (m *Manager) lookupConsumerByID(queueID string) (*runningConsumer, bool) {
+	if snap := m.consumersByIDSnap.Load(); snap != nil {
+		rc, ok := (*snap)[queueID]
+		return rc, ok
+	}
 	m.consumerMu.RLock()
 	rc, ok := m.consumersByID[queueID]
 	m.consumerMu.RUnlock()
-	if ok {
+	return rc, ok
+}
+
+func (m *Manager) noteDeferral(queueID string, returnAt time.Time) {
+	if rc, ok := m.lookupConsumerByID(queueID); ok {
 		rc.deferrals.add(returnAt)
 	}
 }
@@ -373,12 +391,9 @@ func (m *Manager) SetStrictRouting(v bool) { m.strictRouting.Store(v) }
 // the broker copy. Returns nil only once nothing — active or detaching —
 // answers to queueID.
 func (m *Manager) resolveConsumer(queueID string) queue.Consumer {
-	m.consumerMu.RLock()
-	if rc, ok := m.consumersByID[queueID]; ok {
-		m.consumerMu.RUnlock()
+	if rc, ok := m.lookupConsumerByID(queueID); ok {
 		return rc.consumer
 	}
-	m.consumerMu.RUnlock()
 
 	m.detachMu.Lock()
 	defer m.detachMu.Unlock()
@@ -512,6 +527,9 @@ func (m *Manager) PoolCodes() []string {
 
 // Pool returns the running pool with the given code, or nil if absent.
 func (m *Manager) Pool(code string) *Pool {
+	if snap := m.poolsSnap.Load(); snap != nil {
+		return (*snap)[code]
+	}
 	m.poolMu.RLock()
 	defer m.poolMu.RUnlock()
 	return m.pools[code]
@@ -680,6 +698,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	m.consumers = make(map[string]*runningConsumer)
 	m.consumersByID = make(map[string]*runningConsumer)
 	m.queues = make(map[string]common.QueueConfig)
+	m.publishConsumersByIDLocked()
 	m.consumerMu.Unlock()
 
 	// Any consumer still detaching (X-11 removal/change-drain in progress)
@@ -739,6 +758,7 @@ func (m *Manager) stopAllPools() {
 		stopping = append(stopping, p)
 	}
 	m.pools = make(map[string]*Pool)
+	m.publishPoolsLocked()
 	m.poolMu.Unlock()
 
 	m.drainingMu.Lock()

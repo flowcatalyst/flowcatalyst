@@ -54,10 +54,11 @@ type inflightSnapshot struct {
 // (claimed and not yet finished by a lane; the claim excludes them) and the poison marks. One mutex guards both, so a claim's
 // check against a poison mark sees a consistent view.
 type inflightSet struct {
-	mu        sync.Mutex
-	jobs      map[string]inflightEntry
-	poison    map[string]poisonEntry
-	lastEvict time.Time
+	mu          sync.Mutex
+	jobs        map[string]inflightEntry
+	poison      map[string]poisonEntry
+	poisonCount atomic.Int32 // mirrors len(poison), written under mu
+	lastEvict   time.Time
 }
 
 func newInflightSet() *inflightSet {
@@ -99,6 +100,52 @@ func (s *inflightSet) contains(id string) bool {
 	defer s.mu.Unlock()
 	_, ok := s.jobs[id]
 	return ok
+}
+
+// filterNotInFlight drops any claim whose id is already in flight, under one
+// lock acquisition for the whole batch.
+func (s *inflightSet) filterNotInFlight(claims []dispatchClaim) (fresh []dispatchClaim, already int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.jobs) == 0 {
+		return claims, 0
+	}
+	fresh = claims[:0]
+	for _, c := range claims {
+		if _, ok := s.jobs[c.id]; ok {
+			already++
+			continue
+		}
+		fresh = append(fresh, c)
+	}
+	return fresh, already
+}
+
+// filterNotDoomed drops any claim whose group had a doomed job excluded by
+// snap, under a single lock acquisition (or zero locks when no group is
+// poisoned).
+func (s *inflightSet) filterNotDoomed(snap inflightSnapshot, claims []dispatchClaim) (submit []dispatchClaim, withheld int) {
+	if s.poisonCount.Load() == 0 || len(snap.minGen) == 0 {
+		return claims, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.poison) == 0 {
+		return claims, 0
+	}
+	submit = claims[:0]
+	for _, c := range claims {
+		if c.group != "" {
+			if p, poisoned := s.poison[c.group]; poisoned {
+				if minGen, ok := snap.minGen[c.group]; ok && minGen <= p.gen {
+					withheld++
+					continue
+				}
+			}
+		}
+		submit = append(submit, c)
+	}
+	return submit, withheld
 }
 
 func (s *inflightSet) remove(ids []string) {
@@ -161,7 +208,47 @@ func (s *inflightSet) admit(group string, gen uint64) bool {
 		return false
 	}
 	delete(s.poison, group)
+	s.poisonCount.Store(int32(len(s.poison)))
 	return true
+}
+
+// admitBatch applies the poison rule to every job in a lane batch under one
+// lock acquisition — or zero locks when no group is poisoned. Safe without a
+// lock on the empty fast path because every group maps to one lane, so
+// poisonGroups for any group in batch only runs on this same lane.
+func (s *inflightSet) admitBatch(batch []laneJob) (live []laneJob, dropped int) {
+	if s.poisonCount.Load() == 0 {
+		return batch, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.poison) == 0 {
+		return batch, 0
+	}
+	var droppedGroups map[string]struct{}
+	live = make([]laneJob, 0, len(batch))
+	for _, j := range batch {
+		if g := j.tok.MessageGroup; g != "" {
+			if _, ok := droppedGroups[g]; ok {
+				dropped++
+				continue
+			}
+			if p, ok := s.poison[g]; ok {
+				if j.gen <= p.gen {
+					if droppedGroups == nil {
+						droppedGroups = make(map[string]struct{})
+					}
+					droppedGroups[g] = struct{}{}
+					dropped++
+					continue
+				}
+				delete(s.poison, g)
+				s.poisonCount.Store(int32(len(s.poison)))
+			}
+		}
+		live = append(live, j)
+	}
+	return live, dropped
 }
 
 // poisonGroups marks groups at the current claim generation. The generation is
@@ -178,11 +265,15 @@ func (s *inflightSet) poisonGroups(groups map[string]struct{}, generation *atomi
 	for g := range groups {
 		s.poison[g] = poisonEntry{gen: gen, at: now}
 	}
+	s.poisonCount.Store(int32(len(s.poison)))
 }
 
 // evictPoison forgets the marks of groups not seen for poisonTTL, at most once a
 // minute.
 func (s *inflightSet) evictPoison(now time.Time) {
+	if s.poisonCount.Load() == 0 {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if now.Sub(s.lastEvict) < time.Minute {
@@ -194,6 +285,7 @@ func (s *inflightSet) evictPoison(now time.Time) {
 			delete(s.poison, g)
 		}
 	}
+	s.poisonCount.Store(int32(len(s.poison)))
 }
 
 // poisonEntry marks a group whose jobs of generation <= gen must not be
@@ -306,29 +398,13 @@ func (l *lane) process(ctx context.Context, batch []laneJob) {
 	p := l.p
 	p.inflight.evictPoison(time.Now())
 
-	droppedGroups := make(map[string]struct{})
-	live := make([]laneJob, 0, len(batch))
-	dropped := 0
-	for _, j := range batch {
-		if g := j.tok.MessageGroup; g != "" {
-			if _, ok := droppedGroups[g]; ok {
-				dropped++
-				continue
-			}
-			if !p.inflight.admit(g, j.gen) {
-				// The mark already stands and a drop does not renew it; the
-				// rest of the group in this batch follows the dropped job.
-				droppedGroups[g] = struct{}{}
-				dropped++
-				continue
-			}
-		}
-		live = append(live, j)
+	live, dropped := p.inflight.admitBatch(batch)
+	if dropped > 0 {
+		schedMetrics.droppedPoisoned.Add(float64(dropped))
 	}
-	schedMetrics.droppedPoisoned.Add(float64(dropped))
 
 	failed := false
-	poisoned := make(map[string]struct{})
+	var poisoned map[string]struct{}
 	if len(live) > 0 {
 		toks := make([]DispatchJobToken, len(live))
 		for i, j := range live {
@@ -340,25 +416,32 @@ func (l *lane) process(ctx context.Context, batch []laneJob) {
 		cancel()
 		schedMetrics.lanePublish.WithLabelValues(l.label).Observe(time.Since(start).Seconds())
 
-		notPublished := make(map[string]struct{}, len(unpublished))
-		for _, id := range unpublished {
-			notPublished[id] = struct{}{}
-		}
 		published := make([]string, 0, len(live))
 		publishedCreated := make([]time.Time, 0, len(live))
 		publishedVersions := make([]time.Time, 0, len(live))
-		for _, j := range live {
-			if _, bad := notPublished[j.tok.JobID]; bad {
-				if g := j.tok.MessageGroup; g != "" {
-					poisoned[g] = struct{}{}
-				}
-				continue
+		if len(unpublished) == 0 {
+			for _, j := range live {
+				published = append(published, j.tok.JobID)
+				publishedCreated = append(publishedCreated, j.createdAt)
+				publishedVersions = append(publishedVersions, j.updatedAt)
 			}
-			published = append(published, j.tok.JobID)
-			publishedCreated = append(publishedCreated, j.createdAt)
-			publishedVersions = append(publishedVersions, j.updatedAt)
-		}
-		if len(notPublished) > 0 {
+		} else {
+			notPublished := make(map[string]struct{}, len(unpublished))
+			for _, id := range unpublished {
+				notPublished[id] = struct{}{}
+			}
+			poisoned = make(map[string]struct{})
+			for _, j := range live {
+				if _, bad := notPublished[j.tok.JobID]; bad {
+					if g := j.tok.MessageGroup; g != "" {
+						poisoned[g] = struct{}{}
+					}
+					continue
+				}
+				published = append(published, j.tok.JobID)
+				publishedCreated = append(publishedCreated, j.createdAt)
+				publishedVersions = append(publishedVersions, j.updatedAt)
+			}
 			failed = true
 			schedMetrics.unpublished.Add(float64(len(notPublished)))
 		}

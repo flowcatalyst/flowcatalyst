@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"hash/fnv"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -29,6 +28,14 @@ var claimTimeout = 30 * time.Second
 // runs detached from the lane's context (see lane.process).
 var finishTimeout = 10 * time.Second
 
+type pausedSnapshot struct {
+	paused      map[string]struct{} // subscription ids
+	pausedSlice []string            // immutable, non-nil
+	conns       map[string]struct{} // connection ids
+	connsSlice  []string            // immutable, non-nil
+	refreshed   time.Time
+}
+
 // PausedConnectionCache caches what the claim holds back for PAUSED
 // connections: the ids of the subscriptions whose connection is paused, and the
 // ids of the paused connections themselves (a job that names its own
@@ -40,89 +47,111 @@ type PausedConnectionCache struct {
 	pool *pgxpool.Pool
 	ttl  time.Duration
 
-	mu          sync.RWMutex
-	paused      map[string]struct{} // subscription ids
-	pausedConns map[string]struct{} // connection ids
-	lastRefresh time.Time
+	refreshMu sync.Mutex
+	snap      atomic.Pointer[pausedSnapshot]
 }
 
 // NewPausedConnectionCache wires the cache.
 func NewPausedConnectionCache(pool *pgxpool.Pool, ttl time.Duration) *PausedConnectionCache {
-	return &PausedConnectionCache{
-		pool:        pool,
-		ttl:         ttl,
+	c := &PausedConnectionCache{pool: pool, ttl: ttl}
+	c.snap.Store(&pausedSnapshot{
 		paused:      make(map[string]struct{}),
-		pausedConns: make(map[string]struct{}),
-		lastRefresh: time.Now().Add(-2 * ttl), // force initial refresh
-	}
+		pausedSlice: []string{},
+		conns:       make(map[string]struct{}),
+		connsSlice:  []string{},
+		refreshed:   time.Now().Add(-2 * ttl), // force initial refresh
+	})
+	return c
 }
 
 // PausedSubscriptionIDs returns the cached set, refreshing if stale.
 func (c *PausedConnectionCache) PausedSubscriptionIDs(ctx context.Context) (map[string]struct{}, error) {
-	return c.snapshot(ctx, func() map[string]struct{} { return c.paused })
+	s, err := c.current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cloneIDSet(s.paused), nil
 }
 
 // PausedConnectionIDs returns the ids of the PAUSED connections, refreshing if
 // stale.
 func (c *PausedConnectionCache) PausedConnectionIDs(ctx context.Context) (map[string]struct{}, error) {
-	return c.snapshot(ctx, func() map[string]struct{} { return c.pausedConns })
+	s, err := c.current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cloneIDSet(s.conns), nil
 }
 
-func (c *PausedConnectionCache) snapshot(ctx context.Context, pick func() map[string]struct{}) (map[string]struct{}, error) {
-	c.mu.RLock()
-	stale := time.Since(c.lastRefresh) >= c.ttl
-	c.mu.RUnlock()
-	if stale {
-		if err := c.refresh(ctx); err != nil {
-			return nil, err
-		}
+// PausedSlices returns immutable, non-nil slices of the paused subscription
+// and connection ids from one snapshot, avoiding per-claim map clones.
+func (c *PausedConnectionCache) PausedSlices(ctx context.Context) (subs, conns []string, err error) {
+	s, err := c.current(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	src := pick()
+	return s.pausedSlice, s.connsSlice, nil
+}
+
+func cloneIDSet(src map[string]struct{}) map[string]struct{} {
 	out := make(map[string]struct{}, len(src))
 	for k := range src {
 		out[k] = struct{}{}
 	}
-	return out, nil
+	return out
 }
 
-func (c *PausedConnectionCache) refresh(ctx context.Context) error {
-	paused, err := scanIDSet(ctx, c.pool,
+func (c *PausedConnectionCache) current(ctx context.Context) (*pausedSnapshot, error) {
+	if s := c.snap.Load(); c.ttl > 0 && time.Since(s.refreshed) < c.ttl {
+		return s, nil
+	}
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if s := c.snap.Load(); c.ttl > 0 && time.Since(s.refreshed) < c.ttl {
+		return s, nil
+	}
+	paused, pausedSlice, err := scanIDSet(ctx, c.pool,
 		`SELECT s.id FROM msg_subscriptions s
 		   JOIN msg_connections c ON c.id = s.connection_id
 		  WHERE c.status = 'PAUSED'`)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	pausedConns, err := scanIDSet(ctx, c.pool, `SELECT id FROM msg_connections WHERE status = 'PAUSED'`)
-	if err != nil {
-		return err
-	}
-	c.mu.Lock()
-	c.paused = paused
-	c.pausedConns = pausedConns
-	c.lastRefresh = time.Now()
-	c.mu.Unlock()
-	slog.Debug("paused connection cache refreshed", "paused_subscriptions", len(paused), "paused_connections", len(pausedConns))
-	return nil
-}
-
-func scanIDSet(ctx context.Context, pool *pgxpool.Pool, sql string) (map[string]struct{}, error) {
-	rows, err := pool.Query(ctx, sql)
+	conns, connsSlice, err := scanIDSet(ctx, c.pool, `SELECT id FROM msg_connections WHERE status = 'PAUSED'`)
 	if err != nil {
 		return nil, err
 	}
+	next := &pausedSnapshot{
+		paused:      paused,
+		pausedSlice: pausedSlice,
+		conns:       conns,
+		connsSlice:  connsSlice,
+		refreshed:   time.Now(),
+	}
+	c.snap.Store(next)
+	slog.Debug("paused connection cache refreshed", "paused_subscriptions", len(paused), "paused_connections", len(conns))
+	return next, nil
+}
+
+func scanIDSet(ctx context.Context, pool *pgxpool.Pool, sql string) (map[string]struct{}, []string, error) {
+	rows, err := pool.Query(ctx, sql)
+	if err != nil {
+		return nil, nil, err
+	}
 	defer rows.Close()
 	out := make(map[string]struct{})
+	slice := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out[id] = struct{}{}
+		if _, dup := out[id]; !dup {
+			out[id] = struct{}{}
+			slice = append(slice, id)
+		}
 	}
-	return out, rows.Err()
+	return out, slice, rows.Err()
 }
 
 // PendingJobPoller is the claiming half of the dispatch scheduler: it claims
@@ -143,9 +172,66 @@ func scanIDSet(ctx context.Context, pool *pgxpool.Pool, sql string) (map[string]
 // is acceptable — the router drops a copy whose original is in its pipeline and
 // the delivery callback is idempotent — a reordering is not; lane.go holds the
 // rule that prevents one.
+// permitPool bounds the jobs in flight between claim and lane completion, with
+// atomic batch release and acquire: a lane returning N permits frees all N
+// before waking the poller, so the poller wakes to claim up to N rows in one
+// query rather than waking on the first permit and firing a LIMIT 1 micro-claim.
+type permitPool struct {
+	mu    sync.Mutex
+	used  int
+	cap   int
+	freed chan struct{} // buffered(1), coalesced wakeup after release
+}
+
+func newPermitPool(capacity int) *permitPool {
+	return &permitPool{cap: capacity, freed: make(chan struct{}, 1)}
+}
+
+func (pp *permitPool) acquireUpTo(ctx context.Context, limit int) (int, error) {
+	for {
+		pp.mu.Lock()
+		if free := pp.cap - pp.used; free > 0 {
+			take := min(free, limit)
+			pp.used += take
+			used := pp.used
+			pp.mu.Unlock()
+			schedMetrics.bufferInUse.Set(float64(used))
+			return take, nil
+		}
+		pp.mu.Unlock()
+		select {
+		case <-pp.freed:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+}
+
+func (pp *permitPool) release(n int) {
+	if n <= 0 {
+		return
+	}
+	pp.mu.Lock()
+	pp.used -= n
+	used := pp.used
+	pp.mu.Unlock()
+	schedMetrics.bufferInUse.Set(float64(used))
+	select {
+	case pp.freed <- struct{}{}:
+	default:
+	}
+}
+
+func (pp *permitPool) inUse() int {
+	pp.mu.Lock()
+	defer pp.mu.Unlock()
+	return pp.used
+}
+
 type PendingJobPoller struct {
 	cfg         Config
 	pool        *pgxpool.Pool
+	lc          *dispatchjob.Lifecycle
 	dispatcher  *MessageGroupDispatcher
 	pausedCache *PausedConnectionCache
 	// poolCodes composes each job's published pool code from its
@@ -162,9 +248,9 @@ type PendingJobPoller struct {
 	// goroutine touches it.
 	starveWarnedAt time.Time
 
-	// permits bounds the jobs in the engine: one is held from just before a claim
-	// until the lane has finished with the job. Acquire = send, release = receive.
-	permits chan struct{}
+	// permits bounds the jobs in the engine: held from just before a claim
+	// until the lane has finished with the job.
+	permits *permitPool
 	// inflight holds the ids of every job handed to a lane and not yet finished.
 	inflight *inflightSet
 	// claimGeneration orders claims against failures; see lane.go.
@@ -181,8 +267,10 @@ type PendingJobPoller struct {
 	// holdBack returns each candidate group's earliest holder; last is each
 	// candidate group's LAST candidate in the claim (only a holder positioned before
 	// a candidate matters, which bounds the lookup).
-	holdBack  func(ctx context.Context, last map[string]jobKey) (map[string]jobKey, error)
-	pausedIDs func(ctx context.Context) (map[string]struct{}, error)
+	holdBack      func(ctx context.Context, last map[string]jobKey) (map[string]jobKey, error)
+	pausedSlices  func(ctx context.Context) (subs, conns []string, err error)
+	heldPoolSlice func(ctx context.Context) ([]string, error)
+	pausedIDs     func(ctx context.Context) (map[string]struct{}, error)
 	// pausedConnIDs: the PAUSED connections' ids, for jobs naming their own
 	// connection. nil is "none" (test engines that do not model it).
 	pausedConnIDs func(ctx context.Context) (map[string]struct{}, error)
@@ -213,23 +301,33 @@ type PendingJobPoller struct {
 func NewPendingJobPoller(cfg Config, pool *pgxpool.Pool, dispatcher *MessageGroupDispatcher, pausedCache *PausedConnectionCache) *PendingJobPoller {
 	p := newPoller(cfg)
 	p.pool = pool
+	p.lc = dispatchjob.NewLifecycle(pool)
 	p.dispatcher = dispatcher
 	p.pausedCache = pausedCache
 	p.poolCodes = NewPoolCodeResolver(pool, cfg.PausedCacheTTL)
-	lc := dispatchjob.NewLifecycle(pool)
 	p.claimRows = func(ctx context.Context, limit int, paused, held, inFlight, pausedConns, heldPools []string) ([]dispatchClaim, error) {
-		return queryClaim(ctx, lc, limit, paused, held, inFlight, pausedConns, heldPools)
+		return queryClaim(ctx, p.lc, limit, paused, held, inFlight, pausedConns, heldPools)
 	}
 	p.holdBack = func(ctx context.Context, last map[string]jobKey) (map[string]jobKey, error) {
 		return blockedGroups(ctx, pool, last)
 	}
-	p.pausedIDs = pausedCache.PausedSubscriptionIDs
-	p.pausedConnIDs = pausedCache.PausedConnectionIDs
-	p.heldPoolIDs = dispatchpool.NewHeldPoolCache(dispatchpool.NewRepository(pool), cfg.PausedCacheTTL).IDs
+	p.pausedSlices = pausedCache.PausedSlices
+	p.heldPoolSlice = dispatchpool.NewHeldPoolCache(dispatchpool.NewRepository(pool), cfg.PausedCacheTTL).IDSlice
 	p.poolCode = p.poolCodes.Resolve
 	p.publish = dispatcher.PublishClaim
 	p.markQueued = p.updateQueued
 	return p
+}
+
+// SetPoolCodeResolver replaces the poller's pool-code cache so it can share one
+// PoolCodeResolver instance with DestinationResolver instead of caching and
+// querying msg_dispatch_pools / tnt_clients twice.
+func (p *PendingJobPoller) SetPoolCodeResolver(r *PoolCodeResolver) {
+	if r == nil {
+		return
+	}
+	p.poolCodes = r
+	p.poolCode = r.Resolve
 }
 
 // newPoller builds the engine around a normalised config, without the
@@ -238,7 +336,7 @@ func newPoller(cfg Config) *PendingJobPoller {
 	cfg = cfg.normalized()
 	p := &PendingJobPoller{
 		cfg:      cfg,
-		permits:  make(chan struct{}, cfg.BufferCapacity),
+		permits:  newPermitPool(cfg.BufferCapacity),
 		inflight: newInflightSet(),
 		held:     newHeldGroups(heldGroupTTL, heldGroupCap),
 	}
@@ -254,35 +352,20 @@ func (p *PendingJobPoller) batchLimit() int {
 	return min(p.cfg.BatchSize, p.cfg.BufferCapacity)
 }
 
-// acquire takes one permit, blocking until one is free or ctx ends. This is the
-// poller's only wait besides its sleeps: it blocks here exactly when
-// BufferCapacity jobs are in the engine.
-func (p *PendingJobPoller) acquire(ctx context.Context) error {
-	select {
-	case p.permits <- struct{}{}:
-		schedMetrics.bufferInUse.Set(float64(len(p.permits)))
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+// acquireUpTo takes between 1 and limit permits, blocking only while zero are
+// free.
+func (p *PendingJobPoller) acquireUpTo(ctx context.Context, limit int) (int, error) {
+	return p.permits.acquireUpTo(ctx, limit)
 }
 
-// tryAcquire takes a permit if one is free right now.
-func (p *PendingJobPoller) tryAcquire() bool {
-	select {
-	case p.permits <- struct{}{}:
-		return true
-	default:
-		return false
-	}
-}
-
-// release returns n permits.
+// release returns n permits atomically before waking a waiting poller.
 func (p *PendingJobPoller) release(n int) {
-	for range n {
-		<-p.permits
-	}
-	schedMetrics.bufferInUse.Set(float64(len(p.permits)))
+	p.permits.release(n)
+}
+
+// permitsInUse reports how many permits are currently held.
+func (p *PendingJobPoller) permitsInUse() int {
+	return p.permits.inUse()
 }
 
 // Run drives the poller and its lanes until ctx is cancelled, then waits for the
@@ -341,12 +424,9 @@ type claimResult struct {
 // full), claim up to that many rows, hand the dispatchable ones to the lanes,
 // give back the permits it did not use.
 func (p *PendingJobPoller) claimOnce(ctx context.Context) claimResult {
-	if err := p.acquire(ctx); err != nil {
+	want, err := p.acquireUpTo(ctx, p.batchLimit())
+	if err != nil {
 		return claimResult{err: err}
-	}
-	want := 1
-	for want < p.batchLimit() && p.tryAcquire() {
-		want++
 	}
 	start := time.Now()
 	res := p.claimHeld(ctx, want)
@@ -368,36 +448,58 @@ func (p *PendingJobPoller) claimHeld(ctx context.Context, want int) claimResult 
 	}
 	ctx, cancel := context.WithTimeout(ctx, claimTimeout)
 	defer cancel()
-	paused, err := p.pausedIDs(ctx)
-	if err != nil {
-		return claimResult{err: err}
-	}
-	// The paused set goes INTO the claim query (never nil: `<> ALL(NULL)` is
-	// NULL, which would exclude every row).
-	pausedIDs := make([]string, 0, len(paused))
-	for id := range paused {
-		pausedIDs = append(pausedIDs, id)
-	}
-	schedMetrics.pausedSubscriptions.Set(float64(len(pausedIDs)))
-	// Likewise the paused connections, for jobs that name their own.
-	pausedConns := []string{}
-	if p.pausedConnIDs != nil {
-		pc, err := p.pausedConnIDs(ctx)
+
+	// The excluded sets go INTO the claim query (never nil: `<> ALL(NULL)` is
+	// NULL, which would exclude every row). Prefer the zero-alloc slice seams
+	// unless a test installed the map-returning seams.
+	var pausedIDs, pausedConns []string
+	if p.pausedIDs == nil && p.pausedConnIDs == nil && p.pausedSlices != nil {
+		var err error
+		pausedIDs, pausedConns, err = p.pausedSlices(ctx)
 		if err != nil {
 			return claimResult{err: err}
 		}
-		for id := range pc {
-			pausedConns = append(pausedConns, id)
+	} else {
+		pausedIDs = []string{}
+		if p.pausedIDs != nil {
+			paused, err := p.pausedIDs(ctx)
+			if err != nil {
+				return claimResult{err: err}
+			}
+			pausedIDs = make([]string, 0, len(paused))
+			for id := range paused {
+				pausedIDs = append(pausedIDs, id)
+			}
+		}
+		pausedConns = []string{}
+		if p.pausedConnIDs != nil {
+			pc, err := p.pausedConnIDs(ctx)
+			if err != nil {
+				return claimResult{err: err}
+			}
+			pausedConns = make([]string, 0, len(pc))
+			for id := range pc {
+				pausedConns = append(pausedConns, id)
+			}
 		}
 	}
+	schedMetrics.pausedSubscriptions.Set(float64(len(pausedIDs)))
 	schedMetrics.pausedConnections.Set(float64(len(pausedConns)))
+
 	// And the held (SUSPENDED / ARCHIVED) pools: their jobs wait, unclaimed.
 	heldPools := []string{}
-	if p.heldPoolIDs != nil {
+	if p.heldPoolIDs == nil && p.heldPoolSlice != nil {
+		var err error
+		heldPools, err = p.heldPoolSlice(ctx)
+		if err != nil {
+			return claimResult{err: err}
+		}
+	} else if p.heldPoolIDs != nil {
 		hp, err := p.heldPoolIDs(ctx)
 		if err != nil {
 			return claimResult{err: err}
 		}
+		heldPools = make([]string, 0, len(hp))
 		for id := range hp {
 			heldPools = append(heldPools, id)
 		}
@@ -432,68 +534,70 @@ func (p *PendingJobPoller) claimHeld(ctx context.Context, want int) claimResult 
 
 	// The claim excludes this process's in-flight ids, so it cannot return one; a row
 	// that does is dropped (and counted) rather than published twice.
-	fresh := claims[:0:0]
-	for _, c := range claims {
-		if p.inflight.contains(c.id) {
-			schedMetrics.alreadyInFlight.Inc()
-			continue
-		}
-		fresh = append(fresh, c)
+	var already int
+	claims, already = p.inflight.filterNotInFlight(claims)
+	if already > 0 {
+		schedMetrics.alreadyInFlight.Add(float64(already))
 	}
-	claims = fresh
 	if len(claims) == 0 {
 		return claimResult{}
 	}
 
 	// What stays in Go is the blocked-group / BLOCK_ON_ERROR hold-back, which is
 	// positional (a job waits behind an EARLIER failed sibling) and so stays out
-	// of SQL. Held rows are not submitted and stay PENDING; the next claim
-	// retries them. Paused subscriptions are excluded by the claim itself, so
-	// they can never fill the LIMIT window and starve the rows behind them.
-	last := make(map[string]jobKey)
-	for g, cs := range groupByMessageGroup(claims) {
-		k := cs[len(cs)-1].key() // claims arrive in position order within a group
+	// of SQL. Only BLOCK_ON_ERROR jobs are ever held back (IMMEDIATE and
+	// NEXT_ON_ERROR keep flowing), so build the lookup map ONLY for groups that
+	// actually have a BLOCK_ON_ERROR candidate in this claim — skipping the
+	// GroupHoldersSQL round-trip altogether when none do.
+	var last map[string]jobKey
+	for _, c := range claims {
+		if common.ParseDispatchMode(c.mode) != common.DispatchBlockOnError {
+			continue
+		}
+		if last == nil {
+			last = make(map[string]jobKey)
+		}
+		g := messageGroupKey(c.group)
 		if g == defaultMessageGroup {
-			k = unboundedKey // the ungrouped bucket mixes positions of unrelated rows
+			last[g] = unboundedKey // the ungrouped bucket mixes positions of unrelated rows
+		} else {
+			last[g] = c.key() // claims arrive in position order within a group
 		}
-		last[g] = k
 	}
-	blocked, err := p.holdBack(ctx, last)
-	if err != nil {
-		return claimResult{claimed: len(claims), err: err}
-	}
-	// A FAILED/ERROR sibling (or one sitting out a retry backoff) holds back this
-	// group's BLOCK_ON_ERROR jobs; IMMEDIATE and NEXT_ON_ERROR keep flowing.
-	dispatchable := filterByDispatchMode(claims, blocked)
-	// Remember the groups just found held, so the next claims skip them instead of
-	// filling their batch with the same held rows over and over.
-	if len(dispatchable) < len(claims) {
-		kept := make(map[string]struct{}, len(dispatchable))
-		for _, c := range dispatchable {
-			kept[c.id] = struct{}{}
+	dispatchable := claims
+	if len(last) > 0 {
+		blocked, err := p.holdBack(ctx, last)
+		if err != nil {
+			return claimResult{claimed: len(claims), err: err}
 		}
-		now := time.Now()
-		for _, c := range claims {
-			if _, ok := kept[c.id]; !ok && c.group != "" {
-				p.held.add(c.group, now)
+		if len(blocked) > 0 {
+			// A FAILED/ERROR sibling (or one sitting out a retry backoff) holds back this
+			// group's BLOCK_ON_ERROR jobs; IMMEDIATE and NEXT_ON_ERROR keep flowing.
+			dispatchable = filterByDispatchMode(claims, blocked)
+			// Remember the groups just found held, so the next claims skip them instead of
+			// filling their batch with the same held rows over and over.
+			if len(dispatchable) < len(claims) {
+				kept := make(map[string]struct{}, len(dispatchable))
+				for _, c := range dispatchable {
+					kept[c.id] = struct{}{}
+				}
+				heldSet := make(map[string]struct{})
+				for _, c := range claims {
+					if _, ok := kept[c.id]; !ok && c.group != "" {
+						heldSet[c.group] = struct{}{}
+					}
+				}
+				p.held.addAll(heldSet, time.Now())
 			}
 		}
 	}
 	schedMetrics.heldGroups.Set(float64(p.held.size()))
 	// A claim that excluded a doomed in-flight job of a group must not submit the
 	// group's jobs: they are behind it (see lane.go). They stay PENDING.
-	withheld := 0
-	submit := dispatchable[:0:0]
-	for _, c := range dispatchable {
-		if c.group != "" && p.inflight.skippedADoomedJob(snap, c.group) {
-			withheld++
-			continue
-		}
-		submit = append(submit, c)
-	}
+	var withheld int
+	dispatchable, withheld = p.inflight.filterNotDoomed(snap, dispatchable)
 	// What was claimed and not submitted — held back, or withheld — simply stays
 	// PENDING and is claimed again, in order (it was never in the in-flight set).
-	dispatchable = submit
 	schedMetrics.withheldDoomed.Add(float64(withheld))
 	held := len(claims) - len(dispatchable) - withheld
 	schedMetrics.skippedHeld.Add(float64(held))
@@ -538,16 +642,19 @@ func (p *PendingJobPoller) claimHeld(ctx context.Context, want int) claimResult 
 	return claimResult{claimed: len(claims), submitted: len(jobs)}
 }
 
-// laneFor picks the lane for a message group: a stable hash, so one group is
-// always published by one lane, in claim order. Ungrouped jobs carry no ordering
-// and are spread round-robin.
+// laneFor picks the lane for a message group: a stable FNV-1a-32 hash, so one
+// group is always published by one lane, in claim order. Ungrouped jobs carry no
+// ordering and are spread round-robin.
 func (p *PendingJobPoller) laneFor(group string) int {
 	if group == "" {
 		return int(p.rr.Add(1) % uint64(len(p.lanes)))
 	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(group))
-	return int(h.Sum32() % uint32(len(p.lanes)))
+	var h uint32 = 2166136261
+	for i := 0; i < len(group); i++ {
+		h ^= uint32(group[i])
+		h *= 16777619
+	}
+	return int(h % uint32(len(p.lanes)))
 }
 
 // queryClaim is the default claimRows: the lifecycle's claim of the job table
@@ -593,7 +700,7 @@ func queryClaim(ctx context.Context, lc *dispatchjob.Lifecycle, limit int, pause
 // Every status transition on the table stamps updated_at, so any move at all
 // changes the version. The statement reads each (id, created_at) pair by primary key.
 func (p *PendingJobPoller) updateQueued(ctx context.Context, ids []string, createdAts, updatedAts []time.Time) (int64, error) {
-	return dispatchjob.NewLifecycle(p.pool).MarkQueued(ctx, ids, createdAts, updatedAts)
+	return p.lc.MarkQueued(ctx, ids, createdAts, updatedAts)
 }
 
 // starveWarnEvery rate-limits the starvation warning.
@@ -831,6 +938,24 @@ func (h *heldGroups) add(group string, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.expiry[group] = now.Add(h.ttl)
+	h.evictOverCapLocked()
+}
+
+// addAll remembers every group in groups as held from now under one lock hold.
+func (h *heldGroups) addAll(groups map[string]struct{}, now time.Time) {
+	if len(groups) == 0 {
+		return
+	}
+	exp := now.Add(h.ttl)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for g := range groups {
+		h.expiry[g] = exp
+	}
+	h.evictOverCapLocked()
+}
+
+func (h *heldGroups) evictOverCapLocked() {
 	for len(h.expiry) > h.cap {
 		var oldest string
 		var at time.Time

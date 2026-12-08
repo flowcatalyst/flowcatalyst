@@ -51,16 +51,14 @@ func DefaultHealthServiceConfig() HealthServiceConfig {
 // HealthService aggregates pool success rates + consumer liveness +
 // warning counts into a HealthReport.
 //
-// Per-pool counters track outcome events in a rolling window (default
-// 30 min). Expired events are evicted from the front of a slice on
-// every record() — amortised O(1) per record because eviction only
-// chews through the front prefix.
+// Per-pool counters track outcome events in a fixed-size bucketed rolling
+// window (default 30 min): bounded memory, zero GC pointer scanning, O(1)
+// record, and lock-free pool counter lookup via sync.Map.
 type HealthService struct {
 	cfg            HealthServiceConfig
 	warningService *WarningService
 
-	mu           sync.RWMutex
-	poolCounters map[string]*rollingCounter
+	poolCounters sync.Map // string (poolCode) -> *rollingCounter
 
 	// consumers is the SOURCE of consumer liveness, not a copy of it.
 	//
@@ -109,7 +107,6 @@ func NewHealthService(cfg HealthServiceConfig, ws *WarningService) *HealthServic
 	return &HealthService{
 		cfg:            cfg,
 		warningService: ws,
-		poolCounters:   make(map[string]*rollingCounter),
 	}
 }
 
@@ -141,26 +138,22 @@ func (s *HealthService) healthy(c ConsumerStat) bool {
 
 // RecordPoolResult ticks the rolling counter for the named pool.
 func (s *HealthService) RecordPoolResult(poolCode string, success bool) {
-	s.mu.Lock()
-	c, ok := s.poolCounters[poolCode]
-	if !ok {
-		c = newRollingCounter(s.cfg.RollingWindow)
-		s.poolCounters[poolCode] = c
+	if v, ok := s.poolCounters.Load(poolCode); ok {
+		v.(*rollingCounter).record(success)
+		return
 	}
-	s.mu.Unlock()
-	c.record(success)
+	v, _ := s.poolCounters.LoadOrStore(poolCode, newRollingCounter(s.cfg.RollingWindow))
+	v.(*rollingCounter).record(success)
 }
 
 // PoolSuccessRate returns the rolling success rate (0..1) for a pool,
 // or false if no events have been recorded yet within the window.
 func (s *HealthService) PoolSuccessRate(poolCode string) (float64, bool) {
-	s.mu.RLock()
-	c, ok := s.poolCounters[poolCode]
-	s.mu.RUnlock()
+	v, ok := s.poolCounters.Load(poolCode)
 	if !ok {
 		return 0, false
 	}
-	return c.successRate()
+	return v.(*rollingCounter).successRate()
 }
 
 // IsConsumerHealthy reports whether the named consumer is running AND has
@@ -333,14 +326,13 @@ func (s *HealthService) RemoveStaleEntries(activePoolCodes, activeConsumerIDs []
 	poolSet := stringSet(activePoolCodes)
 	consumerSet := stringSet(activeConsumerIDs)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for code := range s.poolCounters {
+	s.poolCounters.Range(func(k, _ any) bool {
+		code := k.(string)
 		if _, ok := poolSet[code]; !ok {
-			delete(s.poolCounters, code)
+			s.poolCounters.Delete(code)
 		}
-	}
+		return true
+	})
 	// Consumer entries need no pruning: they are read live from the Manager,
 	// so a removed consumer simply stops appearing.
 	_ = consumerSet
@@ -356,55 +348,78 @@ func stringSet(xs []string) map[string]struct{} {
 
 // ── rolling counter ──────────────────────────────────────────────────────
 
-// rollingCounter is a bounded-window success-rate counter. Events are
-// recorded with their timestamps; expired entries are popped from the
-// front on each record (amortised O(1)).
-type rollingCounter struct {
-	window time.Duration
+// rollingBucketCount is the fixed number of time buckets a rollingCounter
+// divides its window into (60 x 30s for the default 30m window): constant
+// ~1.4 KiB per pool regardless of throughput, zero pointers for the GC to scan,
+// O(1) record and O(buckets) read.
+const rollingBucketCount = 60
 
-	mu     sync.Mutex
-	events []rcEvent
+// rollingCounter is a fixed-memory, bucketed rolling-window success-rate
+// counter.
+type rollingCounter struct {
+	bucketWidthNs int64
+
+	mu      sync.Mutex
+	buckets []rcBucket
 }
 
-type rcEvent struct {
-	at      time.Time
-	success bool
+type rcBucket struct {
+	slot      int64
+	total     uint64
+	successes uint64
 }
 
 func newRollingCounter(window time.Duration) *rollingCounter {
-	return &rollingCounter{window: window}
+	if window <= 0 {
+		window = 30 * time.Minute
+	}
+	width := window / rollingBucketCount
+	numBuckets := rollingBucketCount
+	if width < time.Millisecond {
+		width = time.Millisecond
+		numBuckets = max(int((window+width-1)/width), 1)
+	}
+	buckets := make([]rcBucket, numBuckets)
+	for i := range buckets {
+		buckets[i].slot = -1
+	}
+	return &rollingCounter{
+		bucketWidthNs: int64(width),
+		buckets:       buckets,
+	}
 }
 
 func (c *rollingCounter) record(success bool) {
-	now := time.Now()
-	cutoff := now.Add(-c.window)
+	slot := time.Now().UnixNano() / c.bucketWidthNs
+	idx := int(slot % int64(len(c.buckets)))
+	if idx < 0 {
+		idx += len(c.buckets)
+	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	// Drop expired front entries.
-	i := 0
-	for i < len(c.events) && !c.events[i].at.After(cutoff) {
-		i++
+	b := &c.buckets[idx]
+	if b.slot != slot {
+		*b = rcBucket{slot: slot}
 	}
-	if i > 0 {
-		c.events = c.events[i:]
+	b.total++
+	if success {
+		b.successes++
 	}
-	c.events = append(c.events, rcEvent{at: now, success: success})
+	c.mu.Unlock()
 }
 
 func (c *rollingCounter) successRate() (float64, bool) {
-	cutoff := time.Now().Add(-c.window)
+	nowSlot := time.Now().UnixNano() / c.bucketWidthNs
+	minSlot := nowSlot - int64(len(c.buckets)) + 1
+	var total, successes uint64
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	var total, successes int
-	for _, e := range c.events {
-		if !e.at.After(cutoff) {
-			continue
-		}
-		total++
-		if e.success {
-			successes++
+	for i := range c.buckets {
+		b := &c.buckets[i]
+		if b.slot >= minSlot && b.slot <= nowSlot {
+			total += b.total
+			successes += b.successes
 		}
 	}
+	c.mu.Unlock()
 	if total == 0 {
 		return 0, false
 	}

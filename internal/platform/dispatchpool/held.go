@@ -3,6 +3,7 @@ package dispatchpool
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,6 +27,12 @@ var HeldStatuses = []Status{StatusSuspended, StatusArchived}
 // IsHeld reports whether a pool in status s delivers nothing.
 func (s Status) IsHeld() bool { return s == StatusSuspended || s == StatusArchived }
 
+type heldPoolSnapshot struct {
+	ids       map[string]struct{}
+	slice     []string // immutable, non-nil
+	refreshed time.Time
+}
+
 // HeldPoolCache caches the ids of the held pools (SUSPENDED or ARCHIVED),
 // refreshed every ttl. Read on every scheduler claim and every delivery
 // callback, so a status change takes effect within ttl.
@@ -33,61 +40,72 @@ type HeldPoolCache struct {
 	repo *Repository
 	ttl  time.Duration
 
-	mu          sync.RWMutex
-	ids         map[string]struct{}
-	lastRefresh time.Time
+	refreshMu sync.Mutex
+	snap      atomic.Pointer[heldPoolSnapshot]
 }
 
 // NewHeldPoolCache wires the cache. ttl <= 0 refreshes on every read.
 func NewHeldPoolCache(repo *Repository, ttl time.Duration) *HeldPoolCache {
-	return &HeldPoolCache{repo: repo, ttl: ttl, ids: map[string]struct{}{}}
+	c := &HeldPoolCache{repo: repo, ttl: ttl}
+	c.snap.Store(&heldPoolSnapshot{ids: map[string]struct{}{}, slice: []string{}})
+	return c
 }
 
 // IDs returns a copy of the held pool ids, refreshing if stale. A refresh
 // failure is returned (the caller decides; the scheduler skips the claim, the
 // callback answers 503 so the router keeps the message).
 func (c *HeldPoolCache) IDs(ctx context.Context) (map[string]struct{}, error) {
-	if err := c.refreshIfStale(ctx); err != nil {
+	s, err := c.current(ctx)
+	if err != nil {
 		return nil, err
 	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	out := make(map[string]struct{}, len(c.ids))
-	for k := range c.ids {
+	out := make(map[string]struct{}, len(s.ids))
+	for k := range s.ids {
 		out[k] = struct{}{}
 	}
 	return out, nil
 }
 
+// IDSlice returns an immutable slice of the held pool ids (never nil),
+// refreshing if stale. Callers must not mutate the returned slice.
+func (c *HeldPoolCache) IDSlice(ctx context.Context) ([]string, error) {
+	s, err := c.current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.slice, nil
+}
+
 // IsHeld reports whether the pool with this id is SUSPENDED or ARCHIVED.
 func (c *HeldPoolCache) IsHeld(ctx context.Context, poolID string) (bool, error) {
-	if err := c.refreshIfStale(ctx); err != nil {
+	s, err := c.current(ctx)
+	if err != nil {
 		return false, err
 	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	_, held := c.ids[poolID]
+	_, held := s.ids[poolID]
 	return held, nil
 }
 
-func (c *HeldPoolCache) refreshIfStale(ctx context.Context) error {
-	c.mu.RLock()
-	fresh := !c.lastRefresh.IsZero() && time.Since(c.lastRefresh) < c.ttl
-	c.mu.RUnlock()
-	if fresh {
-		return nil
+func (c *HeldPoolCache) current(ctx context.Context) (*heldPoolSnapshot, error) {
+	if s := c.snap.Load(); c.ttl > 0 && !s.refreshed.IsZero() && time.Since(s.refreshed) < c.ttl {
+		return s, nil
+	}
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if s := c.snap.Load(); c.ttl > 0 && !s.refreshed.IsZero() && time.Since(s.refreshed) < c.ttl {
+		return s, nil
 	}
 	ids, err := c.repo.HeldIDs(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	set := make(map[string]struct{}, len(ids))
+	slice := make([]string, 0, len(ids))
 	for _, id := range ids {
 		set[id] = struct{}{}
+		slice = append(slice, id)
 	}
-	c.mu.Lock()
-	c.ids = set
-	c.lastRefresh = time.Now()
-	c.mu.Unlock()
-	return nil
+	next := &heldPoolSnapshot{ids: set, slice: slice, refreshed: time.Now()}
+	c.snap.Store(next)
+	return next, nil
 }

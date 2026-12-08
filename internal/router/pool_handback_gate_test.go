@@ -253,13 +253,10 @@ func newSimPool(t *testing.T, broker *simBroker, med Mediator) *Pool {
 	p := NewPool(common.PoolConfig{Code: "sim", Concurrency: 1}, med, nil,
 		func(string) queue.Consumer { return broker })
 	p.now = broker.clock.Now
-	p.metrics.mu.Lock()
 	now := time.Now()
 	for i := 500; i > 0; i-- {
-		p.metrics.samples = append(p.metrics.samples,
-			metricSample{ts: now.Add(-time.Duration(i) * 10 * time.Millisecond), durationMs: 1, success: true})
+		p.metrics.seedSample(now.Add(-time.Duration(i)*10*time.Millisecond), 1, true)
 	}
-	p.metrics.mu.Unlock()
 	return p
 }
 

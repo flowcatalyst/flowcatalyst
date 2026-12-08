@@ -243,6 +243,15 @@ func (m *Manager) routeOne(ctx context.Context, msg common.QueuedMessage, source
 // the routing warning poolForMessage emits — used on the redelivery-resume
 // path, which fires repeatedly for the same message.
 func (m *Manager) poolByCode(code string) *Pool {
+	if snap := m.poolsSnap.Load(); snap != nil {
+		pools := *snap
+		if code != "" {
+			if p, ok := pools[code]; ok {
+				return p
+			}
+		}
+		return pools[defaultPoolCode]
+	}
 	m.poolMu.RLock()
 	defer m.poolMu.RUnlock()
 	if code != "" {
@@ -259,16 +268,22 @@ func (m *Manager) poolByCode(code string) *Pool {
 // DEFAULT-POOL is absent.
 //
 // This runs for every routed message, so the common case — a configured pool —
-// is a read-locked map lookup and nothing else. Only the miss paths go
+// is a lock-free snapshot map lookup and nothing else. Only the miss paths go
 // further, and only one of them writes.
 func (m *Manager) poolForMessage(msg common.QueuedMessage) *Pool {
 	code := msg.Message.PoolCode
 	if code == "" {
 		return m.poolByCode("")
 	}
-	m.poolMu.RLock()
-	p, ok := m.pools[code]
-	m.poolMu.RUnlock()
+	var p *Pool
+	var ok bool
+	if snap := m.poolsSnap.Load(); snap != nil {
+		p, ok = (*snap)[code]
+	} else {
+		m.poolMu.RLock()
+		p, ok = m.pools[code]
+		m.poolMu.RUnlock()
+	}
 	if ok {
 		if isSynthPoolCode(code) {
 			// Reset the idle clock EvictIdleSynthPools judges this pool by. A
@@ -321,6 +336,7 @@ func (m *Manager) ensureFallbackPool(code string) *Pool {
 	)
 	m.wirePool(p)
 	m.pools[code] = p
+	m.publishPoolsLocked()
 	m.trackSynthPool(code)
 	slog.Info("synthesised per-client fallback pool",
 		"pool_code", code, "concurrency", defaultPoolConcurrency)
@@ -414,6 +430,9 @@ func (m *Manager) EvictIdleSynthPools(ttl time.Duration) int {
 		delete(m.synthPools, code)
 	}
 	m.synthMu.Unlock()
+	if len(stopping) > 0 {
+		m.publishPoolsLocked()
+	}
 	m.poolMu.Unlock()
 	// Stopped outside the locks: Stop nacks anything still buffered through
 	// the broker, and routing must not wait on that.

@@ -186,8 +186,8 @@ func newTestEngine(cfg Config, s *fakeStore) *PendingJobPoller {
 // lane finishing it.
 func waitIdle(t *testing.T, p *PendingJobPoller) {
 	t.Helper()
-	require.Eventually(t, func() bool { return len(p.permits) == 0 }, 10*time.Second, time.Millisecond,
-		"the engine never went idle: %d permit(s) still held", len(p.permits))
+	require.Eventually(t, func() bool { return p.permitsInUse() == 0 }, 10*time.Second, time.Millisecond,
+		"the engine never went idle: %d permit(s) still held", p.permitsInUse())
 }
 
 // settleOnce is a synchronous "claim once and wait until the lanes are idle":

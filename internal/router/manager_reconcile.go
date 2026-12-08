@@ -91,6 +91,7 @@ func (m *Manager) Reconfigure(ctx context.Context, cfg common.RouterConfig) erro
 		m.wirePool(np)
 		m.pools[code] = np
 	}
+	m.publishPoolsLocked()
 	m.poolMu.Unlock()
 
 	// Consumers: deregister removed/changed and note the missing ones, then do
@@ -122,6 +123,9 @@ func (m *Manager) Reconfigure(ctx context.Context, cfg common.RouterConfig) erro
 		if _, ok := m.consumers[name]; !ok {
 			missing = append(missing, qc)
 		}
+	}
+	if len(stale) > 0 {
+		m.publishConsumersByIDLocked()
 	}
 	m.consumerMu.Unlock()
 
@@ -208,6 +212,7 @@ func (m *Manager) startConsumers(ctx context.Context, qcs []common.QueueConfig) 
 		m.consumers[qc.Name] = rc
 		m.consumersByID[consumer.Identifier()] = rc
 		m.queues[qc.Name] = qc
+		m.publishConsumersByIDLocked()
 		wasMissing := false
 		if _, ok := m.missingQueues[qc.Name]; ok {
 			wasMissing = true
@@ -219,10 +224,26 @@ func (m *Manager) startConsumers(ctx context.Context, qcs []common.QueueConfig) 
 			slog.Info("manager: queue now exists; consuming it", logKeyQueue, qc.Name)
 		}
 
-		m.wg.Add(1)
-		go m.runConsumer(pollCtx, rc)
+		n := pollLoopCount(consumer, qc)
+		m.wg.Add(n)
+		for range n {
+			go m.runConsumer(pollCtx, rc)
+		}
 	}
 	return failed
+}
+
+// pollLoopCount returns how many concurrent runConsumer poll loops to spawn
+// for consumer. Only backends implementing queue.ConcurrentPoller scale past 1
+// when QueueConfig.Connections > 1.
+func pollLoopCount(c queue.Consumer, qc common.QueueConfig) int {
+	if qc.Connections <= 1 {
+		return 1
+	}
+	if cp, ok := c.(queue.ConcurrentPoller); ok && cp.SupportsConcurrentPolls() {
+		return int(qc.Connections)
+	}
+	return 1
 }
 
 // noteQueueMissing records qc as configured-but-absent and logs the one INFO
@@ -329,6 +350,7 @@ func (m *Manager) detachMissingConsumer(rc *runningConsumer) {
 	delete(m.consumers, name)
 	delete(m.consumersByID, rc.consumer.Identifier())
 	delete(m.queues, name)
+	m.publishConsumersByIDLocked()
 	if m.missingQueues == nil {
 		m.missingQueues = make(map[string]common.QueueConfig)
 	}
@@ -565,6 +587,7 @@ func (m *Manager) RestartStalledConsumers(ctx context.Context, threshold time.Du
 		}
 		m.consumers[c.name] = rc
 		m.consumersByID[consumer.Identifier()] = rc
+		m.publishConsumersByIDLocked()
 		m.consumerMu.Unlock()
 
 		// R-26/R-49: detach, don't abort — the same machinery
@@ -593,8 +616,11 @@ func (m *Manager) RestartStalledConsumers(ctx context.Context, threshold time.Du
 		m.detaching = append(m.detaching, c.old)
 		m.detachMu.Unlock()
 
-		m.wg.Add(1)
-		go m.runConsumer(pollCtx, rc)
+		n := pollLoopCount(consumer, c.qc)
+		m.wg.Add(n)
+		for range n {
+			go m.runConsumer(pollCtx, rc)
+		}
 		m.bumpRestart(c.name)
 		restarted++
 	}

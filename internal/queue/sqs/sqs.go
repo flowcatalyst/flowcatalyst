@@ -11,7 +11,7 @@ package sqs
 
 import (
 	"context"
-	"encoding/json"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	neturl "net/url"
@@ -230,6 +230,12 @@ type Queue struct {
 // Identifier returns the queue name.
 func (q *Queue) Identifier() string { return q.queueName }
 
+// SupportsConcurrentPolls implements queue.ConcurrentPoller: SQS ReceiveMessage
+// is safe to invoke concurrently across multiple poll loops, allowing
+// QueueConfig.Connections > 1 to scale per-queue intake beyond a single
+// 10-message round trip at a time.
+func (q *Queue) SupportsConcurrentPolls() bool { return true }
+
 // Poll fetches up to maxMessages via ReceiveMessage with long-polling.
 func (q *Queue) Poll(ctx context.Context, maxMessages uint32) ([]common.QueuedMessage, error) {
 	if !q.running.Load() {
@@ -259,24 +265,38 @@ func (q *Queue) Poll(ctx context.Context, maxMessages uint32) ([]common.QueuedMe
 		return nil, nil
 	}
 
-	q.evictExpiredPendingDeletesLocked()
-	q.evictStaleReceiptTimestampsLocked()
-	results := make([]common.QueuedMessage, 0, len(out.Messages))
-	for _, sm := range out.Messages {
+	now := time.Now()
+	var dupMaskBuf [10]bool
+	var dupMask []bool
+	if len(out.Messages) <= len(dupMaskBuf) {
+		dupMask = dupMaskBuf[:len(out.Messages)]
+	} else {
+		dupMask = make([]bool, len(out.Messages))
+	}
+
+	// Batch pruning and pending-delete checks under a single mutex acquisition
+	// rather than locking once per message.
+	q.mu.Lock()
+	q.evictExpiredPendingDeletesUnderLock(now)
+	q.evictStaleReceiptTimestampsUnderLock(now)
+	for i, sm := range out.Messages {
 		if sm.MessageId != nil {
-			alreadyAcked := q.alreadyDeleted(*sm.MessageId)
-			if alreadyAcked {
-				// Redelivery of an acked message — delete immediately.
-				if sm.ReceiptHandle != nil {
-					dctx, cancel := callCtx(ctx)
-					_, _ = q.client.DeleteMessage(dctx, &sqs.DeleteMessageInput{
-						QueueUrl:      aws.String(q.queueURL),
-						ReceiptHandle: sm.ReceiptHandle,
-					})
-					cancel()
-				}
-				continue
+			if e, ok := q.pendingDelete[*sm.MessageId]; ok && (!e.done || now.Sub(e.doneAt) <= pendingDeleteGrace) {
+				dupMask[i] = true
 			}
+		}
+	}
+	q.mu.Unlock()
+
+	results := make([]common.QueuedMessage, 0, len(out.Messages))
+	for i, sm := range out.Messages {
+		if dupMask[i] {
+			// Redelivery of an acked message — coalesce deletion via the delete
+			// batcher without blocking the poll loop.
+			if sm.ReceiptHandle != nil {
+				q.del.deleteAsync(q, *sm.ReceiptHandle)
+			}
+			continue
 		}
 
 		msg, receipt, brokerID, perr := q.parseMessage(sm)
@@ -289,7 +309,6 @@ func (q *Queue) Poll(ctx context.Context, maxMessages uint32) ([]common.QueuedMe
 			}
 			continue
 		}
-		q.recordPolled(receipt)
 		results = append(results, common.QueuedMessage{
 			Message:         msg,
 			ReceiptHandle:   receipt,
@@ -298,7 +317,15 @@ func (q *Queue) Poll(ctx context.Context, maxMessages uint32) ([]common.QueuedMe
 		})
 	}
 
-	q.polled.Add(uint64(len(results)))
+	if len(results) > 0 {
+		polledAt := time.Now()
+		q.mu.Lock()
+		for i := range results {
+			q.receiptPolledAt[results[i].ReceiptHandle] = polledAt
+		}
+		q.mu.Unlock()
+		q.polled.Add(uint64(len(results)))
+	}
 	return results, nil
 }
 
@@ -338,8 +365,7 @@ func (q *Queue) parseMessage(sm sqstypes.Message) (common.Message, string, strin
 // and for pendingDeleteGrace after it completes (pruned on every poll), so
 // memory is bounded by acks in flight plus a few seconds of throughput.
 func (q *Queue) Ack(ctx context.Context, receipt string, brokerMessageID string) error {
-	entry := q.markDeleted(brokerMessageID)
-	q.forgetReceipt(receipt)
+	entry := q.markDeletedAndForgetReceipt(brokerMessageID, receipt)
 
 	ctx, cancel := callCtx(ctx)
 	defer cancel()
@@ -407,13 +433,17 @@ func (q *Queue) Defer(ctx context.Context, receipt string, delaySeconds *uint32)
 // only error is the caller's ctx ending while the (bounded, deliberately
 // back-pressuring) queue is full.
 func (q *Queue) returnAfter(ctx context.Context, receipt string, delaySeconds *uint32, counter *atomic.Uint64) error {
-	defer q.forgetReceipt(receipt)
-
 	var seconds uint32
 	if delaySeconds != nil {
 		seconds = *delaySeconds
 	}
-	clamped := q.clampToRemainingVisibility(receipt, seconds)
+	remaining := q.popRemainingVisibilitySeconds(receipt)
+	var clamped int32
+	if int64(seconds) < remaining {
+		clamped = int32(seconds)
+	} else {
+		clamped = int32(remaining)
+	}
 	return q.vis.enqueue(ctx, q, visibilityItem{receipt: receipt, seconds: clamped, counter: counter})
 }
 
@@ -422,34 +452,20 @@ func (q *Queue) returnAfter(ctx context.Context, receipt string, delaySeconds *u
 // back for delay.
 func (q *Queue) HonoursDelayedReturn() bool { return true }
 
-// clampToRemainingVisibility bounds requested (seconds) to what's left of
-// SQS's MaxVisibility ceiling for receipt, floored at zero. AWS
-// rejects a ChangeMessageVisibility that would push a message's total
-// invisibility (from its ORIGINAL ReceiveMessage) past that ceiling, so the
-// clamp is what makes a large requested delay (a target asking for longer
-// than SQS allows) a successful, smaller Nack instead of a rejected one.
-func (q *Queue) clampToRemainingVisibility(receipt string, requested uint32) int32 {
-	remaining := q.remainingVisibilitySeconds(receipt)
-	if int64(requested) < remaining {
-		return int32(requested)
-	}
-	return int32(remaining)
-}
-
-// remainingVisibilitySeconds is how much of MaxVisibility receipt has
-// left, counted from when THIS consumer polled it (receiptPolledAt). A
-// receipt not currently recorded there — evicted for staleness, or never
-// recorded (e.g. a receipt this process didn't poll itself) — gets the full
-// ceiling: there is nothing here to say it should be any shorter.
-func (q *Queue) remainingVisibilitySeconds(receipt string) int64 {
+// popRemainingVisibilitySeconds reads and removes receipt's recorded poll time
+// under a single lock and returns how many seconds of SQS's MaxVisibility
+// ceiling remain (full ceiling if absent, floored at 0).
+func (q *Queue) popRemainingVisibilitySeconds(receipt string) int64 {
 	q.mu.Lock()
 	polledAt, ok := q.receiptPolledAt[receipt]
+	if ok {
+		delete(q.receiptPolledAt, receipt)
+	}
 	q.mu.Unlock()
 	if !ok {
 		return int64(MaxVisibility / time.Second)
 	}
-	elapsed := time.Since(polledAt)
-	remaining := MaxVisibility - elapsed
+	remaining := MaxVisibility - time.Since(polledAt)
 	if remaining < 0 {
 		return 0
 	}
@@ -603,7 +619,11 @@ func (q *Queue) evictExpiredPendingDeletesLocked() {
 // wait is bounded by the call timeout.
 func (q *Queue) evictExpiredPendingDeletesAt(now time.Time) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.evictExpiredPendingDeletesUnderLock(now)
+	q.mu.Unlock()
+}
+
+func (q *Queue) evictExpiredPendingDeletesUnderLock(now time.Time) {
 	for q.pendingHead < len(q.pendingFIFO) {
 		e := q.pendingFIFO[q.pendingHead]
 		if !e.done || now.Sub(e.doneAt) <= pendingDeleteGrace {
@@ -622,6 +642,19 @@ func (q *Queue) evictExpiredPendingDeletesAt(now time.Time) {
 		q.pendingFIFO = q.pendingFIFO[:n]
 		q.pendingHead = 0
 	}
+}
+
+// markDeletedAndForgetReceipt records brokerMessageID as pending-delete (when
+// non-empty) and forgets receipt's poll timestamp under a single mutex lock.
+func (q *Queue) markDeletedAndForgetReceipt(brokerMessageID, receipt string) *pendingEntry {
+	q.mu.Lock()
+	var e *pendingEntry
+	if brokerMessageID != "" {
+		e = q.markDeletedLocked(brokerMessageID)
+	}
+	delete(q.receiptPolledAt, receipt)
+	q.mu.Unlock()
+	return e
 }
 
 // markDeleted records, as in flight, that this MessageId is being deleted, so a
@@ -701,8 +734,11 @@ const receiptPruneInterval = 30 * time.Second
 // at the top of each poll, alongside evictExpiredPendingDeletesLocked.
 func (q *Queue) evictStaleReceiptTimestampsLocked() {
 	q.mu.Lock()
-	defer q.mu.Unlock()
-	now := time.Now()
+	q.evictStaleReceiptTimestampsUnderLock(time.Now())
+	q.mu.Unlock()
+}
+
+func (q *Queue) evictStaleReceiptTimestampsUnderLock(now time.Time) {
 	if now.Sub(q.lastReceiptPrune) < receiptPruneInterval {
 		return
 	}

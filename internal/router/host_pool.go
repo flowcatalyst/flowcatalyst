@@ -49,6 +49,10 @@ func HostKeyFromURL(target string) (HostKey, error) {
 	if err != nil {
 		return HostKey{}, fmt.Errorf("parse: %w", err)
 	}
+	return hostKeyFromParsedURL(u)
+}
+
+func hostKeyFromParsedURL(u *url.URL) (HostKey, error) {
 	if u.Host == "" || u.Hostname() == "" {
 		return HostKey{}, fmt.Errorf("missing host")
 	}
@@ -186,8 +190,14 @@ type HostConnectionPool struct {
 	sizing  HostPoolSizing
 	builder ClientBuilder
 
-	mu    sync.RWMutex
-	slots []*ClientSlot
+	// lastUsedCoarsenNs bounds how often releaseSlot writes lastUsedNs so high
+	// request throughput doesn't bounce the timestamp cache line on every call,
+	// while remaining finer than SlotIdleGrace (even for millisecond test graces).
+	lastUsedCoarsenNs int64
+
+	mu        sync.RWMutex
+	slots     []*ClientSlot
+	slotsSnap atomic.Pointer[[]*ClientSlot] // immutable copy-on-write view of slots
 
 	// growLock serialises slot creation; held only across the slice
 	// push, never across blocking work.
@@ -198,12 +208,17 @@ type HostConnectionPool struct {
 
 // NewHostConnectionPool builds a pool with one initial slot.
 func NewHostConnectionPool(host HostKey, sizing HostPoolSizing, builder ClientBuilder) *HostConnectionPool {
-	return &HostConnectionPool{
-		host:    host,
-		sizing:  sizing,
-		builder: builder,
-		slots:   []*ClientSlot{newClientSlot(builder())},
+	initial := []*ClientSlot{newClientSlot(builder())}
+	coarsen := min(sizing.SlotIdleGrace.Nanoseconds()/4, int64(time.Second))
+	p := &HostConnectionPool{
+		host:              host,
+		sizing:            sizing,
+		builder:           builder,
+		lastUsedCoarsenNs: coarsen,
+		slots:             initial,
 	}
+	p.slotsSnap.Store(&initial)
+	return p
 }
 
 // Acquire selects a slot for one request. Returns a guard whose Release
@@ -213,19 +228,32 @@ func NewHostConnectionPool(host HostKey, sizing HostPoolSizing, builder ClientBu
 // the high watermark, try to grow; if growth is capped, fall back to
 // the least-loaded slot (and let h2 queue inside the transport).
 func (p *HostConnectionPool) Acquire() *SlotGuard {
-	p.mu.RLock()
-	least, minInFlight := selectLeastLoaded(p.slots)
-	p.mu.RUnlock()
+	return &SlotGuard{slot: p.acquireSlot()}
+}
+
+// acquireSlot is the allocation-free internal counterpart to Acquire, paired
+// with releaseSlot by HTTPMediator.mediateOnce.
+func (p *HostConnectionPool) acquireSlot() *ClientSlot {
+	slots := *p.slotsSnap.Load()
+	least, minInFlight := selectLeastLoaded(slots)
 
 	if minInFlight >= int64(p.sizing.StreamsHighWatermark) {
 		if grown := p.tryGrow(); grown != nil {
 			grown.inFlight.Add(1)
-			return &SlotGuard{slot: grown}
+			return grown
 		}
 	}
 
 	least.inFlight.Add(1)
-	return &SlotGuard{slot: least}
+	return least
+}
+
+func (p *HostConnectionPool) releaseSlot(s *ClientSlot) {
+	s.inFlight.Add(-1)
+	now := time.Now().UnixNano()
+	if p.lastUsedCoarsenNs <= 0 || now-s.lastUsedNs.Load() >= p.lastUsedCoarsenNs {
+		s.lastUsedNs.Store(now)
+	}
 }
 
 func (p *HostConnectionPool) tryGrow() *ClientSlot {
@@ -250,8 +278,12 @@ func (p *HostConnectionPool) tryGrow() *ClientSlot {
 
 	slot := newClientSlot(p.builder())
 	p.mu.Lock()
-	p.slots = append(p.slots, slot)
-	newCount := len(p.slots)
+	next := make([]*ClientSlot, len(p.slots)+1)
+	copy(next, p.slots)
+	next[len(p.slots)] = slot
+	p.slots = next
+	p.slotsSnap.Store(&next)
+	newCount := len(next)
 	p.mu.Unlock()
 	slog.Info("grew per-host HTTP/2 connection pool",
 		"host", p.host.String(),
@@ -320,12 +352,13 @@ func (p *HostConnectionPool) Sweep() {
 		evicted = filtered
 	}
 	p.slots = kept
+	p.slotsSnap.Store(&kept)
 	remaining := len(p.slots)
 	p.mu.Unlock()
 
 	for _, s := range evicted {
-		if t, ok := s.client.Transport.(*http.Transport); ok {
-			t.CloseIdleConnections()
+		if c, ok := s.client.Transport.(interface{ CloseIdleConnections() }); ok {
+			c.CloseIdleConnections()
 		}
 	}
 	if removed := before - remaining; removed > 0 {
@@ -369,8 +402,9 @@ type HostPoolRegistry struct {
 	sizing  HostPoolSizing
 	builder ClientBuilder
 
-	mu    sync.RWMutex
-	pools map[HostKey]*HostConnectionPool
+	mu        sync.RWMutex
+	pools     map[HostKey]*HostConnectionPool
+	poolsSnap atomic.Pointer[map[HostKey]*HostConnectionPool]
 
 	sweepStop chan struct{}
 	sweepDone chan struct{}
@@ -380,30 +414,47 @@ type HostPoolRegistry struct {
 // fresh *http.Client per slot — each call MUST return a client with
 // its own *http.Transport so slots' connection pools are independent.
 func NewHostPoolRegistry(sizing HostPoolSizing, builder ClientBuilder) *HostPoolRegistry {
-	return &HostPoolRegistry{
+	r := &HostPoolRegistry{
 		sizing:  sizing,
 		builder: builder,
 		pools:   make(map[HostKey]*HostConnectionPool),
 	}
+	empty := make(map[HostKey]*HostConnectionPool)
+	r.poolsSnap.Store(&empty)
+	return r
+}
+
+func (r *HostPoolRegistry) poolFor(host HostKey) *HostConnectionPool {
+	if snap := r.poolsSnap.Load(); snap != nil {
+		if pool, ok := (*snap)[host]; ok {
+			return pool
+		}
+	}
+	r.mu.Lock()
+	pool, ok := r.pools[host]
+	if !ok {
+		pool = NewHostConnectionPool(host, r.sizing, r.builder)
+		r.pools[host] = pool
+		next := make(map[HostKey]*HostConnectionPool, len(r.pools))
+		for k, v := range r.pools {
+			next[k] = v
+		}
+		r.poolsSnap.Store(&next)
+	}
+	r.mu.Unlock()
+	return pool
 }
 
 // Acquire returns a slot for the origin, creating the per-host pool on
 // first use.
 func (r *HostPoolRegistry) Acquire(host HostKey) *SlotGuard {
-	r.mu.RLock()
-	pool, ok := r.pools[host]
-	r.mu.RUnlock()
-	if ok {
-		return pool.Acquire()
-	}
-	r.mu.Lock()
-	pool, ok = r.pools[host]
-	if !ok {
-		pool = NewHostConnectionPool(host, r.sizing, r.builder)
-		r.pools[host] = pool
-	}
-	r.mu.Unlock()
-	return pool.Acquire()
+	return r.poolFor(host).Acquire()
+}
+
+// acquireSlot is the allocation-free internal counterpart to Acquire.
+func (r *HostPoolRegistry) acquireSlot(host HostKey) (*HostConnectionPool, *ClientSlot) {
+	p := r.poolFor(host)
+	return p, p.acquireSlot()
 }
 
 // SweepAll runs Sweep on every host pool.
@@ -494,8 +545,8 @@ func (r *HostPoolRegistry) Close() {
 		slots := append([]*ClientSlot(nil), p.slots...)
 		p.mu.RUnlock()
 		for _, s := range slots {
-			if t, ok := s.client.Transport.(*http.Transport); ok {
-				t.CloseIdleConnections()
+			if c, ok := s.client.Transport.(interface{ CloseIdleConnections() }); ok {
+				c.CloseIdleConnections()
 			}
 		}
 	}

@@ -172,6 +172,12 @@ func New(cfg Config, pool *pgxpool.Pool, publisher DispatchPublisher, hmacSecret
 // Poller exposes the poller for tests / external callers.
 func (s *Scheduler) Poller() *PendingJobPoller { return s.poller }
 
+// SetPoolCodeResolver shares an existing PoolCodeResolver with the poller so
+// DestinationResolver and PendingJobPoller reuse one cache.
+func (s *Scheduler) SetPoolCodeResolver(r *PoolCodeResolver) {
+	s.poller.SetPoolCodeResolver(r)
+}
+
 // Dispatcher exposes the dispatcher.
 func (s *Scheduler) Dispatcher() *MessageGroupDispatcher { return s.dispatcher }
 

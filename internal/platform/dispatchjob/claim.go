@@ -88,8 +88,11 @@ func (l *Lifecycle) ClaimPending(ctx context.Context, limit int, paused, held, i
 	}
 	// The database orders by its collation; within a group the (sequence, created_at,
 	// id) order is what matters and is collation-independent for TSIDs. Re-sorting
-	// makes the order exact for the caller.
-	slices.SortStableFunc(out, compareClaimed)
+	// makes the order exact for the caller, skipping the sort when the rows are
+	// already in exact order (the common case).
+	if !slices.IsSortedFunc(out, compareClaimed) {
+		slices.SortStableFunc(out, compareClaimed)
+	}
 	return out, nil
 }
 

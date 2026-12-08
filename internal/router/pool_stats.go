@@ -14,12 +14,19 @@ import (
 // legitimately hold its slot — and, at concurrency 1, the whole pool and every
 // message group in it — for the better part of an hour.
 func (p *Pool) OldestMediatingAge() time.Duration {
+	if p.activeWorkers.Load() == 0 {
+		return 0
+	}
 	p.mediatingMu.Lock()
 	defer p.mediatingMu.Unlock()
 	var oldest time.Time
-	for _, e := range p.mediating {
-		if oldest.IsZero() || e.MediatedAt.Before(oldest) {
-			oldest = e.MediatedAt
+	for i := range p.mediatingSlots {
+		s := &p.mediatingSlots[i]
+		if !s.active {
+			continue
+		}
+		if oldest.IsZero() || s.entry.MediatedAt.Before(oldest) {
+			oldest = s.entry.MediatedAt
 		}
 	}
 	if oldest.IsZero() {
@@ -35,19 +42,20 @@ func (p *Pool) OldestMediatingAge() time.Duration {
 func (p *Pool) MediatingSnapshot() []MediatingEntry {
 	p.mediatingMu.Lock()
 	defer p.mediatingMu.Unlock()
-	out := make([]MediatingEntry, 0, len(p.mediating))
-	for _, e := range p.mediating {
-		out = append(out, e)
+	out := make([]MediatingEntry, 0, int(p.activeWorkers.Load()))
+	for i := range p.mediatingSlots {
+		if p.mediatingSlots[i].active {
+			out = append(out, p.mediatingSlots[i].entry)
+		}
 	}
 	return out
 }
 
 // ActiveWorkers returns the count of goroutines currently inside processOne —
-// the size of the mediating set, not a counter kept alongside it.
+// updated under mediatingMu alongside the mediatingSlots set so it never
+// disagrees with MediatingSnapshot.
 func (p *Pool) ActiveWorkers() uint32 {
-	p.mediatingMu.Lock()
-	defer p.mediatingMu.Unlock()
-	return uint32(len(p.mediating))
+	return uint32(p.activeWorkers.Load())
 }
 
 // QueueSize returns the count of messages accepted but not yet being

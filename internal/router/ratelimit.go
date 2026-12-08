@@ -59,15 +59,29 @@ func (rl *RateLimiter) replaceUnsafe(perMinute uint32) {
 
 // Wait blocks until a token is available or ctx is canceled.
 func (rl *RateLimiter) Wait(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if rl.rpm.Load() == 0 {
+		return nil
+	}
 	return rl.limiter.Load().Wait(ctx)
 }
 
 // Allow returns true if a token is available right now (non-blocking).
-func (rl *RateLimiter) Allow() bool { return rl.limiter.Load().Allow() }
+func (rl *RateLimiter) Allow() bool {
+	if rl.rpm.Load() == 0 {
+		return true
+	}
+	return rl.limiter.Load().Allow()
+}
 
 // Reserve reserves a token and returns the wait duration. Useful when
 // you want to back-pressure rather than block.
 func (rl *RateLimiter) Reserve() (waitFor time.Duration) {
+	if rl.rpm.Load() == 0 {
+		return 0
+	}
 	r := rl.limiter.Load().Reserve()
 	if !r.OK() {
 		return time.Hour // far-future fallback

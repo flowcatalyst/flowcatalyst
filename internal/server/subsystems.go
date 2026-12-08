@@ -90,7 +90,11 @@ func StartScheduler(ctx context.Context, sharedPool *pgxpool.Pool, cfg EnvCfg, s
 	if pool != nil {
 		defer pool.Close()
 	}
-	pub, err := schedulerPublisher(ctx, pool, cfg, settings)
+	var poolCodes *scheduler.PoolCodeResolver
+	if pool != nil {
+		poolCodes = scheduler.NewPoolCodeResolver(pool, scfg.PausedCacheTTL)
+	}
+	pub, err := schedulerPublisher(ctx, pool, cfg, settings, poolCodes)
 	if err != nil {
 		slog.Error("scheduler disabled: cannot build dispatch publisher", "err", err)
 		return
@@ -99,6 +103,7 @@ func StartScheduler(ctx context.Context, sharedPool *pgxpool.Pool, cfg EnvCfg, s
 		defer c.Stop()
 	}
 	s := scheduler.New(scfg, pool, pub, secret)
+	s.SetPoolCodeResolver(poolCodes)
 	s.IsLeader = newLeaderGate(ctx, cfg, "scheduler")
 	s.Run(ctx)
 	slog.Info("scheduler stopped")
@@ -190,15 +195,18 @@ func schedulerConfig(cfg EnvCfg) scheduler.Config {
 // Falls back to the noop publisher (with a loud warning) only when there is no
 // database to publish to either. Claimed jobs then drain into the void and are
 // recovered by stale recovery, so make that impossible to miss in the logs.
-func schedulerPublisher(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg, settings dispatch.Settings) (scheduler.DispatchPublisher, error) {
+func schedulerPublisher(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg, settings dispatch.Settings, poolCodes *scheduler.PoolCodeResolver) (scheduler.DispatchPublisher, error) {
 	if pool == nil {
 		slog.Warn("scheduler running with NOOP publisher: no database pool, so dispatch jobs will be " +
 			"claimed but NOT delivered; do not enable FC_SCHEDULER_ENABLED in production like this")
 		return scheduler.NoopDispatchPublisher{}, nil
 	}
 	scfg := scheduler.DefaultConfig()
+	if poolCodes == nil {
+		poolCodes = scheduler.NewPoolCodeResolver(pool, scfg.PausedCacheTTL)
+	}
 	destinations := scheduler.NewDestinationResolver(
-		scheduler.NewPoolCodeResolver(pool, scfg.PausedCacheTTL),
+		poolCodes,
 		scheduler.NewSubscriptionPriorityCache(pool, scfg.PausedCacheTTL),
 		settings,
 	)

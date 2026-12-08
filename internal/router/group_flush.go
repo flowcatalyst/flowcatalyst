@@ -31,8 +31,9 @@ const (
 // blocked the target simply flushes again; if it has recovered, delivery
 // resumes on its own.
 type GroupFlushRegistry struct {
-	mu    sync.Mutex
-	until map[string]time.Time
+	mu          sync.Mutex
+	until       map[string]time.Time
+	activeCount atomic.Int32 // mirrors len(until), written under mu
 
 	flushes    atomic.Uint64 // groups flushed (each flushGroup response)
 	suppressed atomic.Uint64 // messages ACKed without delivery
@@ -66,6 +67,7 @@ func (r *GroupFlushRegistry) Flush(group string, ttl time.Duration) bool {
 		return false
 	}
 	r.until[group] = expiry
+	r.activeCount.Store(int32(len(r.until)))
 	r.flushes.Add(1)
 	return true
 }
@@ -74,7 +76,7 @@ func (r *GroupFlushRegistry) Flush(group string, ttl time.Duration) bool {
 // entry as it expires so the next message probes the target. Counts each
 // suppressed message.
 func (r *GroupFlushRegistry) Suppressed(group string) bool {
-	if group == "" {
+	if group == "" || r.activeCount.Load() == 0 {
 		return false
 	}
 	r.mu.Lock()
@@ -85,6 +87,7 @@ func (r *GroupFlushRegistry) Suppressed(group string) bool {
 	}
 	if !time.Now().Before(expiry) {
 		delete(r.until, group)
+		r.activeCount.Store(int32(len(r.until)))
 		return false
 	}
 	r.suppressed.Add(1)
@@ -114,6 +117,7 @@ func (r *GroupFlushRegistry) Clear(group string) bool {
 	expiry, ok := r.until[group]
 	active := ok && time.Now().Before(expiry)
 	delete(r.until, group)
+	r.activeCount.Store(int32(len(r.until)))
 	return active
 }
 
