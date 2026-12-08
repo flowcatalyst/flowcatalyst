@@ -21,13 +21,25 @@ Status: **not published** (`publish = false`, version 0.1.0). See
 | `webhook` | yes | `WebhookVerifier`, `sign`, `MediationResponse`, `X-FlowCatalyst-Client` parsing |
 | `client` | yes | `FlowCatalystClient` (platform HTTP API), `ClientCredentials`, `sync` (definition sync) |
 | `push-tickets` | yes | Ed25519 (EdDSA) push tickets (short-lived grants to listen on push topics) and the JWKS the application syncs to the push gateway |
-| `auth` | | access-token claims, JWKS (RS256) and HS256 validation, OAuth authorization-code client |
+| `auth` | | access-token claims, JWKS (RS256 and ML-DSA-65) and HS256 validation, OAuth authorization-code client |
+
+`auth::TokenValidator` accepts platform access tokens signed RS256 or ML-DSA-65 (FIPS 204, RFC 9964; RustCrypto
+`ml-dsa` 0.1.2, verification only) and refuses every other algorithm, EdDSA included, before looking up a
+key. An ML-DSA-65 key must be an `AKP` JWK with `alg` `ML-DSA-65`, a 1952-byte `pub` and no `priv`, and the
+signature exactly 3309 bytes; an RS256 token must name an RSA key. Both are tested against the shared vector
+`tests/fixtures/wire/mldsa-token.json`.
+
+| Platform access tokens | Verifies |
+|---|---|
+| RS256 | yes |
+| EdDSA | no (refused) |
+| ML-DSA-65 | yes |
 
 Dependencies are deliberately few: serde, serde_json, thiserror, getrandom
 always; chrono and url for the outbox; reqwest (rustls only) and tokio
 (`sync`, `time`) for the client; sha2 for webhooks; sqlx only with a driver
 feature (no TLS and no runtime choice beyond tokio: your own sqlx dependency
-decides); jsonwebtoken and base64 only with `auth`; ed25519-dalek and base64 with `push-tickets`.
+decides); jsonwebtoken, ml-dsa and base64 only with `auth`; ed25519-dalek and base64 with `push-tickets`.
 
 ## Quick start
 

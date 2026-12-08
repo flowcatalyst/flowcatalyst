@@ -786,6 +786,16 @@ Route::post('/api/deliveries', function (Request $request) {
 - Platform API access-token validation (`AccessTokenValidator`, the `fc-token` guard) refuses any
   `token_use` other than `api` or `identity` (or absent), so a field token is never an API credential.
 
+Platform access and ID token signature algorithms (`JwtSignature`; tests read the shared vector
+`clients/rust-sdk/tests/fixtures/wire/mldsa-token.json`; every other algorithm, HS*, ES*, PS*, `none`,
+ML-DSA-44/87, is refused):
+
+| Algorithm | Verifies |
+|---|---|
+| RS256 | yes (`openssl_verify`) |
+| EdDSA | yes (ext-sodium) |
+| ML-DSA-65 | only where PHP's OpenSSL extension can verify it, through `openssl_verify` with a SubjectPublicKeyInfo built from the JWK's 1952-byte `pub` (no pure-PHP implementation, no `openssl` binary). Tested: PHP 8.4.28 and 8.6.0 with OpenSSL 4.1.0 verify the vector; PHP 8.2.35 and 8.3.36 (OpenSSL 4.0.3) cannot. A runtime probe decides (`JwtSignature::mlDsaSupported()`); where it fails the token is refused and a warning names what is missing. The SDK supports PHP ^8.1, so an OAuth client whose tokens a Laravel application verifies must stay on RS256 (or EdDSA) unless every deployment runs a PHP that passes the probe. |
+
 Online check (the session must still be live; needs `platform:iam:field-token:introspect`):
 
 ```php

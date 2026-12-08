@@ -1,10 +1,16 @@
 //! JWKS Cache and JWT Token Validation
 //!
 //! Fetches FlowCatalyst's public keys via OIDC discovery and validates
-//! JWT access tokens using RS256 signature verification.
+//! JWT access tokens: RS256, and ML-DSA-65 (FIPS 204, RFC 9964; RustCrypto's
+//! `ml-dsa`). EdDSA access tokens are not supported by this SDK and are
+//! refused, as is every other algorithm.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Utc};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
+use ml_dsa::signature::Verifier as _;
+use ml_dsa::{EncodedSignature, EncodedVerifyingKey, MlDsa65, Signature, VerifyingKey};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -37,7 +43,20 @@ pub struct JwkKey {
     pub n: Option<String>,
     /// RSA exponent (base64url)
     pub e: Option<String>,
+    /// ML-DSA public key (`kty` `AKP`, RFC 9964): the raw key, base64url.
+    #[serde(rename = "pub", default)]
+    pub public_key: Option<String>,
+    /// Private key material (`priv`). A published key set never carries it;
+    /// an AKP key that does is refused.
+    #[serde(rename = "priv", default)]
+    pub private_key: Option<String>,
 }
+
+/// RFC 9964: the JWS `alg` and JWK `alg` of ML-DSA-65.
+const ML_DSA_65: &str = "ML-DSA-65";
+/// ML-DSA-65 public key and signature sizes (FIPS 204, table 2).
+const ML_DSA_65_PUBLIC_KEY_BYTES: usize = 1952;
+const ML_DSA_65_SIGNATURE_BYTES: usize = 3309;
 
 /// Partial OIDC discovery document.
 #[derive(Debug, Deserialize)]
@@ -262,10 +281,20 @@ impl Default for JwksCache {
 ///     // Authorized
 /// }
 /// ```
-#[derive(Debug)]
 pub struct TokenValidator {
     config: TokenValidatorConfig,
     jwks_cache: JwksCache,
+    /// Clock in unix seconds for the `exp` check; injectable for tests.
+    clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+}
+
+impl std::fmt::Debug for TokenValidator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenValidator")
+            .field("config", &self.config)
+            .field("jwks_cache", &self.jwks_cache)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Configuration for the token validator.
@@ -299,28 +328,52 @@ impl TokenValidator {
     /// Create a new token validator.
     pub fn new(config: TokenValidatorConfig) -> Self {
         let jwks_cache = JwksCache::new(config.jwks_ttl_secs);
-        Self { config, jwks_cache }
+        Self {
+            config,
+            jwks_cache,
+            clock: Arc::new(|| Utc::now().timestamp()),
+        }
+    }
+
+    /// Replace the clock used for the `exp` check (unix seconds). For tests.
+    #[doc(hidden)]
+    pub fn with_clock(mut self, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
+        self.clock = Arc::new(clock);
+        self
     }
 
     /// Validate a JWT access token and return an [`AuthContext`].
     ///
     /// Performs:
-    /// 1. Decode JWT header to find the key ID (`kid`)
-    /// 2. Fetch JWKS from the issuer (cached)
-    /// 3. Find matching RSA public key
-    /// 4. Verify RS256 signature
-    /// 5. Validate claims: `iss`, `aud`, `exp`, `nbf`
-    /// 6. Return parsed [`AuthContext`] with claims
+    /// 1. Read the JWS header: `alg` must be `RS256` or `ML-DSA-65` (anything
+    ///    else, EdDSA included, is refused before any key is looked up)
+    /// 2. Fetch JWKS from the issuer (cached), find the key named by `kid`
+    /// 3. Verify the signature with a key of the matching kind (RSA for
+    ///    RS256; an `AKP` key whose `alg` is `ML-DSA-65` for ML-DSA-65)
+    /// 4. Validate claims: `iss`, `aud`, `exp`
+    /// 5. Return parsed [`AuthContext`] with claims
     pub async fn validate(&self, token: &str) -> Result<AuthContext, AuthError> {
-        // Decode header to get kid
-        let header = jsonwebtoken::decode_header(token)
-            .map_err(|e| AuthError::InvalidToken(format!("Invalid JWT header: {}", e)))?;
+        match peek_alg(token)?.as_str() {
+            "RS256" => self.validate_rs256(token).await,
+            ML_DSA_65 => self.validate_ml_dsa_65(token).await,
+            other => Err(AuthError::InvalidToken(format!(
+                "token alg {other:?} is not accepted (RS256 and ML-DSA-65 only)"
+            ))),
+        }
+    }
 
-        let kid = header.kid.as_deref();
+    /// `exp` against the clock, with the configured leeway.
+    fn check_exp(&self, exp: i64) -> Result<(), AuthError> {
+        let leeway = i64::try_from(self.config.clock_skew_secs).unwrap_or(i64::MAX);
+        if (self.clock)().saturating_sub(leeway) > exp {
+            return Err(AuthError::TokenExpired);
+        }
+        Ok(())
+    }
 
-        // Fetch JWKS (cached). An unknown kid is a key rotation the cache has
-        // not seen yet: refetch (at most once per issuer per minute, keeping the
-        // cached set if the refetch fails) before refusing the token.
+    /// Fetch the JWKS and find the key for `kid`, refetching once (rate
+    /// limited) when the `kid` is unknown (a rotation the cache has not seen).
+    async fn key_for(&self, kid: Option<&str>) -> Result<JwkKey, AuthError> {
         let mut jwks = self.jwks_cache.get_jwks(&self.config.issuer_url).await?;
         if self.find_key(&jwks, kid).is_err() && kid.is_some() {
             jwks = self
@@ -328,7 +381,98 @@ impl TokenValidator {
                 .get_jwks_for_unknown_kid(&self.config.issuer_url)
                 .await?;
         }
-        let key = self.find_key(&jwks, kid)?;
+        self.find_key(&jwks, kid).cloned()
+    }
+
+    /// ML-DSA-65 (FIPS 204, pure, empty context) over the JWS signing input.
+    async fn validate_ml_dsa_65(&self, token: &str) -> Result<AuthContext, AuthError> {
+        let bad = |m: &str| AuthError::InvalidToken(m.to_string());
+        let mut parts = token.split('.');
+        let (Some(h), Some(p), Some(sig), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(bad("token is not a compact JWS"));
+        };
+        let header: serde_json::Value = serde_json::from_slice(&decode_segment(h)?)
+            .map_err(|_| bad("token header is not JSON"))?;
+        // A kid is required: ML-DSA keys are named, never guessed.
+        let kid = header
+            .get("kid")
+            .and_then(|k| k.as_str())
+            .filter(|k| !k.is_empty())
+            .ok_or_else(|| bad("ML-DSA-65 token has no kid"))?;
+        let key = self.key_for(Some(kid)).await?;
+
+        // The key must be an AKP key that says it is ML-DSA-65 (RFC 9964), is a
+        // public key only, and holds exactly the 1952 raw bytes.
+        if key.kty != "AKP" || key.alg.as_deref() != Some(ML_DSA_65) {
+            return Err(bad("the key named by kid is not an ML-DSA-65 key"));
+        }
+        if key.private_key.is_some() {
+            return Err(bad("ML-DSA key carries private key material"));
+        }
+        let raw_pub = decode_segment(
+            key.public_key
+                .as_deref()
+                .ok_or_else(|| bad("ML-DSA JWK has no pub"))?,
+        )?;
+        if raw_pub.len() != ML_DSA_65_PUBLIC_KEY_BYTES {
+            return Err(bad("ML-DSA-65 public key is not 1952 bytes"));
+        }
+        let raw_sig = decode_segment(sig)?;
+        if raw_sig.len() != ML_DSA_65_SIGNATURE_BYTES {
+            return Err(bad("ML-DSA-65 signature is not 3309 bytes"));
+        }
+        let enc_key = EncodedVerifyingKey::<MlDsa65>::try_from(raw_pub.as_slice())
+            .map_err(|_| bad("ML-DSA-65 public key is not 1952 bytes"))?;
+        let verifying_key = VerifyingKey::<MlDsa65>::decode(&enc_key);
+        let enc_sig = EncodedSignature::<MlDsa65>::try_from(raw_sig.as_slice())
+            .map_err(|_| bad("ML-DSA-65 signature is not 3309 bytes"))?;
+        let signature = Signature::<MlDsa65>::decode(&enc_sig)
+            .ok_or_else(|| bad("invalid ML-DSA-65 signature"))?;
+        let signing_input = format!("{h}.{p}");
+        // `Verifier::verify` is pure ML-DSA with the empty context.
+        verifying_key
+            .verify(signing_input.as_bytes(), &signature)
+            .map_err(|_| bad("invalid signature"))?;
+
+        // The signature holds: now the claims.
+        let payload = decode_segment(p)?;
+        let raw_claims: serde_json::Value =
+            serde_json::from_slice(&payload).map_err(|_| bad("token payload is not JSON"))?;
+        if raw_claims.get("iss").and_then(|v| v.as_str()) != Some(self.config.issuer_url.as_str()) {
+            return Err(bad("Invalid issuer"));
+        }
+        let aud_ok = match raw_claims.get("aud") {
+            Some(serde_json::Value::String(a)) => *a == self.config.audience,
+            Some(serde_json::Value::Array(a)) => a
+                .iter()
+                .any(|v| v.as_str() == Some(self.config.audience.as_str())),
+            _ => false,
+        };
+        if !aud_ok {
+            return Err(bad("Invalid audience"));
+        }
+        let claims: AccessTokenClaims = serde_json::from_value(raw_claims)
+            .map_err(|e| AuthError::InvalidToken(format!("invalid claims: {e}")))?;
+        self.check_exp(claims.exp)?;
+        Ok(AuthContext::new(claims, token.to_string()))
+    }
+
+    async fn validate_rs256(&self, token: &str) -> Result<AuthContext, AuthError> {
+        // Decode header to get kid
+        let header = jsonwebtoken::decode_header(token)
+            .map_err(|e| AuthError::InvalidToken(format!("Invalid JWT header: {}", e)))?;
+
+        let kid = header.kid.as_deref();
+
+        // Fetch JWKS (cached), refetching once on an unknown kid.
+        let key = self.key_for(kid).await?;
+        if key.kty != "RSA" {
+            return Err(AuthError::InvalidToken(
+                "the key named by kid is not an RSA key".to_string(),
+            ));
+        }
 
         // Build decoding key from RSA components
         let n = key
@@ -348,6 +492,9 @@ impl TokenValidator {
         validation.set_issuer(&[&self.config.issuer_url]);
         validation.set_audience(&[&self.config.audience]);
         validation.leeway = self.config.clock_skew_secs;
+        // `exp` must be present (required claim) but is checked below against
+        // the validator's clock, the same way as for ML-DSA-65.
+        validation.validate_exp = false;
 
         let token_data =
             decode::<AccessTokenClaims>(token, &decoding_key, &validation).map_err(|e| match e
@@ -363,6 +510,7 @@ impl TokenValidator {
                 _ => AuthError::InvalidToken(format!("{}", e)),
             })?;
 
+        self.check_exp(token_data.claims.exp)?;
         Ok(AuthContext::new(token_data.claims, token.to_string()))
     }
 
@@ -404,6 +552,29 @@ impl TokenValidator {
     pub async fn refresh_jwks(&self) {
         self.jwks_cache.invalidate(&self.config.issuer_url).await;
     }
+}
+
+/// The `alg` of a compact JWS's protected header, read before any key is looked up.
+fn peek_alg(token: &str) -> Result<String, AuthError> {
+    let head = token
+        .split('.')
+        .next()
+        .ok_or_else(|| AuthError::InvalidToken("token is not a compact JWS".to_string()))?;
+    let header: serde_json::Value = serde_json::from_slice(&decode_segment(head)?)
+        .map_err(|_| AuthError::InvalidToken("token header is not JSON".to_string()))?;
+    header
+        .get("alg")
+        .and_then(|a| a.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| AuthError::InvalidToken("token header has no alg".to_string()))
+}
+
+/// Canonical base64url (no padding, spare bits zero): a lenient decode would
+/// let a token verify in a spelling the platform never issued.
+fn decode_segment(seg: &str) -> Result<Vec<u8>, AuthError> {
+    URL_SAFE_NO_PAD
+        .decode(seg)
+        .map_err(|_| AuthError::InvalidToken("segment is not canonical base64url".to_string()))
 }
 
 /// Validates tokens using a shared HMAC secret (HS256).
@@ -629,6 +800,7 @@ mod tests {
                 ..Default::default()
             },
             jwks_cache: cache_with_clock(clock.clone()),
+            clock: Arc::new(|| Utc::now().timestamp()),
         };
         for i in 0..20 {
             let r = validator
@@ -752,6 +924,8 @@ mod tests {
             alg: Some("RS256".to_string()),
             n: Some("modulus".to_string()),
             e: Some("AQAB".to_string()),
+            public_key: None,
+            private_key: None,
         }
     }
 
@@ -853,10 +1027,186 @@ mod tests {
             alg: Some("ES256".to_string()),
             n: None,
             e: None,
+            public_key: None,
+            private_key: None,
         };
         let jwks = Jwks { keys: vec![ec_key] };
         let err = validator.find_key(&jwks, None).unwrap_err();
         assert!(matches!(err, AuthError::InvalidToken(_)));
+    }
+
+    // ─── Shared ML-DSA-65 / RS256 access-token vector ───────────────────
+    //
+    // clients/rust-sdk/tests/fixtures/wire/mldsa-token.json, read by every
+    // SDK. The key set is placed in the validator's cache (its fixed issuer
+    // is not reachable), so no network is involved.
+
+    const MLDSA_VECTOR: &str = include_str!("../../tests/fixtures/wire/mldsa-token.json");
+
+    fn vector() -> serde_json::Value {
+        serde_json::from_str(MLDSA_VECTOR).unwrap()
+    }
+
+    async fn vector_validator(jwks: Jwks) -> TokenValidator {
+        let v = vector();
+        let issuer = v["issuer"].as_str().unwrap().to_string();
+        let now = chrono::DateTime::parse_from_rfc3339(v["now"].as_str().unwrap())
+            .unwrap()
+            .timestamp();
+        let validator = TokenValidator::new(TokenValidatorConfig {
+            issuer_url: issuer.clone(),
+            audience: issuer.clone(),
+            ..Default::default()
+        })
+        .with_clock(move || now);
+        validator.jwks_cache.cache.write().await.insert(
+            issuer,
+            CachedJwks {
+                jwks,
+                fetched_at: Utc::now(),
+            },
+        );
+        validator
+    }
+
+    fn vector_jwks() -> Jwks {
+        serde_json::from_value(vector()["jwks"].clone()).unwrap()
+    }
+
+    fn vector_token(name: &str) -> String {
+        vector()["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn vector_cases() {
+        let validator = vector_validator(vector_jwks()).await;
+        let cases = vector()["cases"].as_array().unwrap().clone();
+        assert_eq!(cases.len(), 9);
+        for c in cases {
+            let name = c["name"].as_str().unwrap();
+            let got = validator.validate(c["token"].as_str().unwrap()).await;
+            match c["expect"].as_str().unwrap() {
+                "valid" => {
+                    let ctx = got.unwrap_or_else(|e| panic!("{name}: {e}"));
+                    assert_eq!(ctx.claims.sub, "prn_VECTOR1", "{name}");
+                }
+                "expired" => assert!(
+                    matches!(got, Err(AuthError::TokenExpired)),
+                    "{name}: {got:?}"
+                ),
+                _ => assert!(
+                    matches!(got, Err(AuthError::InvalidToken(_))),
+                    "{name}: {got:?}"
+                ),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn other_algorithms_are_refused_before_any_key_lookup() {
+        let validator = vector_validator(vector_jwks()).await;
+        let err = validator
+            .validate(&vector_token("eddsa_header"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("is not accepted"), "{err}");
+        for alg in ["HS256", "ES256", "PS256", "none", "ML-DSA-44", "ML-DSA-87"] {
+            let h = URL_SAFE_NO_PAD.encode(format!(r#"{{"alg":"{alg}","kid":"vec-mldsa-1"}}"#));
+            let tok = format!("{h}.e30.AAAA");
+            let err = validator.validate(&tok).await.unwrap_err();
+            assert!(err.to_string().contains("is not accepted"), "{alg}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ml_dsa_key_must_be_a_strict_akp_public_key() {
+        let token = vector_token("valid_ml_dsa_65");
+        let mutate = |f: &dyn Fn(&mut JwkKey)| {
+            let mut jwks = vector_jwks();
+            let k = jwks.keys.iter_mut().find(|k| k.kty == "AKP").unwrap();
+            f(k);
+            jwks
+        };
+        let cases: Vec<(&str, Jwks)> = vec![
+            ("no alg", mutate(&|k| k.alg = None)),
+            ("other alg", mutate(&|k| k.alg = Some("ML-DSA-87".into()))),
+            (
+                "priv present",
+                mutate(&|k| k.private_key = Some("AAAA".into())),
+            ),
+            ("no pub", mutate(&|k| k.public_key = None)),
+            (
+                "pub 1951 bytes",
+                mutate(&|k| {
+                    let raw = URL_SAFE_NO_PAD
+                        .decode(k.public_key.as_ref().unwrap())
+                        .unwrap();
+                    k.public_key = Some(URL_SAFE_NO_PAD.encode(&raw[..1951]));
+                }),
+            ),
+            (
+                "pub 1953 bytes",
+                mutate(&|k| {
+                    let mut raw = URL_SAFE_NO_PAD
+                        .decode(k.public_key.as_ref().unwrap())
+                        .unwrap();
+                    raw.push(0);
+                    k.public_key = Some(URL_SAFE_NO_PAD.encode(&raw));
+                }),
+            ),
+            ("wrong kty", mutate(&|k| k.kty = "RSA".into())),
+        ];
+        for (label, jwks) in cases {
+            let validator = vector_validator(jwks).await;
+            let got = validator.validate(&token).await;
+            assert!(
+                matches!(got, Err(AuthError::InvalidToken(_))),
+                "{label}: {got:?}"
+            );
+        }
+        // Control: the unmutated key set verifies it.
+        assert!(
+            vector_validator(vector_jwks())
+                .await
+                .validate(&token)
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn ml_dsa_signature_length_is_checked_before_verification() {
+        let validator = vector_validator(vector_jwks()).await;
+        for name in [
+            "ml_dsa_65_signature_of_3308_bytes",
+            "ml_dsa_65_signature_of_3310_bytes",
+        ] {
+            let err = validator.validate(&vector_token(name)).await.unwrap_err();
+            assert!(err.to_string().contains("3309 bytes"), "{name}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn key_kind_must_match_the_token_alg() {
+        let validator = vector_validator(vector_jwks()).await;
+        let err = validator
+            .validate(&vector_token("rs256_token_naming_the_ml_dsa_key"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("not an RSA key"), "{err}");
+        let err = validator
+            .validate(&vector_token("ml_dsa_65_token_naming_the_rsa_key"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("not an ML-DSA-65 key"), "{err}");
     }
 
     // ─── HmacTokenValidator ─────────────────────────────────────────────

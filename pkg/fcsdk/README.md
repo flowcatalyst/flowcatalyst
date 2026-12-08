@@ -266,8 +266,13 @@ types, err := c.EventTypes().List(ctx, &client.EventTypeFilters{Application: "or
 
 `client` returns `*client.APIError` for non-2xx and retries what is safe to
 retry (below).
-`auth.NewTokenValidator` validates incoming RS256 bearer tokens through OIDC
-discovery and a cached JWKS; `auth.OAuthClient` does PKCE, refresh, revoke,
+`auth.NewTokenValidator` validates incoming bearer tokens through OIDC
+discovery and a cached JWKS. It accepts exactly RS256, EdDSA and ML-DSA-65
+(FIPS 204; the algorithm also comes from the JWK) and refuses HS*, ES*, PS* and
+`none` before looking up a key; a token that names a `kid` is verified by that
+key only. `TokenValidatorConfig.Now` sets the clock (tests). Verified against the
+shared vector `clients/rust-sdk/tests/fixtures/wire/mldsa-token.json`.
+`auth.OAuthClient` does PKCE, refresh, revoke,
 introspect, userinfo and RP-initiated logout. See `examples/list-event-types`.
 
 Every `client` method follows the platform's OpenAPI lock: a route that

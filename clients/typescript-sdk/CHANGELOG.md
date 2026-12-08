@@ -36,6 +36,16 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   package root. Not for data-only subscriptions (raw payload, no envelope).
 
 ### Changed
+- `CookieSessionStore.write()` throws `SessionCookieTooLargeError` and sets no
+  cookie when the cookie's name and value would be over 4096 bytes
+  (`MAX_COOKIE_BYTES`). Before, the oversized cookie was sent, the browser
+  ignored it, and the user was sent round the login again. An ML-DSA-65
+  access token (about 5 KB) never fits: use `PgSessionStore` or
+  `RedisSessionStore` with those.
+- Bearer and ID-token verification accepts ML-DSA-65 next to RS256 and EdDSA
+  (Node.js >= 24.7.0 and jose >= 6.1.0; otherwise such a token is refused with
+  an error that names the missing support). HS*, ES*, PS* and `none` are
+  refused.
 - TSID layout now matches the Go and Java SDKs: bits 63..22 are Unix-epoch
   milliseconds (42 bits), bits 21..10 a 12-bit sequence (random start in each
   new millisecond, +1 within it, borrowing the next millisecond after 4096, never

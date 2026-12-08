@@ -13,6 +13,8 @@ export type {
 } from "./types.js";
 export {
 	CookieSessionStore,
+	MAX_COOKIE_BYTES,
+	SessionCookieTooLargeError,
 	type CookieAttrs,
 	type CookieSessionStoreOptions,
 } from "./cookie-store.js";

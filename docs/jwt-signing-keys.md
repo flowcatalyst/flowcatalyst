@@ -14,6 +14,13 @@ handling), `internal/server/wire_signing_keys.go` (wiring).
 | `ML-DSA-65` (FIPS 204, RFC 9964) | ID tokens of clients that choose it (`id_token_signed_response_alg`); access tokens of clients that choose it (`access_token_signed_response_alg`), or of every client that has not chosen with `FC_JWT_ACCESS_TOKEN_ALG=ML-DSA-65` | yes, `kty=AKP` |
 | `HS256` (256-bit HMAC) | nothing new: it only verifies session cookies issued before the opaque-handle release | never: only the platform verifies them |
 
+Which SDKs verify which algorithm is in `docs/wire-contract.md` (signing algorithms). In short, for an
+OAuth client whose access or ID tokens an application verifies with an SDK: Go verifies RS256, EdDSA
+and ML-DSA-65; TypeScript the same on Node.js >= 24.7.0 with jose >= 6.1.0 (ML-DSA-65 is refused
+below that); Laravel RS256 and EdDSA, and ML-DSA-65 only on a PHP whose OpenSSL can (PHP 8.4+ tested);
+Rust RS256 and ML-DSA-65 (not EdDSA); Java and Python have no platform-token verifier. A client whose
+tokens a Laravel application on an older PHP must verify has to stay on RS256 or EdDSA.
+
 An OAuth client picks its ID-token algorithm with `id_token_signed_response_alg`
 (the console's OAuth client form, or the API). The keyring holds a key of every
 algorithm the deployment has enabled, so a client can switch without any operator
@@ -34,11 +41,8 @@ admin token mint) use the platform default; field tokens, client assertions and 
 cookies are unaffected. An ML-DSA-65 access token is about 5 KB; the platform accepts it
 as an API bearer beside RS256 (and EdDSA), and discovery lists the algorithms it can sign
 in `access_token_signing_alg_values_supported`. Choose `ML-DSA-65` only when every service
-that verifies the client's access tokens can verify it. Today, in this repository: the Go
-SDK does (jwx, and the function runner built on it); the Laravel SDK refuses ML-DSA
-tokens; the Rust SDK verifies RS256 only; the Java and Python SDKs have no access-token
-verifier; the TypeScript SDK passes the token to `jose` without an algorithm list and has
-no ML-DSA code or test, so do not rely on it.
+that verifies the client's access tokens can verify it (see the SDK summary above and
+`docs/wire-contract.md`).
 
 Session cookies are opaque handles (32 random bytes, base64url, 43 characters)
 backed by an `iam_sessions` row keyed by the handle's SHA-256; they are not signed,

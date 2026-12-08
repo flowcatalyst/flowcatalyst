@@ -10,6 +10,11 @@ Two distributions in a uv workspace:
 | `flowcatalyst` | `flowcatalyst` | M0 built (below) |
 | `flowcatalyst-fastapi` | `flowcatalyst_fastapi` | placeholder (pyproject + empty package); arrives with M4 |
 
+## Platform token verification
+
+This SDK has no verifier for platform access or ID tokens; it only obtains tokens (client credentials)
+and verifies webhook signatures. It does not verify RS256, EdDSA or ML-DSA-65 tokens.
+
 ## What M0 covers
 
 The core transport and auth layer (the plan's M1 content, built first because the platform

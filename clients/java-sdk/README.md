@@ -51,6 +51,12 @@ current state of the release process.
 | `…sdk.annotations` | `@AsEventType` / `@AsConnection` / `@AsSubscription` (with `connectionCode` / `sharedConnection` / `client`) / `@AsDispatchPool` / `@AsRole` + `DefinitionScanner` (explicit class registration — no classpath scanning) |
 | `…sdk.webhook` | `WebhookSignature.verify(...)` — HMAC-SHA256 verification of signed deliveries; `Delivery.parse(...)` — typed delivery envelope |
 
+## Platform token verification
+
+This SDK has no verifier for platform access or ID tokens (it verifies only field tokens, below, which
+are RS256, and webhook HMAC signatures). A Java application that must verify platform tokens does so
+with the application framework, which supports ML-DSA-65.
+
 ## Auth modes
 
 - **Client credentials** (service account): `.clientCredentials(id, secret)` —

@@ -2,8 +2,12 @@
  * CookieSessionStore — default backend. The encrypted cookie IS the session.
  *
  * Pros: zero infra, stateless, no DB hop on every request.
- * Cons: ~4KB hard browser cookie limit. Once `sessionData` gets fat, switch
- * to {@link PgSessionStore} or {@link RedisSessionStore}.
+ * Cons: the browser's 4096-byte cookie limit ({@link MAX_COOKIE_BYTES}). A
+ * session over it is refused on write ({@link SessionCookieTooLargeError})
+ * rather than sent, because a browser drops such a cookie without a word.
+ * An ML-DSA-65 access token (about 5 KB) never fits: use
+ * {@link PgSessionStore} or {@link RedisSessionStore} for those, and once
+ * `sessionData` or the role list gets fat.
  *
  * Cookie shape: `<envelope>` produced by {@link SessionCrypto}.
  */
@@ -26,6 +30,36 @@ export interface CookieSessionStoreOptions {
 }
 
 export type CookiePurpose = "session" | "oauth_state";
+
+/**
+ * The most a cookie's name and value may be together, in bytes. A browser
+ * ignores a larger `Set-Cookie` entirely (RFC 6265bis section 5.6).
+ */
+export const MAX_COOKIE_BYTES = 4096;
+
+/**
+ * {@link CookieSessionStore.write} refused a session because its cookie would
+ * be over {@link MAX_COOKIE_BYTES}. Nothing was set on the reply.
+ */
+export class SessionCookieTooLargeError extends Error {
+	/** The cookie that was not set. */
+	readonly cookieName: string;
+	/** Bytes of the cookie's name and value together. */
+	readonly bytes: number;
+
+	constructor(cookieName: string, bytes: number) {
+		super(
+			`session cookie "${cookieName}" would be ${bytes} bytes; a browser ignores a cookie over ` +
+				`${MAX_COOKIE_BYTES} bytes, so the session would be lost. Keep sessions server-side ` +
+				`(PgSessionStore or RedisSessionStore): an ML-DSA-65 access token alone is about 5 KB.`,
+		);
+		this.name = "SessionCookieTooLargeError";
+		this.cookieName = cookieName;
+		this.bytes = bytes;
+	}
+}
+
+const utf8 = new TextEncoder();
 
 /** `principal.id` of the OAuth state stash (see the plugin's `bagToSession`). */
 export const OAUTH_STATE_PRINCIPAL_ID = "_oauth_state";
@@ -99,6 +133,10 @@ export class CookieSessionStore implements SessionStore {
 		return this.opts.purpose ?? "session";
 	}
 
+	/**
+	 * Sets the session cookie. Throws {@link SessionCookieTooLargeError}, and
+	 * sets nothing, when the cookie would be over {@link MAX_COOKIE_BYTES}.
+	 */
 	async write<TData>(
 		reply: FastifyReply,
 		session: SessionPayload<TData>,
@@ -109,6 +147,13 @@ export class CookieSessionStore implements SessionStore {
 			cookie: this.opts.cookieName,
 		};
 		const envelope = await this.crypto.encrypt(JSON.stringify(bound));
+		// As it goes on the wire: @fastify/cookie percent-encodes the value.
+		const bytes =
+			utf8.encode(this.opts.cookieName).length +
+			utf8.encode(encodeURIComponent(envelope)).length;
+		if (bytes > MAX_COOKIE_BYTES) {
+			throw new SessionCookieTooLargeError(this.opts.cookieName, bytes);
+		}
 		reply.setCookie(this.opts.cookieName, envelope, this.opts.cookieOptions);
 	}
 

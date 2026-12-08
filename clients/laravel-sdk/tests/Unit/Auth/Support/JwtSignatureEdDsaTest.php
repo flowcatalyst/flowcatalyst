@@ -174,7 +174,7 @@ final class JwtSignatureEdDsaTest extends TestCase
     /** @return array<string, array{0: string}> */
     public static function refusedAlgs(): array
     {
-        return ['none' => ['none'], 'HS256' => ['HS256'], 'ES256' => ['ES256'], 'PS256' => ['PS256'], 'ML-DSA-65' => ['ML-DSA-65']];
+        return ['none' => ['none'], 'HS256' => ['HS256'], 'ES256' => ['ES256'], 'PS256' => ['PS256'], 'ML-DSA-44' => ['ML-DSA-44'], 'ML-DSA-87' => ['ML-DSA-87']];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider("refusedAlgs")]
@@ -184,29 +184,5 @@ final class JwtSignatureEdDsaTest extends TestCase
         $p = JwtSignature::b64uEncode(json_encode(['sub' => 'u']));
         $jwt = "$h.$p." . JwtSignature::b64uEncode(str_repeat('s', 64));
         $this->assertNull($this->verify($jwt, $this->jwks([$this->rsaJwk, $this->okpJwk()])));
-    }
-
-    public function test_ml_dsa_refusal_names_the_remedy(): void
-    {
-        $logged = [];
-        $logger = new class ($logged) {
-            /** @param list<string> $sink */
-            public function __construct(public array &$sink) {}
-            public function warning(string $m): void { $this->sink[] = $m; }
-        };
-        $app = new \Illuminate\Container\Container();
-        $app->instance('log', $logger);
-        \Illuminate\Support\Facades\Facade::setFacadeApplication($app);
-        try {
-            $h = JwtSignature::b64uEncode(json_encode(['alg' => 'ML-DSA-65', 'kid' => 'k']));
-            $p = JwtSignature::b64uEncode(json_encode(['sub' => 'u']));
-            $this->assertNull($this->verify("$h.$p." . JwtSignature::b64uEncode('x'), $this->jwks([])));
-        } finally {
-            \Illuminate\Support\Facades\Facade::clearResolvedInstances();
-            \Illuminate\Support\Facades\Facade::setFacadeApplication(null);
-        }
-        $this->assertCount(1, $logged);
-        $this->assertStringContainsString('this SDK does not verify ML-DSA tokens', $logged[0]);
-        $this->assertStringContainsString('RS256 or EdDSA', $logged[0]);
     }
 }

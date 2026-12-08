@@ -7,10 +7,11 @@ namespace FlowCatalyst\Auth\Support;
 use FlowCatalyst\Auth\DTOs\FlowCatalystUser;
 
 /**
- * Validates FlowCatalyst access tokens (Bearer) using JWKS — RS256 only.
+ * Validates FlowCatalyst access tokens (Bearer) using JWKS — RS256, EdDSA and (where this PHP's
+ * OpenSSL can do it, see {@see JwtSignature::mlDsaSupported()}) ML-DSA-65.
  *
  * Verification path (signature + kid lookup delegated to {@see JwtSignature}):
- *   1. Parse JWT, lift `kid` from the header, verify the RS256 signature
+ *   1. Parse JWT, lift `kid` from the header, verify the signature
  *      against the matching JWK from {@see JwksCache::keys()}.
  *   2. Check `exp`, `nbf`, `sub`, and `token_use` (allowlist: `api`, `identity` or absent).
  *   3. Check `iss` against the platform's own discovery issuer
@@ -34,6 +35,8 @@ final class AccessTokenValidator
         private readonly string $baseUrl,
         private readonly ?string $expectedAudience = null,
         private readonly bool $acceptIdTokenShapedTokens = false,
+        /** Injectable clock (unix seconds) for exp/nbf; defaults to time(). */
+        private readonly ?\Closure $clock = null,
     ) {}
 
     /**
@@ -49,7 +52,7 @@ final class AccessTokenValidator
         $payload = $verified['payload'];
 
         // Standard temporal claim checks.
-        $now = time();
+        $now = $this->clock !== null ? ($this->clock)() : time();
         if (isset($payload['exp']) && is_numeric($payload['exp']) && (int) $payload['exp'] < $now) {
             return null;
         }

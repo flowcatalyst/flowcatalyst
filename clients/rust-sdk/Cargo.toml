@@ -29,9 +29,9 @@ outbox-mysql = ["outbox", "dep:sqlx", "sqlx/mysql"]
 push-tickets = ["dep:ed25519-dalek", "dep:base64"]
 # Inbound webhook (delivery) signature verification and the mediation response.
 webhook = ["dep:sha2"]
-# OIDC: access-token claims, JWKS (RS256) and HS256 validation, the OAuth
+# OIDC: access-token claims, JWKS (RS256 and ML-DSA-65) and HS256 validation, the OAuth
 # authorization-code client (PKCE, refresh, revoke, introspect, userinfo).
-auth = ["client", "dep:jsonwebtoken", "dep:sha2", "dep:base64"]
+auth = ["client", "dep:jsonwebtoken", "dep:sha2", "dep:base64", "dep:ml-dsa"]
 
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
@@ -48,6 +48,9 @@ ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"
 reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls"], optional = true }
 tokio = { version = "1.48.0", features = ["sync", "time"], optional = true }
 jsonwebtoken = { version = "10.2.0", default-features = false, features = ["rust_crypto", "use_pem"], optional = true }
+# ML-DSA-65 (FIPS 204) verification of platform access tokens: RustCrypto's pure-Rust
+# implementation, verify path only (no RNG, no signing keys used).
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"], optional = true }
 # No TLS and no other driver: the application's own sqlx dependency decides
 # those, and Cargo unifies the features.
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "chrono"], optional = true }

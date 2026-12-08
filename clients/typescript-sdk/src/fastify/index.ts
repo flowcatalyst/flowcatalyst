@@ -87,6 +87,8 @@ export type {
 } from "./session/types.js";
 export {
 	CookieSessionStore,
+	MAX_COOKIE_BYTES,
+	SessionCookieTooLargeError,
 	type CookieAttrs,
 	type CookieSessionStoreOptions,
 } from "./session/cookie-store.js";

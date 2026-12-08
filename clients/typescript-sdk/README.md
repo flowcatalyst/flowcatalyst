@@ -478,6 +478,26 @@ session cookie) and Bearer-token validation for API callers — exposing the
 same `request.principal` on both. Roles come from the FlowCatalyst access
 token; permissions are resolved locally from a catalogue you declare in code.
 
+Bearer and ID-token verification goes through `jose` with an explicit
+algorithm allow-list (RS256, EdDSA, ML-DSA-65); HS*, ES*, PS* and `none` are
+refused. Support, as tested (`tests/access-token-mldsa-vector.test.ts`, which reads the
+shared vector `clients/rust-sdk/tests/fixtures/wire/mldsa-token.json`):
+
+| Platform access / ID tokens | Verifies |
+|---|---|
+| RS256 | yes |
+| EdDSA | yes |
+| ML-DSA-65 (FIPS 204) | needs **Node.js >= 24.7.0 and jose >= 6.1.0** (tested: Node 22.23.5 and 24.5.0/24.6.0 no; 24.7.0, 24.11.1, 24.12.0 and 26.14.0 yes; jose 5.10.0 and 6.0.13 no, 6.1.0 to 6.2.3 yes). Otherwise an ML-DSA-65 token is refused with an error that names the missing runtime support; RS256 and EdDSA are unaffected. Node 24.x prints an `ExperimentalWarning` for the ML-DSA-65 Web Crypto algorithm. |
+
+The `jose` peer range stays `^5.0.0 || ^6.0.0`; ML-DSA-65 needs the 6.1.0+ part of it.
+
+Size: an ML-DSA-65 signature is 4.4 KB in a token, so an access token is about
+5.5 KB where the RS256 one is 1.4 KB, and it grows with the caller's roles.
+Node accepts 16 KB of request headers in total by default
+(`--max-http-header-size`), which is also what an AWS Application Load Balancer
+allows for one header. Browser sessions with such tokens need a server-side
+session store (see "Server-side session storage").
+
 Optional peer dependencies: `fastify@^5`, `@fastify/cookie`, `jose`. Install
 the ones you need:
 
@@ -631,8 +651,14 @@ app.post("/auth/logout", async (req, reply) => {
 ### Server-side session storage
 
 The default `CookieSessionStore` puts the encrypted session in the cookie
-itself — zero infra, but limited to ~4KB. Swap to Postgres or Redis once
-you want to store more per-session data or revoke sessions server-side:
+itself — zero infra, but a browser ignores a cookie whose name and value are
+over 4096 bytes. The store therefore refuses such a session on write with
+`SessionCookieTooLargeError` (the request fails with a 500 that names the
+cookie and its size) instead of sending a cookie the browser would drop,
+which showed up as a login that loops. Swap to Postgres or Redis once you
+want to store more per-session data or revoke sessions server-side, and
+**always when the OAuth client's access tokens are ML-DSA-65**: one such
+token is about 5 KB, so it never fits in a cookie.
 
 ```typescript
 import { PgSessionStore, initSessionSchema } from "@flowcatalyst/sdk/fastify";

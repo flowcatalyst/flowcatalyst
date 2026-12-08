@@ -10,7 +10,8 @@ namespace FlowCatalyst\Auth\Support;
  * {@see IdTokenValidator} (OIDC id_tokens issued at login/refresh).
  *
  * Only the structural/cryptographic part lives here — the token's spelling,
- * kid lookup and `openssl_verify` (RS256) or `sodium_crypto_sign_verify_detached` (EdDSA). Callers apply their own claim policy (exp/nbf/iss/aud/
+ * kid lookup and `openssl_verify` (RS256, and ML-DSA-65 where the PHP/OpenSSL
+ * build can do it) or `sodium_crypto_sign_verify_detached` (EdDSA). Callers apply their own claim policy (exp/nbf/iss/aud/
  * sub) to the returned payload; this class never decides whether a token is
  * *authoritative*, only whether it is *genuine*.
  *
@@ -19,8 +20,20 @@ namespace FlowCatalyst\Auth\Support;
  */
 final class JwtSignature
 {
-    /** Algorithms an ID token or access token may be signed with. */
-    public const ALGS_PLATFORM = ['RS256', 'EdDSA', 'Ed25519'];
+    /**
+     * Algorithms an ID token or access token may be signed with. ML-DSA-65 is
+     * listed, but verifies only where {@see self::mlDsaSupported()} (PHP 8.4+
+     * with an OpenSSL that has ML-DSA); anywhere else it is refused.
+     */
+    public const ALGS_PLATFORM = ['RS256', 'EdDSA', 'Ed25519', 'ML-DSA-65'];
+
+    /** RFC 9964: ML-DSA-65 public key and signature sizes. */
+    private const MLDSA65_PUBLIC_KEY_BYTES = 1952;
+    private const MLDSA65_SIGNATURE_BYTES = 3309;
+    /** DER SubjectPublicKeyInfo prefix for an ML-DSA-65 public key (OID 2.16.840.1.101.3.4.3.18); the 1952 raw bytes follow. */
+    private const MLDSA65_SPKI_PREFIX_HEX = '308207b2300b0609608648016503040312038207a100';
+
+    private static ?bool $mlDsaSupported = null;
 
     /**
      * Verify `$jwt`'s signature against the JWKS for `$baseUrl`.
@@ -29,8 +42,9 @@ final class JwtSignature
      * (default RS256 only, so a caller must opt in to EdDSA). `EdDSA` (RFC 8037)
      * and `Ed25519` (RFC 9864, the fully-specified name) are the same
      * algorithm. The alg is bound to the key type: RS256 only ever verifies
-     * against RSA JWKs, EdDSA only against OKP/Ed25519 JWKs. Every other alg
-     * (none, HS*, ES*, PS*, ML-DSA-*) is refused.
+     * against RSA JWKs, EdDSA only against OKP/Ed25519 JWKs, ML-DSA-65 only
+     * against AKP JWKs that name `alg` ML-DSA-65. Every other alg (none, HS*,
+     * ES*, PS*, ML-DSA-44/87) is refused.
      *
      * @param list<string> $allowedAlgs
      * @return array{header: array<string, mixed>, payload: array<string, mixed>}|null
@@ -59,9 +73,6 @@ final class JwtSignature
         }
         $alg = $header['alg'] ?? null;
         if (!is_string($alg) || !in_array($alg, $allowedAlgs, true)) {
-            if (is_string($alg) && str_starts_with($alg, 'ML-DSA-')) {
-                return self::refuse('this SDK does not verify ML-DSA tokens; set the OAuth client to RS256 or EdDSA');
-            }
             return null;
         }
         $kid = $header['kid'] ?? null;
@@ -119,7 +130,88 @@ final class JwtSignature
             return null;
         }
 
+        if ($alg === 'ML-DSA-65') {
+            return self::verifyMlDsa65($header, $payload, $signingInput, $signature, $kid, $jwks, $baseUrl);
+        }
+
         return null;
+    }
+
+    /**
+     * Whether this PHP's OpenSSL can verify ML-DSA-65 (pure ML-DSA, no digest,
+     * through `openssl_verify` with algorithm 0). Probed once per process: an
+     * all-zero key and signature must come back as "does not verify" (0), not
+     * as an error. PHP 8.2/8.3 and builds whose OpenSSL lacks ML-DSA answer -1/false.
+     */
+    public static function mlDsaSupported(): bool
+    {
+        if (self::$mlDsaSupported !== null) {
+            return self::$mlDsaSupported;
+        }
+        $key = self::mlDsaPublicKey(str_repeat("\0", self::MLDSA65_PUBLIC_KEY_BYTES));
+        $result = $key === null
+            ? null
+            : @openssl_verify('capability probe', str_repeat("\0", self::MLDSA65_SIGNATURE_BYTES), $key, 0);
+        while (openssl_error_string() !== false) {
+            // drain the error queue the probe filled
+        }
+        return self::$mlDsaSupported = ($result === 0);
+    }
+
+    /** @return \OpenSSLAsymmetricKey|null */
+    private static function mlDsaPublicKey(string $raw): ?\OpenSSLAsymmetricKey
+    {
+        $spki = hex2bin(self::MLDSA65_SPKI_PREFIX_HEX) . $raw;
+        $pem = "-----BEGIN PUBLIC KEY-----\n"
+            . chunk_split(base64_encode($spki), 64, "\n")
+            . "-----END PUBLIC KEY-----\n";
+        $key = @openssl_pkey_get_public($pem);
+        while (openssl_error_string() !== false) {
+            // drain
+        }
+        return $key === false ? null : $key;
+    }
+
+    /**
+     * @param array<string, mixed> $header
+     * @param array<string, mixed> $payload
+     * @return array{header: array<string, mixed>, payload: array<string, mixed>}|null
+     */
+    private static function verifyMlDsa65(array $header, array $payload, string $signingInput, string $signature, ?string $kid, JwksCache $jwks, string $baseUrl): ?array
+    {
+        if ($kid === null || strlen($signature) !== self::MLDSA65_SIGNATURE_BYTES) {
+            return null;
+        }
+        $jwk = self::lookupKey($jwks, $baseUrl, $kid);
+        if ($jwk === null) {
+            return null;
+        }
+        // AKP key, alg exactly ML-DSA-65 (RFC 9964), a canonical 1952-byte `pub`, never a private key.
+        if (($jwk['kty'] ?? null) !== 'AKP' || ($jwk['alg'] ?? null) !== 'ML-DSA-65'
+            || isset($jwk['priv']) || !is_string($jwk['pub'] ?? null)) {
+            return null;
+        }
+        $raw = self::decodeCanonical($jwk['pub']);
+        if ($raw === null || strlen($raw) !== self::MLDSA65_PUBLIC_KEY_BYTES) {
+            return null;
+        }
+        if (!self::mlDsaSupported()) {
+            // Fail closed: never accept what cannot be verified.
+            return self::refuse(
+                'ML-DSA-65 token cannot be verified: this PHP (' . PHP_VERSION . ', ' . OPENSSL_VERSION_TEXT . ') '
+                . "has no OpenSSL ML-DSA verification (needs PHP 8.4+ built against OpenSSL 3.5+; tested: PHP 8.4.28 and 8.6.0 with OpenSSL 4.1.0). "
+                . 'Set the OAuth client to RS256 or EdDSA.',
+            );
+        }
+        $key = self::mlDsaPublicKey($raw);
+        if ($key === null) {
+            return null;
+        }
+        $ok = @openssl_verify($signingInput, $signature, $key, 0);
+        while (openssl_error_string() !== false) {
+            // drain
+        }
+        return $ok === 1 ? ['header' => $header, 'payload' => $payload] : null;
     }
 
     /** Log why a token was refused (never throws, even outside a Laravel app) and return null. */

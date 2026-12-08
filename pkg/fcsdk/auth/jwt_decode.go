@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/lestrrat-go/jwx/v4/jwt"
@@ -62,4 +63,30 @@ func stripBearer(authHeader string) (string, *Error) {
 		return "", newErr(KindInvalidToken, "missing 'Bearer ' prefix")
 	}
 	return authHeader[len(prefix):], nil
+}
+
+// allowedAccessTokenAlgs are the JWS algorithms a platform access token may
+// carry. Anything else is refused before key lookup.
+var allowedAccessTokenAlgs = map[string]bool{"RS256": true, "EdDSA": true, "ML-DSA-65": true}
+
+// checkAlgorithm refuses a token whose protected-header alg is not on the
+// allow-list. The token has already passed checkSpelling.
+// It returns the header's kid ("" when absent).
+func checkAlgorithm(token string) (string, *Error) {
+	head, _, _ := strings.Cut(token, ".")
+	raw, err := base64.RawURLEncoding.DecodeString(head)
+	if err != nil {
+		return "", newErr(KindInvalidToken, "token header is not base64url")
+	}
+	var h struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return "", newErr(KindInvalidToken, "token header is not JSON")
+	}
+	if !allowedAccessTokenAlgs[h.Alg] {
+		return "", newErr(KindInvalidToken, "token alg "+strconv.Quote(h.Alg)+" is not accepted (RS256, EdDSA and ML-DSA-65 only)")
+	}
+	return h.Kid, nil
 }

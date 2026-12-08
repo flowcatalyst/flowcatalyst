@@ -7,8 +7,55 @@
  * needs — token, authorize, end-session endpoints + a verifier callable.
  */
 
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import {
+	createRemoteJWKSet,
+	decodeProtectedHeader,
+	jwtVerify,
+	type JWTPayload,
+	type JWTVerifyGetKey,
+} from "jose";
 import { isCanonicalCompact } from "../../field/compact-jws.js";
+
+/**
+ * JWS algorithms a platform access or ID token may be signed with. Passed to
+ * jose as the `algorithms` allow-list, so HS*, ES*, PS* and `none` are refused
+ * whatever the key set holds.
+ *
+ * ML-DSA-65 (FIPS 204, RFC 9964) needs a runtime whose Web Crypto has it and a
+ * jose that maps it: Node.js >= 24.7.0 and jose >= 6.1.0. Elsewhere an
+ * ML-DSA-65 token is refused (fail closed) with an error naming the cause;
+ * RS256 and EdDSA tokens are unaffected.
+ */
+export const PLATFORM_TOKEN_ALGORITHMS: readonly string[] = ["RS256", "EdDSA", "ML-DSA-65"];
+
+/** Verify a platform JWT with the algorithm allow-list; a runtime without ML-DSA-65 fails closed with a clear error. */
+async function verifyPlatformJwt(
+	token: string,
+	keys: JWTVerifyGetKey,
+	options: { issuer: string; audience?: string; currentDate?: Date },
+): Promise<{ payload: JWTPayload }> {
+	try {
+		return await jwtVerify(token, keys, { ...options, algorithms: [...PLATFORM_TOKEN_ALGORITHMS] });
+	} catch (err) {
+		let alg: unknown;
+		try {
+			alg = decodeProtectedHeader(token).alg;
+		} catch {
+			/* the original error is the useful one */
+		}
+		const e = err as { code?: unknown; name?: unknown } | undefined;
+		const unsupported =
+			e?.code === "ERR_JOSE_NOT_SUPPORTED" ||
+			e?.name === "NotSupportedError";
+		if (alg === "ML-DSA-65" && unsupported) {
+			throw Object.assign(new Error(
+				`ML-DSA-65 token refused: this runtime cannot verify ML-DSA-65 (needs Node.js >= 24.7.0 and jose >= 6.1.0; running Node ${process.versions.node}). ` +
+					"Use an OAuth client whose tokens are RS256, or upgrade.",
+			), { cause: err });
+		}
+		throw err;
+	}
+}
 
 export interface DiscoveryDoc {
 	issuer: string;
@@ -93,6 +140,8 @@ export function createOidcClient(opts: {
 	 * JWKS stay as discovered.
 	 */
 	authorizationEndpoint?: string;
+	/** Clock for exp/nbf checks; defaults to the system clock (tests set it). */
+	now?: () => Date;
 }): { endpoints(): Promise<OidcEndpoints> } {
 	let pending: Pending | undefined;
 	return {
@@ -102,6 +151,7 @@ export function createOidcClient(opts: {
 					opts.baseUrl,
 					opts.expectedAudience,
 					opts.authorizationEndpoint,
+					opts.now,
 				);
 				// A rejected discovery must NOT stay memoized: with the platform
 				// briefly unreachable, a poisoned memo would 500 every login in
@@ -123,6 +173,7 @@ async function load(
 	baseUrl: string,
 	expectedAudience: string | undefined,
 	authorizationEndpointOverride?: string,
+	now?: () => Date,
 ): Promise<OidcEndpoints> {
 	const url = `${stripSlash(baseUrl)}/.well-known/openid-configuration`;
 	const res = await fetch(url, { headers: { Accept: "application/json" } });
@@ -145,18 +196,20 @@ async function load(
 			: {}),
 		async verify(token: string) {
 			assertSpelledAsIssued(token);
-			const { payload } = await jwtVerify(token, jwks, {
+			const { payload } = await verifyPlatformJwt(token, jwks, {
 				issuer: doc.issuer,
 				...(expectedAudience ? { audience: expectedAudience } : {}),
+				...(now ? { currentDate: now() } : {}),
 			});
 			assertAccessTokenUse(payload);
 			return payload;
 		},
 		async verifyIdToken(token: string, clientId: string) {
 			assertSpelledAsIssued(token);
-			const { payload } = await jwtVerify(token, jwks, {
+			const { payload } = await verifyPlatformJwt(token, jwks, {
 				issuer: doc.issuer,
 				audience: clientId,
+				...(now ? { currentDate: now() } : {}),
 			});
 			return payload;
 		},

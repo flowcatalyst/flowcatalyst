@@ -2,6 +2,8 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import {
 	CookieSessionStore,
+	MAX_COOKIE_BYTES,
+	SessionCookieTooLargeError,
 	type CookieAttrs,
 } from "../../src/fastify/session/cookie-store.js";
 import { generateSessionSecret } from "../../src/fastify/crypto.js";
@@ -108,6 +110,57 @@ describe("CookieSessionStore", () => {
 		const tampered = `${parts[0]}.${parts[1]}.${bytes.toString("base64url")}`;
 		const req = fakeRequest({ fc_test: tampered });
 		assert.equal(await store.read(req), null);
+	});
+
+	const withAccessTokenOf = (chars: number) =>
+		newSession({
+			tokens: {
+				accessToken: "a".repeat(chars),
+				accessTokenExpiresAt: Date.now() + 5 * 60_000,
+				refreshToken: "rt",
+			},
+		});
+
+	it("refuses a session holding an ML-DSA-65 sized access token and sets no cookie", async () => {
+		const reply = fakeReply();
+		// The platform's smallest ML-DSA-65 access token is about 5,200 characters.
+		await assert.rejects(store.write(reply, withAccessTokenOf(5200)), (err: unknown) => {
+			assert.ok(err instanceof SessionCookieTooLargeError);
+			assert.equal(err.name, "SessionCookieTooLargeError");
+			assert.equal(err.cookieName, "fc_test");
+			assert.ok(err.bytes > MAX_COOKIE_BYTES);
+			assert.match(err.message, /PgSessionStore or RedisSessionStore/);
+			assert.match(err.message, new RegExp(`would be ${err.bytes} bytes`));
+			return true;
+		});
+		assert.equal(reply.captured, null);
+	});
+
+	it("sets every cookie of at most 4096 bytes and refuses every larger one", async () => {
+		assert.equal(MAX_COOKIE_BYTES, 4096);
+		let largestSet = 0;
+		let smallestRefused = Number.POSITIVE_INFINITY;
+		for (let chars = 2400; chars <= 2800; chars++) {
+			const reply = fakeReply();
+			try {
+				await store.write(reply, withAccessTokenOf(chars));
+			} catch (err) {
+				assert.ok(err instanceof SessionCookieTooLargeError);
+				assert.equal(reply.captured, null);
+				smallestRefused = Math.min(smallestRefused, err.bytes);
+				continue;
+			}
+			assert.ok(reply.captured);
+			const bytes = reply.captured.name.length + reply.captured.value.length;
+			assert.ok(bytes <= MAX_COOKIE_BYTES, `a cookie of ${bytes} bytes was set`);
+			largestSet = Math.max(largestSet, bytes);
+			// What was set is still read back.
+			const read = await store.read(fakeRequest({ fc_test: reply.captured.value }));
+			assert.equal(read?.tokens.accessToken.length, chars);
+		}
+		// The range straddles the limit: the envelope grows 4 bytes per 3 of payload.
+		assert.ok(largestSet > MAX_COOKIE_BYTES - 4, `largest cookie set was ${largestSet} bytes`);
+		assert.ok(smallestRefused <= MAX_COOKIE_BYTES + 4, `smallest refused was ${smallestRefused} bytes`);
 	});
 
 	it("clear emits clearCookie", async () => {

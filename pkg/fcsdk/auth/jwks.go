@@ -32,10 +32,15 @@ type TokenValidatorConfig struct {
 	// HTTPClient is the transport used for discovery + JWKS fetch.
 	// Defaults to a 15-second-timeout client.
 	HTTPClient *http.Client
+	// Now is the clock for exp/nbf checks. Defaults to time.Now; tests set it.
+	Now func() time.Time
 }
 
-// TokenValidator verifies RS256 JWTs against a JWKS fetched via OIDC
-// discovery.
+// TokenValidator verifies platform access tokens against a JWKS fetched via
+// OIDC discovery. Accepted signing algorithms: RS256, EdDSA and ML-DSA-65
+// (FIPS 204, RFC 9964); the algorithm comes from the matching JWK and must also
+// be on that list, so HS*, ES*, PS* and "none" are refused whatever the key set
+// holds.
 type TokenValidator struct {
 	cfg     TokenValidatorConfig
 	cache   *JwksCache
@@ -76,6 +81,10 @@ func (v *TokenValidator) Validate(ctx context.Context, token string) (*AuthConte
 	if err := checkSpelling(token); err != nil {
 		return nil, err
 	}
+	kid, aerr := checkAlgorithm(token)
+	if aerr != nil {
+		return nil, aerr
+	}
 	if err := v.ensureRegistered(ctx); err != nil {
 		return nil, err
 	}
@@ -83,13 +92,18 @@ func (v *TokenValidator) Validate(ctx context.Context, token string) (*AuthConte
 	if err != nil {
 		return nil, newErr(KindDiscovery, "fetch JWKS: "+err.Error())
 	}
-	_, err = jwt.ParseString(
-		token,
-		jwt.WithKeySet(set, jws.WithRequireKid(false)),
+	opts := []jwt.ParseOption{
+		// A token that names a kid is verified by that key only; a kid-less
+		// token is tried against the whole set (older issuers).
+		jwt.WithKeySet(set, jws.WithRequireKid(kid != "")),
 		jwt.WithIssuer(v.cfg.IssuerURL),
 		jwt.WithAudience(v.cfg.Audience),
 		jwt.WithAcceptableSkew(v.cfg.ClockSkew),
-	)
+	}
+	if v.cfg.Now != nil {
+		opts = append(opts, jwt.WithClock(jwt.ClockFunc(v.cfg.Now)))
+	}
+	_, err = jwt.ParseString(token, opts...)
 	if err != nil {
 		return nil, mapJWXError(err)
 	}

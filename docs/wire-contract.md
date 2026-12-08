@@ -209,6 +209,21 @@ re-spellings every field verifier must refuse (a token as `malformed`, a proof a
 - Session cookies: `HS256` with a keyring kid, verified by the platform only. Cookies minted before the
   keyring are `RS256` without a kid and verify until they expire.
 
+SDK verifiers of platform access and ID tokens (what each accepts, proven by the shared vector
+`clients/rust-sdk/tests/fixtures/wire/mldsa-token.json`, which every SDK's tests read; the algorithm
+list is an allow-list, so HS*, ES*, PS* and `none` are refused everywhere; ML-DSA-65 is pure with the
+empty context, a 3309-byte signature, and its JWK must be `kty` `AKP` with `alg` `ML-DSA-65`, a
+1952-byte `pub` and no `priv`):
+
+| SDK | RS256 | EdDSA | ML-DSA-65 |
+|---|---|---|---|
+| Go (`auth.TokenValidator`) | yes | yes | yes |
+| TypeScript (`oidc` verifier, jose) | yes | yes | needs Node.js >= 24.7.0 and jose >= 6.1.0; elsewhere refused with an error naming that |
+| Laravel (`AccessTokenValidator`, `IdTokenValidator`) | yes | yes (ext-sodium) | only where PHP's OpenSSL verifies it (tested: PHP 8.4.28 and 8.6.0 with OpenSSL 4.1.0; not PHP 8.2/8.3); elsewhere refused and logged |
+| Rust (`auth::TokenValidator`, feature `auth`) | yes | no, refused | yes (RustCrypto `ml-dsa`) |
+| Java | no verifier for platform tokens: use the application framework (supports ML-DSA-65) | | |
+| Python | no verifier for platform tokens | | |
+
 JWKS is served at `/.well-known/jwks.json`: every PENDING, ACTIVE and RETIRED public key, RSA
 (`kty=RSA`, `n`, `e`), then Ed25519 (`kty=OKP`, `crv=Ed25519`, `x`), then ML-DSA (`kty=AKP`,
 `alg=ML-DSA-65`, `pub` = the raw 1952-byte public key, base64url; present only with
