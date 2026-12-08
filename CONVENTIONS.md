@@ -450,6 +450,11 @@ These come up often enough to call out explicitly:
   (TypeScript, Laravel). Wire compatibility matters.
 - **Don't skip pre-commit hooks** (`--no-verify`). If a hook fails, fix
   the cause.
+- **Don't put handoffs, working plans, spikes, security-scan logs, or
+  client-specific notes in `docs/`.** Those belong in the private sibling repo
+  `../flowcatalyst-notes` (`handoffs/`, `client-specific/`, `plans-archive/`,
+  `spikes/`). Keep `docs/` limited to living public documentation with neutral
+  placeholder names (e.g. `acme`) — no customer or consulting-client names.
 
 ---
 

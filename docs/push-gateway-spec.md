@@ -216,7 +216,7 @@ reporting); only the test send needs the gateway in this process.
 
 - Re-implementing push. The gateway is the framework's Go module `go/push` (hub, relay, logs,
   tickets, tokens, the wire), configured for many applications (section 3).
-- Replacing app-hosted push. A framework app with its own servers (fulfil-go) keeps A1/A2 in its
+- Replacing app-hosted push. A framework app with its own servers keeps A1/A2 in its
   own database; the gateway is for the rest. An app may move between the two by configuration
   (`push.driver`, section 6.4).
 - Delivery guarantees beyond the contract. Pushes are signals; durable work is events and dispatch
@@ -617,7 +617,7 @@ cardinality is fine. Also new:
   - `startPushIfEnabled` in `internal/server/run.go`.
 - **fcdev** runs it in-process by default (`cmd/fcdev/start.go`, a `--push` flag defaulting on like
   `--router`), on the embedded Postgres with A1, at `:8080/api/push`.
-- **The same image as the platform** (`inhance/flowcatalyst`). A gateway service runs with
+- **The same image as the platform** (`ghcr.io/flowcatalyst/fc-server`). A gateway service runs with
   `FC_PUSH_ENABLED=true` and `FC_PLATFORM_ENABLED=false`. A small deployment can instead run the
   gateway inside the platform service's tasks with both flags on; the trade-offs are in section
   12.2.
@@ -653,9 +653,9 @@ cardinality is fine. Also new:
   registration for standby). The gateway relies on readiness and drain instead, so it has no
   load-balancer API dependency.
 
-### 12.2 Inhance's deployment (AWS)
+### 12.2 Example deployment (AWS ECS)
 
-- A new ECS service per environment (nonprod and prod), using the platform image with the push
+- A dedicated ECS service per environment (nonprod and prod), using the platform image with the push
   flag.
 - An ALB listener rule on the platform's host: path `/api/push/*` goes to the push target group.
   Settings:
@@ -665,15 +665,8 @@ cardinality is fine. Also new:
   - health check on the readiness path.
 - `push.stream.secret` comes from Secrets Manager or Parameter Store through the task definition's
   `secrets` (the orchestrator injects it; the code reads an environment variable).
-- **A1 at first,** on the platform's RDS. **A2 later,** on the cache stack's Redis (`FC_REDIS_URL`;
-  memory: the iac `cache` stack).
-- **Deploy:**
-  - A `deploy-push.yml` workflow in `inhance-supply-chain/flowcatalyst-deploy`, ticked in "Deploy
-    FlowCatalyst (all)" after the platform (it shares the platform's migrations).
-  - The service, target group and listener rule go in the iac `compute` stack.
-  - Both repos are Inhance's (memory: prod deploy pipeline).
-  - The ordering rule there applies: never apply prod iac between a migration-bearing deploy and
-    its deploy run.
+- **A1 at first,** on the platform's RDS. **A2 later,** on Redis (`FC_REDIS_URL`).
+- **Deploy ordering:** deploy the push gateway after the platform (it shares the platform's migrations).
 - **Separate service or inside the platform tasks.** Recommended: a separate service. It scales on
   connections and memory, not requests; platform deploys don't drop every stream; and a stream
   storm can't starve the API.
@@ -768,7 +761,7 @@ cardinality is fine. Also new:
 
 ## 16. Open questions (each with a recommended default)
 
-1. **Separate service, or inside the platform tasks** in Inhance's prod? Default: **separate
+1. **Separate service, or inside the platform tasks** in production? Default: **separate
    service** (section 12.2).
 2. **Log driver at launch.** Default: **A1 on the platform database**, switching to A2 past
    section 3's thresholds.

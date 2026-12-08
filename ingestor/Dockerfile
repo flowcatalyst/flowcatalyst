@@ -8,7 +8,8 @@
 # (INGEST_EXTENSIONS_DIR), or build an image of your own FROM this one that copies them there as root. The
 # manifest and a non-empty directory are exclusive. The runtime's user can read the jar,
 # its config and the extensions, and write none of them.
-FROM eclipse-temurin:25-jre
+# Java 27 runs the jar, which is still compiled for Java 25 (fcdev runs the same jar on a local Java 25).
+FROM eclipse-temurin:27-jre
 
 RUN useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin ingestor
 WORKDIR /app

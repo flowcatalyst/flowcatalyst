@@ -244,5 +244,4 @@ The invariants that keep the plane separation honest:
 | SSO bridge (portal OIDC start + callback sink) | `internal/platform/auth/bridge/login_endpoint.go` |
 | Domain → IdP routing | `internal/platform/identityprovider/portal_domain.go` |
 | Invite/reset tokens + mailers | `internal/platform/passwordreset/api` |
-| Reference implementation (TS/Fastify, dual-plane app) | `InhanceMono/apps/client-portal` |
 | Decision history | `docs/portal-identity-plan.md` · builder guide: `docs/portal-implementation-guide.md` |
