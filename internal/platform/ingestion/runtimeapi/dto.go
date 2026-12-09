@@ -45,15 +45,16 @@ type RuntimeIngestion struct {
 	Version int    `json:"version" doc:"The live version; a runtime rebuilds the route when it differs"`
 	// ClientID and ClientIdentifier name the ingestion's client, which is also
 	// the client of every job it creates.
-	ClientID           string           `json:"clientId"`
-	ClientIdentifier   string           `json:"clientIdentifier"`
-	ApplicationCode    string           `json:"applicationCode"`
-	Code               string           `json:"code"`
-	Name               string           `json:"name"`
-	Source             json.RawMessage  `json:"source"`
-	Split              json.RawMessage  `json:"split"`
-	Target             ingestion.Target `json:"target"`
-	KeepFailedPayloads bool             `json:"keepFailedPayloads"`
+	ClientID              string                           `json:"clientId"`
+	ClientIdentifier      string                           `json:"clientIdentifier"`
+	ApplicationCode       string                           `json:"applicationCode"`
+	Code                  string                           `json:"code"`
+	Name                  string                           `json:"name"`
+	Source                json.RawMessage                  `json:"source"`
+	Split                 json.RawMessage                  `json:"split"`
+	Target                ingestion.Target                 `json:"target"`
+	KeepFailedPayloads    bool                             `json:"keepFailedPayloads"`
+	SignatureVerification *ingestion.SignatureVerification `json:"signatureVerification,omitempty"`
 }
 
 // RuntimeTest is a "test connection" request for a runtime to try once.

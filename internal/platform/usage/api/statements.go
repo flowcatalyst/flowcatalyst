@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
+	pfs "github.com/flowcatalyst/flowcatalyst-go/internal/platform/filesign"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
@@ -152,6 +153,8 @@ var StatementCSVColumns = []string{
 type csvOutput struct {
 	ContentType        string `header:"Content-Type"`
 	ContentDisposition string `header:"Content-Disposition"`
+	ContentDigest      string `header:"Content-Digest"`
+	SignatureManifest  string `header:"X-FC-Signature-Manifest"`
 	Body               []byte
 }
 
@@ -193,7 +196,26 @@ func (s *State) statementCSV(ctx context.Context, in *statementInput) (*csvOutpu
 		return nil, usecase.Internal("CSV", "statement CSV failed", err)
 	}
 	name := "usage-" + st.ClientIdentifier + "-" + st.Period + ".csv"
-	return &csvOutput{ContentType: "text/csv; charset=utf-8", ContentDisposition: `attachment; filename="` + name + `"`, Body: buf.Bytes()}, nil
+	body := buf.Bytes()
+	out := &csvOutput{
+		ContentType:        "text/csv; charset=utf-8",
+		ContentDisposition: `attachment; filename="` + name + `"`,
+		Body:               body,
+	}
+	if s.ExportSigner != nil {
+		hdr := http.Header{}
+		if _, err := s.ExportSigner.SetDownloadHeaders(hdr, name, "text/csv", body, pfs.ExportOptions{
+			ClientID: st.ClientID,
+			Purpose:  "usage-statement",
+			IssuedAt: s.now(),
+			Metadata: map[string]string{"period": st.Period, "status": st.Status},
+		}); err != nil {
+			return nil, usecase.Internal("SIGN", "statement CSV signing failed", err)
+		}
+		out.ContentDigest = hdr.Get("Content-Digest")
+		out.SignatureManifest = hdr.Get("X-FC-Signature-Manifest")
+	}
+	return out, nil
 }
 
 // csvSafe keeps a cell from being read as a formula by a spreadsheet. The values are codes and a

@@ -969,6 +969,27 @@ class Client extends \FlowCatalyst\Generated\Runtime\Client\Client
         return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\AuditLogsByEntity($entityType, $entityId), $fetch);
     }
     /**
+     * @param array{
+     *    "format"?: string, //Export format: json (default) or zip (signed ZIP bundle with META-INF/signature.fcsig.json)
+     *    "signed"?: string, //Require or disable fc-file-sig/v1 signing (defaults to signed when FC_EXPORT_SIGNING_KEY_PATH is configured)
+     *    "limit"?: int, //Maximum rows to export (default 1000, max 10000)
+     *    "entityType"?: string,
+     *    "entityId"?: string,
+     *    "principalId"?: string,
+     *    "operation"?: string,
+     *    "applicationIds"?: string, //CSV of application ids
+     *    "clientIds"?: string, //CSV of client ids
+     * } $queryParameters
+     * @param array $accept Accept content header application/json|application/zip
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|string|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function exportAuditLogs(array $queryParameters = [], string $fetch = self::FETCH_OBJECT, array $accept = [])
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\ExportAuditLogs($queryParameters, $accept), $fetch);
+    }
+    /**
      * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
      *
      * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\AuditLogOperationsResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)

@@ -545,7 +545,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		})
 
 		// Metering (docs/metering-spec.md): ingest of USAGE rows, the quota check, the reads.
-		usageapi.Register(humaAPI, usageState(cfg, pool, uow, repos))
+		usageapi.Register(humaAPI, usageState(cfg, pool, uow, repos, svcs))
 
 		// Mail (docs/mail-spec.md): ingest of MAIL rows and the operator's routes.
 		mailapi.Register(humaAPI, svcs.mail)
@@ -556,7 +556,7 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Apps:    repos.applicationRepo,
 			Stream:  newStreamDispatcher(pool, cfg, repos, dispatchSettings),
 		})
-		auditapi.Register(humaAPI, &auditapi.State{Repo: repos.auditRepo})
+		auditapi.Register(humaAPI, &auditapi.State{Repo: repos.auditRepo, ExportSigner: svcs.exportSigner})
 
 		// Documentation (admin-gated): the platform's published pages
 		// (embedded docs/published/*.md) + application-synced pages.
@@ -853,7 +853,7 @@ func readFieldAttestationRoots() *attestation.Roots {
 }
 
 // usageState is the metering routes' state; the console's Usage pages use the same.
-func usageState(cfg EnvCfg, pool *pgxpool.Pool, uow *usecasepgx.UnitOfWork, repos *repoSet) *usageapi.State {
+func usageState(cfg EnvCfg, pool *pgxpool.Pool, uow *usecasepgx.UnitOfWork, repos *repoSet, svcs *serviceSet) *usageapi.State {
 	return &usageapi.State{
 		Apps:          repos.applicationRepo,
 		ClientConfigs: repos.applicationClientConfigRepo,
@@ -865,6 +865,7 @@ func usageState(cfg EnvCfg, pool *pgxpool.Pool, uow *usecasepgx.UnitOfWork, repo
 		Adjustments:   usage.NewAdjustments(pool),
 		UoW:           uow,
 		Config:        cfg.Usage,
+		ExportSigner:  svcs.exportSigner,
 	}
 }
 

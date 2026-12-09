@@ -872,6 +872,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\SearchClientRequest::class => \FlowCatalyst\Generated\Normalizer\SearchClientRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\SecretRef::class => \FlowCatalyst\Generated\Normalizer\SecretRefNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\SecretResponse::class => \FlowCatalyst\Generated\Normalizer\SecretResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SecretValue::class => \FlowCatalyst\Generated\Normalizer\SecretValueNormalizer::class,
@@ -915,6 +917,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\SetRolloutRequest::class => \FlowCatalyst\Generated\Normalizer\SetRolloutRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SettingResponse::class => \FlowCatalyst\Generated\Normalizer\SettingResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SignatureVerification::class => \FlowCatalyst\Generated\Normalizer\SignatureVerificationNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SkippedJobResponse::class => \FlowCatalyst\Generated\Normalizer\SkippedJobResponseNormalizer::class,
         

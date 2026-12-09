@@ -109,6 +109,7 @@ func (d Definition) Validate() Problems {
 	v.target(d.Target, byConfig, d.Source, d.Split)
 	v.split(d.Split)
 	v.source(d.Source, d.Split)
+	v.signatureVerification(d.SignatureVerification)
 	// Where the source sends the runtime is checked here too, so a save and a
 	// test refuse a loopback, link-local or metadata address the same way.
 	v.addresses(d.Source)

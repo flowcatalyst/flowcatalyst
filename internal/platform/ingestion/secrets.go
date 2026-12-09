@@ -63,6 +63,28 @@ func SecretNames(src Source) []string {
 	return slices.DeleteFunc(names, func(n string) bool { return n == "" })
 }
 
+// DefinitionSecretNames lists all secrets bound by a definition: both its
+// source's secrets and any optional signatureVerification.trustSecret.
+func DefinitionSecretNames(def Definition) []string {
+	names := SecretNames(def.Source)
+	if def.SignatureVerification != nil && def.SignatureVerification.TrustSecret != nil && def.SignatureVerification.TrustSecret.Name != "" {
+		names = append(names, def.SignatureVerification.TrustSecret.Name)
+	}
+	return names
+}
+
+// DefinitionSecretNamesOf is SecretNamesOf plus any signatureVerification.trustSecret.
+func (r *Repository) DefinitionSecretNamesOf(ctx context.Context, def Definition) ([]string, error) {
+	names, err := r.SecretNamesOf(ctx, def.Source)
+	if err != nil {
+		return nil, err
+	}
+	if def.SignatureVerification != nil && def.SignatureVerification.TrustSecret != nil && def.SignatureVerification.TrustSecret.Name != "" {
+		names = append(names, def.SignatureVerification.TrustSecret.Name)
+	}
+	return names, nil
+}
+
 // SecretsSection is the platform config section that holds the values of the
 // secrets an ingestion binds by name: the application's, at the ingestion's
 // client, as SECRET values, set on the platform configuration page.

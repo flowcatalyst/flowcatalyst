@@ -296,6 +296,19 @@ type EnvCfg struct {
 	// your access tokens supports the algorithm. Any other value stops startup.
 	JWTAccessTokenAlg string
 
+	// File export signing (fc-file-sig/v1, strictly opt-in). When
+	// ExportSigningKeyPath and ExportSigningKeyPEM are both empty, platform
+	// export signing is disabled and /.well-known/file-signing-keys.json is not
+	// mounted. Adding an ML-DSA-65 key enables post-quantum hybrid signatures.
+	ExportSigningKeyPath          string
+	ExportSigningKeyPEM           string
+	ExportSigningKeyID            string
+	ExportSigningMLDSAKeyPath     string
+	ExportSigningMLDSAKeyPEM      string
+	ExportSigningMLDSAKeyID       string
+	ExportSigningPreviousJWKSPath string
+	ExportSigningPreviousJWKS     string
+
 	// MCP — the read-only MCP server proxies into the platform. URL is
 	// where it dials the platform itself; for fcdev it's the local
 	// listener (http://localhost:<APIPort>).
@@ -621,13 +634,21 @@ func LoadEnv() EnvCfg {
 		StandbyRedisURL: envFirst("FC_STANDBY_REDIS_URL", "REDIS_URL", "", "redis://127.0.0.1:6379"),
 		StandbyLockKey:  envOr("FC_STANDBY_LOCK_KEY", "fc:server:leader"),
 
-		JWTSigningKeyPath:         os.Getenv("FC_JWT_SIGNING_KEY_PATH"),
-		JWTPreviousPublicKey:      normalizedPreviousPublicKey(),
-		JWTMLDSAKeyPath:           os.Getenv("FC_JWT_MLDSA_KEY_PATH"),
-		JWTMLDSAPreviousPublicKey: normalizedPEMEnv("FLOWCATALYST_JWT_MLDSA_PREVIOUS_PUBLIC_KEY"),
-		JWTMLDSAEnabled:           envBool("FC_JWT_MLDSA_ENABLED", false),
-		JWTAccessTokenAlg:         os.Getenv("FC_JWT_ACCESS_TOKEN_ALG"),
-		AuthAllowTestHeaders:      envBool("FC_AUTH_ALLOW_TEST_HEADERS", false),
+		JWTSigningKeyPath:             os.Getenv("FC_JWT_SIGNING_KEY_PATH"),
+		JWTPreviousPublicKey:          normalizedPreviousPublicKey(),
+		JWTMLDSAKeyPath:               os.Getenv("FC_JWT_MLDSA_KEY_PATH"),
+		JWTMLDSAPreviousPublicKey:     normalizedPEMEnv("FLOWCATALYST_JWT_MLDSA_PREVIOUS_PUBLIC_KEY"),
+		JWTMLDSAEnabled:               envBool("FC_JWT_MLDSA_ENABLED", false),
+		JWTAccessTokenAlg:             os.Getenv("FC_JWT_ACCESS_TOKEN_ALG"),
+		ExportSigningKeyPath:          os.Getenv("FC_EXPORT_SIGNING_KEY_PATH"),
+		ExportSigningKeyPEM:           os.Getenv("FC_EXPORT_SIGNING_KEY"),
+		ExportSigningKeyID:            os.Getenv("FC_EXPORT_SIGNING_KEY_ID"),
+		ExportSigningMLDSAKeyPath:     os.Getenv("FC_EXPORT_SIGNING_MLDSA_KEY_PATH"),
+		ExportSigningMLDSAKeyPEM:      os.Getenv("FC_EXPORT_SIGNING_MLDSA_KEY"),
+		ExportSigningMLDSAKeyID:       os.Getenv("FC_EXPORT_SIGNING_MLDSA_KEY_ID"),
+		ExportSigningPreviousJWKSPath: os.Getenv("FC_EXPORT_SIGNING_PREVIOUS_JWKS_PATH"),
+		ExportSigningPreviousJWKS:     os.Getenv("FC_EXPORT_SIGNING_PREVIOUS_JWKS"),
+		AuthAllowTestHeaders:          envBool("FC_AUTH_ALLOW_TEST_HEADERS", false),
 
 		AuthStepUpMaxAgeSecs:             envInt("FC_AUTH_STEPUP_MAX_AGE_SECS", 900),
 		DeveloperCredentialSSOMaxAgeDays: envInt("FC_DEVELOPER_CREDENTIAL_SSO_MAX_AGE_DAYS", 0),

@@ -84,7 +84,7 @@ func newFileSignKeygenCmd() *cobra.Command {
 			if err := os.WriteFile(privPath, pemBytes, 0o600); err != nil {
 				return err
 			}
-			if err := os.WriteFile(jwksPath, append(jwksBytes, '\n'), 0o644); err != nil {
+			if err := os.WriteFile(jwksPath, append(jwksBytes, '\n'), 0o600); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "generated %s key %q:\n  private: %s\n  jwks:    %s\n", sk.Alg, sk.KID, privPath, jwksPath)
@@ -134,7 +134,7 @@ func newFileSignSignCmd() *cobra.Command {
 					return err
 				}
 				defer closeAll(closers)
-				f, err := os.OpenFile(zipOut, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+				f, err := os.OpenFile(zipOut, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 				if err != nil {
 					return err
 				}
@@ -162,7 +162,7 @@ func newFileSignSignCmd() *cobra.Command {
 			if sigOut == "" {
 				sigOut = args[0] + ".fcsig.json"
 			}
-			if err := os.WriteFile(sigOut, append(envBytes, '\n'), 0o644); err != nil {
+			if err := os.WriteFile(sigOut, append(envBytes, '\n'), 0o600); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "wrote detached manifest %s (%d signature(s))\n", sigOut, len(env.Signatures))
@@ -338,7 +338,7 @@ func newFileSignVerifyCMSCmd() *cobra.Command {
 					return err
 				}
 				if outPayload != "" {
-					if err := os.WriteFile(outPayload, payload, 0o644); err != nil {
+					if err := os.WriteFile(outPayload, payload, 0o600); err != nil { //nolint:gosec // G703: local CLI --out path chosen by the operator
 						return err
 					}
 				}
@@ -417,7 +417,7 @@ func newFileSignVerifyPGPCmd() *cobra.Command {
 					return err
 				}
 				if outPayload != "" {
-					if err := os.WriteFile(outPayload, payload, 0o644); err != nil {
+					if err := os.WriteFile(outPayload, payload, 0o600); err != nil { //nolint:gosec // G703: local CLI --out path chosen by the operator
 						return err
 					}
 				}

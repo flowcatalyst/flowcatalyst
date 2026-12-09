@@ -82,6 +82,12 @@ class RuntimeIngestionNormalizer implements DenormalizerInterface, NormalizerInt
         elseif (\array_key_exists('name', $data) && $data['name'] === null) {
             $object->setName(null);
         }
+        if (\array_key_exists('signatureVerification', $data) && $data['signatureVerification'] !== null) {
+            $object->setSignatureVerification($this->denormalizer->denormalize($data['signatureVerification'], \FlowCatalyst\Generated\Model\SignatureVerification::class, 'json', $context));
+        }
+        elseif (\array_key_exists('signatureVerification', $data) && $data['signatureVerification'] === null) {
+            $object->setSignatureVerification(null);
+        }
         if (\array_key_exists('source', $data) && $data['source'] !== null) {
             $object->setSource($data['source']);
         }
@@ -118,6 +124,9 @@ class RuntimeIngestionNormalizer implements DenormalizerInterface, NormalizerInt
         $dataArray['id'] = $data->getId();
         $dataArray['keepFailedPayloads'] = $data->getKeepFailedPayloads();
         $dataArray['name'] = $data->getName();
+        if ($data->isInitialized('signatureVerification') && null !== $data->getSignatureVerification()) {
+            $dataArray['signatureVerification'] = $data->getSignatureVerification() === null ? null : new \FlowCatalyst\Generated\Runtime\JsonObject($this->normalizer->normalize($data->getSignatureVerification(), 'json', $context));
+        }
         $dataArray['source'] = $data->getSource();
         $dataArray['split'] = $data->getSplit();
         $dataArray['target'] = $data->getTarget() === null ? null : new \FlowCatalyst\Generated\Runtime\JsonObject($this->normalizer->normalize($data->getTarget(), 'json', $context));

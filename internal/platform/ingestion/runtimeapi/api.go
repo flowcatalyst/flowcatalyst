@@ -358,6 +358,7 @@ func fromIngestion(i ingestion.Ingestion, applicationCode, clientIdentifier stri
 		ID: i.ID, Version: i.Version, ClientID: string(i.ClientID), ClientIdentifier: clientIdentifier,
 		ApplicationCode: applicationCode, Code: i.Code, Name: i.Definition.Name,
 		Source: source, Split: split, Target: i.Definition.Target, KeepFailedPayloads: i.Definition.KeepFailedPayloads,
+		SignatureVerification: i.Definition.SignatureVerification,
 	}, nil
 }
 

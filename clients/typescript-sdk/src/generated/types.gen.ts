@@ -1690,6 +1690,10 @@ export type CreateIngestionRequest = {
     name: string;
     note?: string;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -1698,7 +1702,7 @@ export type CreateIngestionRequest = {
      */
     split: unknown;
     target: Target;
-    [key: string]: unknown | string | boolean | Target | undefined;
+    [key: string]: unknown | string | boolean | SignatureVerification | Target | undefined;
 };
 
 export type CreateInstallLinkRequest = {
@@ -3487,6 +3491,10 @@ export type IngestionDefinition = {
     keepFailedPayloads?: boolean;
     name: string;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -3632,6 +3640,10 @@ export type IngestionResponse = {
      */
     save?: IngestionSaveOutcome;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -3767,6 +3779,10 @@ export type IngestionSetItem = {
      */
     keepFailedPayloads?: boolean;
     name: string;
+    /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
     /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
@@ -4036,6 +4052,10 @@ export type IngestionVersionResponse = {
      * What this save did (the answer of POST .../versions only)
      */
     save?: IngestionSaveOutcome;
+    /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
     /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
@@ -6320,6 +6340,7 @@ export type RuntimeIngestion = {
     id: string;
     keepFailedPayloads: boolean;
     name: string;
+    signatureVerification?: SignatureVerification;
     source: unknown;
     split: unknown;
     target: Target;
@@ -6382,6 +6403,10 @@ export type SaveIngestionVersionRequest = {
     name: string;
     note?: string;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -6390,7 +6415,7 @@ export type SaveIngestionVersionRequest = {
      */
     split: unknown;
     target: Target;
-    [key: string]: unknown | string | boolean | Target | undefined;
+    [key: string]: unknown | string | boolean | SignatureVerification | Target | undefined;
 };
 
 export type ScheduledJobInstanceLogResponse = {
@@ -6472,6 +6497,10 @@ export type SearchClientRequest = {
     readonly $schema?: string;
     term: string;
     [key: string]: unknown | string | undefined;
+};
+
+export type SecretRef = {
+    name: string;
 };
 
 export type SecretResponse = {
@@ -6770,6 +6799,53 @@ export type SettingResponse = {
     kind: string;
     updatedAt: string;
     value?: string;
+};
+
+export type SignatureVerification = {
+    /**
+     * For cms/pgp: allow legacy SHA-1 digests (off by default)
+     */
+    allowLegacySha1?: boolean;
+    /**
+     * True for self-contained signed bundles (signed ZIP for fcsig-v1, .p7m for cms, inline message for pgp); false for detached sidecars
+     */
+    attached?: boolean;
+    /**
+     * Detached signature file suffix for file sources when attached is false (e.g. .p7s, .fcsig.json, .asc)
+     */
+    detachedSuffix?: string;
+    /**
+     * For fcsig-v1: required manifest issuer claim
+     */
+    expectedIssuer?: string;
+    /**
+     * For fcsig-v1: required manifest purpose claim
+     */
+    expectedPurpose?: string;
+    /**
+     * Signature format: fcsig-v1, cms (SAP SSF/STRUST PKCS#7), or pgp (OpenPGP)
+     */
+    format: 'fcsig-v1' | 'cms' | 'pgp';
+    /**
+     * JWKS URL for fcsig-v1 verification (https)
+     */
+    jwksUrl?: string;
+    /**
+     * Optional signer fingerprint pin (64-char SHA-256 hex for cms, 40-char hex for pgp)
+     */
+    pinFingerprint?: string;
+    /**
+     * fcsig-v1 algorithm policy: classical (default), hybrid (classical + ML-DSA-65), or pq
+     */
+    policy?: 'classical' | 'hybrid' | 'pq';
+    /**
+     * For cms: treat trustSecret PEM as CA roots instead of pinned leaf certificates
+     */
+    trustAsCa?: boolean;
+    /**
+     * Bound secret holding trust material (JWKS JSON for fcsig-v1, PEM cert/CA for cms, armored keyring for pgp)
+     */
+    trustSecret?: SecretRef;
 };
 
 export type SkippedJobResponse = {
@@ -7898,6 +7974,10 @@ export type UpdateIngestionRequest = {
     name: string;
     note?: string;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -7906,7 +7986,7 @@ export type UpdateIngestionRequest = {
      */
     split: unknown;
     target: Target;
-    [key: string]: unknown | string | number | boolean | Target | undefined;
+    [key: string]: unknown | string | number | boolean | SignatureVerification | Target | undefined;
 };
 
 export type UpdateMappingRequest = {
@@ -9274,6 +9354,10 @@ export type CreateIngestionRequestWritable = {
     name: string;
     note?: string;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -9282,7 +9366,7 @@ export type CreateIngestionRequestWritable = {
      */
     split: unknown;
     target: Target;
-    [key: string]: unknown | string | boolean | Target | undefined;
+    [key: string]: unknown | string | boolean | SignatureVerification | Target | undefined;
 };
 
 export type CreateInstallLinkRequestWritable = {
@@ -10383,6 +10467,10 @@ export type IngestionResponseWritable = {
      */
     save?: IngestionSaveOutcome;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -10558,6 +10646,10 @@ export type IngestionVersionResponseWritable = {
      * What this save did (the answer of POST .../versions only)
      */
     save?: IngestionSaveOutcome;
+    /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
     /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
@@ -11939,6 +12031,10 @@ export type SaveIngestionVersionRequestWritable = {
     name: string;
     note?: string;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -11947,7 +12043,7 @@ export type SaveIngestionVersionRequestWritable = {
      */
     split: unknown;
     target: Target;
-    [key: string]: unknown | boolean | string | Target | undefined;
+    [key: string]: unknown | boolean | string | SignatureVerification | Target | undefined;
 };
 
 export type ScheduledJobInstanceResponseWritable = {
@@ -12697,6 +12793,10 @@ export type UpdateIngestionRequestWritable = {
     name: string;
     note?: string;
     /**
+     * Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)
+     */
+    signatureVerification?: SignatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      */
     source: unknown;
@@ -12705,7 +12805,7 @@ export type UpdateIngestionRequestWritable = {
      */
     split: unknown;
     target: Target;
-    [key: string]: unknown | number | boolean | string | Target | undefined;
+    [key: string]: unknown | number | boolean | string | SignatureVerification | Target | undefined;
 };
 
 export type UpdateMappingRequestWritable = {
@@ -15381,6 +15481,56 @@ export type AuditLogsByEntityResponses = {
 };
 
 export type AuditLogsByEntityResponse = AuditLogsByEntityResponses[keyof AuditLogsByEntityResponses];
+
+export type ExportAuditLogsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Export format: json (default) or zip (signed ZIP bundle with META-INF/signature.fcsig.json)
+         */
+        format?: '' | 'json' | 'zip';
+        /**
+         * Require or disable fc-file-sig/v1 signing (defaults to signed when FC_EXPORT_SIGNING_KEY_PATH is configured)
+         */
+        signed?: '' | 'true' | 'false';
+        /**
+         * Maximum rows to export (default 1000, max 10000)
+         */
+        limit?: number;
+        entityType?: string;
+        entityId?: string;
+        principalId?: string;
+        operation?: string;
+        /**
+         * CSV of application ids
+         */
+        applicationIds?: string;
+        /**
+         * CSV of client ids
+         */
+        clientIds?: string;
+    };
+    url: '/api/audit-logs/export';
+};
+
+export type ExportAuditLogsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ExportAuditLogsError = ExportAuditLogsErrors[keyof ExportAuditLogsErrors];
+
+export type ExportAuditLogsResponses = {
+    /**
+     * Audit log export payload (application/json with optional fc-file-sig/v1 headers, or application/zip carrying META-INF/signature.fcsig.json)
+     */
+    200: string;
+};
+
+export type ExportAuditLogsResponse = ExportAuditLogsResponses[keyof ExportAuditLogsResponses];
 
 export type AuditLogOperationsData = {
     body?: never;

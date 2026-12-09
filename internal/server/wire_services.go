@@ -32,6 +32,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/twofa"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/branding"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/featureflag"
+	pfs "github.com/flowcatalyst/flowcatalyst-go/internal/platform/filesign"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/artifact"
 	functioncontrol "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/control"
 	functionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/function/operations"
@@ -84,6 +85,9 @@ type serviceSet struct {
 	// their manifests (docs/app-updates-design.md sections 7 and 9).
 	appUpdateStore artifact.Store
 	appUpdateKeys  *appupdate.Keyring
+	// exportSigner optionally signs platform exports (fc-file-sig/v1 classical or
+	// PQ hybrid) and serves /.well-known/file-signing-keys.json. Nil when unconfigured.
+	exportSigner *pfs.ExportSigner
 	// payloads packs, stores and resolves the payloads of events and
 	// dispatch jobs (docs/payload-offload-design.md), per the FC_PAYLOAD_*
 	// configuration. Built here so a bad value fails startup, and handed to
@@ -409,6 +413,24 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 		}
 	} else {
 		slog.Info("app updates: no signing key configured (FC_APP_UPDATES_SIGNING_KEYS); the update routes answer 503")
+	}
+
+	svcs.exportSigner, err = pfs.NewExportSigner(pfs.ExportSignerConfig{
+		Issuer:           cfg.JWTIssuer,
+		ClassicalKeyPath: cfg.ExportSigningKeyPath,
+		ClassicalKeyPEM:  cfg.ExportSigningKeyPEM,
+		ClassicalKeyID:   cfg.ExportSigningKeyID,
+		MLDSAKeyPath:     cfg.ExportSigningMLDSAKeyPath,
+		MLDSAKeyPEM:      cfg.ExportSigningMLDSAKeyPEM,
+		MLDSAKeyID:       cfg.ExportSigningMLDSAKeyID,
+		PreviousJWKSPath: cfg.ExportSigningPreviousJWKSPath,
+		PreviousJWKSJSON: cfg.ExportSigningPreviousJWKS,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("export signing init: %w", err)
+	}
+	if svcs.exportSigner != nil {
+		slog.Info("export signing enabled", "hybrid", svcs.exportSigner.Hybrid())
 	}
 
 	// The platform's own tiny engine for reading a published artifact's

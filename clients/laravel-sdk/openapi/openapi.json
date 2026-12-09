@@ -4269,6 +4269,10 @@
           "note": {
             "type": "string"
           },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification",
+            "description": "Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"
+          },
           "source": {
             "description": "Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"
           },
@@ -9291,6 +9295,10 @@
           "name": {
             "type": "string"
           },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification",
+            "description": "Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"
+          },
           "source": {
             "description": "Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"
           },
@@ -9601,6 +9609,10 @@
           "save": {
             "$ref": "#/components/schemas/IngestionSaveOutcome",
             "description": "What this create or update did: saved and made live, made an existing version live, saved as a draft awaiting promote, matched an existing draft, or changed nothing"
+          },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification",
+            "description": "Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"
           },
           "source": {
             "description": "Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"
@@ -9922,6 +9934,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification",
+            "description": "Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"
           },
           "source": {
             "description": "Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"
@@ -10558,6 +10574,10 @@
           "save": {
             "$ref": "#/components/schemas/IngestionSaveOutcome",
             "description": "What this save did (the answer of POST .../versions only)"
+          },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification",
+            "description": "Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"
           },
           "source": {
             "description": "Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"
@@ -16273,6 +16293,9 @@
           "name": {
             "type": "string"
           },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification"
+          },
           "source": {},
           "split": {},
           "target": {
@@ -16404,6 +16427,10 @@
           },
           "note": {
             "type": "string"
+          },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification",
+            "description": "Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"
           },
           "source": {
             "description": "Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"
@@ -16660,6 +16687,18 @@
         },
         "required": [
           "term"
+        ],
+        "type": "object"
+      },
+      "SecretRef": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -17406,6 +17445,69 @@
           "kind",
           "key",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SignatureVerification": {
+        "additionalProperties": false,
+        "properties": {
+          "allowLegacySha1": {
+            "description": "For cms/pgp: allow legacy SHA-1 digests (off by default)",
+            "type": "boolean"
+          },
+          "attached": {
+            "description": "True for self-contained signed bundles (signed ZIP for fcsig-v1, .p7m for cms, inline message for pgp); false for detached sidecars",
+            "type": "boolean"
+          },
+          "detachedSuffix": {
+            "description": "Detached signature file suffix for file sources when attached is false (e.g. .p7s, .fcsig.json, .asc)",
+            "type": "string"
+          },
+          "expectedIssuer": {
+            "description": "For fcsig-v1: required manifest issuer claim",
+            "type": "string"
+          },
+          "expectedPurpose": {
+            "description": "For fcsig-v1: required manifest purpose claim",
+            "type": "string"
+          },
+          "format": {
+            "description": "Signature format: fcsig-v1, cms (SAP SSF/STRUST PKCS#7), or pgp (OpenPGP)",
+            "enum": [
+              "fcsig-v1",
+              "cms",
+              "pgp"
+            ],
+            "type": "string"
+          },
+          "jwksUrl": {
+            "description": "JWKS URL for fcsig-v1 verification (https)",
+            "type": "string"
+          },
+          "pinFingerprint": {
+            "description": "Optional signer fingerprint pin (64-char SHA-256 hex for cms, 40-char hex for pgp)",
+            "type": "string"
+          },
+          "policy": {
+            "description": "fcsig-v1 algorithm policy: classical (default), hybrid (classical + ML-DSA-65), or pq",
+            "enum": [
+              "classical",
+              "hybrid",
+              "pq"
+            ],
+            "type": "string"
+          },
+          "trustAsCa": {
+            "description": "For cms: treat trustSecret PEM as CA roots instead of pinned leaf certificates",
+            "type": "boolean"
+          },
+          "trustSecret": {
+            "$ref": "#/components/schemas/SecretRef",
+            "description": "Bound secret holding trust material (JWKS JSON for fcsig-v1, PEM cert/CA for cms, armored keyring for pgp)"
+          }
+        },
+        "required": [
+          "format"
         ],
         "type": "object"
       },
@@ -20149,6 +20251,10 @@
           },
           "note": {
             "type": "string"
+          },
+          "signatureVerification": {
+            "$ref": "#/components/schemas/SignatureVerification",
+            "description": "Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"
           },
           "source": {
             "description": "Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"
@@ -25309,6 +25415,161 @@
           }
         },
         "summary": "Audit logs for a specific entity",
+        "tags": [
+          "audit-logs"
+        ]
+      }
+    },
+    "/api/audit-logs/export": {
+      "get": {
+        "operationId": "exportAuditLogs",
+        "parameters": [
+          {
+            "description": "Export format: json (default) or zip (signed ZIP bundle with META-INF/signature.fcsig.json)",
+            "explode": false,
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "description": "Export format: json (default) or zip (signed ZIP bundle with META-INF/signature.fcsig.json)",
+              "enum": [
+                "",
+                "json",
+                "zip"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Require or disable fc-file-sig/v1 signing (defaults to signed when FC_EXPORT_SIGNING_KEY_PATH is configured)",
+            "explode": false,
+            "in": "query",
+            "name": "signed",
+            "schema": {
+              "description": "Require or disable fc-file-sig/v1 signing (defaults to signed when FC_EXPORT_SIGNING_KEY_PATH is configured)",
+              "enum": [
+                "",
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum rows to export (default 1000, max 10000)",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Maximum rows to export (default 1000, max 10000)",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "entityType",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "entityId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "principalId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "operation",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CSV of application ids",
+            "explode": false,
+            "in": "query",
+            "name": "applicationIds",
+            "schema": {
+              "description": "CSV of application ids",
+              "type": "string"
+            }
+          },
+          {
+            "description": "CSV of client ids",
+            "explode": false,
+            "in": "query",
+            "name": "clientIds",
+            "schema": {
+              "description": "CSV of client ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Audit log export payload (application/json with optional fc-file-sig/v1 headers, or application/zip carrying META-INF/signature.fcsig.json)",
+            "headers": {
+              "Content-Digest": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-FC-Signature-Manifest": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Export audit logs as JSON or a signed ZIP bundle",
         "tags": [
           "audit-logs"
         ]
@@ -43869,12 +44130,22 @@
             },
             "description": "The statement's lines, one row per meter, under the header period,status,client_id,application_code,subdomain,meter,unit,quantity,entries,late_quantity,late_entries,adjustment_quantity,adjustments",
             "headers": {
+              "Content-Digest": {
+                "schema": {
+                  "type": "string"
+                }
+              },
               "Content-Disposition": {
                 "schema": {
                   "type": "string"
                 }
               },
               "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-FC-Signature-Manifest": {
                 "schema": {
                   "type": "string"
                 }

@@ -41,6 +41,10 @@ class RuntimeIngestion
      */
     protected $name;
     /**
+     * @var SignatureVerification|null
+     */
+    protected $signatureVerification;
+    /**
      * @var mixed|null
      */
     protected $source;
@@ -182,6 +186,24 @@ class RuntimeIngestion
     {
         $this->initialized['name'] = true;
         $this->name = $name;
+        return $this;
+    }
+    /**
+     * @return SignatureVerification|null
+     */
+    public function getSignatureVerification(): ?SignatureVerification
+    {
+        return $this->signatureVerification;
+    }
+    /**
+     * @param SignatureVerification|null $signatureVerification
+     *
+     * @return self
+     */
+    public function setSignatureVerification(?SignatureVerification $signatureVerification): self
+    {
+        $this->initialized['signatureVerification'] = true;
+        $this->signatureVerification = $signatureVerification;
         return $this;
     }
     /**
