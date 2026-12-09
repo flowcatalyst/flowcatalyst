@@ -365,10 +365,36 @@ func deref(s *string) string {
 	return *s
 }
 
+// DeduplicationWindow is how far back a repeated deduplication_id is
+// recognised: an event is a duplicate of one stored within this window, and a
+// new event of one stored before it. Deduplication exists for a sender's
+// retry, which comes within minutes or hours, and msg_events is partitioned by
+// created_at: without a bound the lookup probes every partition in the
+// retention on every ingest request; with it, only the partitions of the last
+// week.
+//
+// A week, not less, because of replay: a subscription replay redelivers events
+// up to seven days old by default (FC_SUBSCRIPTION_REPLAY_MAX_DAYS), and a
+// function that emits from a redelivered event relies on its deduplication id
+// to emit once. A deployment that raises the replay limit past this window
+// gets a second emit for the events beyond it.
+const DeduplicationWindow = 7 * 24 * time.Hour
+
+// deduplicationLookupSlack widens the window for the reads that find the
+// stored event of a duplicate (FindByDeduplicationID, IDsByDeduplicationID):
+// they run just after the insert that found the duplicate, and must still see
+// an event that was at the window's edge then.
+const deduplicationLookupSlack = time.Hour
+
+// deduplicationSince is the lower created_at bound of a deduplication read.
+func deduplicationSince(slack time.Duration) time.Time {
+	return time.Now().UTC().Add(-DeduplicationWindow - slack)
+}
+
 // dropDuplicates returns the positions of the events to insert: all but
-// those whose deduplication_id is already stored or repeats one earlier in
-// the batch (first occurrence wins). Events with no deduplication_id are
-// always kept.
+// those whose deduplication_id is already stored within DeduplicationWindow or
+// repeats one earlier in the batch (first occurrence wins). Events with no
+// deduplication_id are always kept.
 func (r *Repository) dropDuplicates(ctx context.Context, events []Event) ([]int, error) {
 	all := make([]int, len(events))
 	for i := range events {
@@ -385,7 +411,8 @@ func (r *Repository) dropDuplicates(ctx context.Context, events []Event) ([]int,
 	}
 	seen := make(map[string]struct{}, len(ids))
 	rows, err := r.pool.Query(ctx,
-		`SELECT DISTINCT deduplication_id FROM msg_events WHERE deduplication_id = ANY($1)`, ids)
+		`SELECT DISTINCT deduplication_id FROM msg_events
+		  WHERE deduplication_id = ANY($1) AND created_at >= $2`, ids, deduplicationSince(0))
 	if err != nil {
 		return nil, fmt.Errorf("dedup lookup: %w", err)
 	}
@@ -757,12 +784,13 @@ func (r *Repository) FindByDeduplicationID(ctx context.Context, deduplicationID 
 	if deduplicationID == "" {
 		return nil, nil
 	}
-	return r.fetchOneRaw(ctx, withPayload(`SELECT `+rawCols+` FROM msg_events WHERE deduplication_id = $1
-		   ORDER BY created_at DESC LIMIT 1`, ""), deduplicationID)
+	return r.fetchOneRaw(ctx, withPayload(`SELECT `+rawCols+` FROM msg_events
+		  WHERE deduplication_id = $1 AND created_at >= $2
+		  ORDER BY created_at DESC LIMIT 1`, ""), deduplicationID, deduplicationSince(deduplicationLookupSlack))
 }
 
-// IDsByDeduplicationID maps each of deduplicationIDs that has a stored
-// msg_events row to the id of the earliest such row. An id with no row is
+// IDsByDeduplicationID maps each of deduplicationIDs that has a msg_events row
+// stored within DeduplicationWindow to the id of the earliest such row. An id with no row is
 // absent from the map. One query, for a caller that must answer, after
 // InsertBatch, which event each of a batch's records is (its own, or one an
 // earlier request stored).
@@ -773,8 +801,9 @@ func (r *Repository) IDsByDeduplicationID(ctx context.Context, deduplicationIDs 
 	}
 	rows, err := r.pool.Query(ctx,
 		`SELECT DISTINCT ON (deduplication_id) deduplication_id, id
-		   FROM msg_events WHERE deduplication_id = ANY($1)
-		   ORDER BY deduplication_id, created_at ASC`, deduplicationIDs)
+		   FROM msg_events
+		  WHERE deduplication_id = ANY($1) AND created_at >= $2
+		  ORDER BY deduplication_id, created_at ASC`, deduplicationIDs, deduplicationSince(deduplicationLookupSlack))
 	if err != nil {
 		return nil, fmt.Errorf("event repo: %w", err)
 	}

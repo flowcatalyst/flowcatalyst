@@ -253,6 +253,60 @@ func TestInsertBatch_DedupAcrossRequests(t *testing.T) {
 	assert.Equal(t, "evtxreq3", kept, "first occurrence wins")
 }
 
+// A deduplication id is recognised only within event.DeduplicationWindow: a
+// repeat of an event stored inside it is dropped, a repeat of one stored
+// before it is a new event. The bound is what lets the lookup open only the
+// last few days' partitions.
+func TestInsertBatch_DedupLooksBackOnlyTheWindow(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	repo := event.NewRepository(pool)
+
+	mk := func(id, dedupID string, at time.Time) event.Event {
+		return event.Event{
+			ID: id, SpecVersion: "1.0", Type: "dedup.window.event",
+			Source: "test://dedup", Time: at, CreatedAt: at,
+			Data: []byte(`{"k":1}`), DeduplicationID: dedupID,
+		}
+	}
+	now := time.Now().UTC()
+	inside := now.Add(-event.DeduplicationWindow + time.Hour)
+	before := now.Add(-event.DeduplicationWindow - 3*time.Hour)
+	inserted, err := repo.InsertBatch(ctx, []event.Event{
+		mk("evtwin1", "win-inside", inside),
+		mk("evtwin2", "win-before", before),
+	})
+	require.NoError(t, err)
+	require.Equal(t, 2, inserted)
+
+	inserted, err = repo.InsertBatch(ctx, []event.Event{
+		mk("evtwin3", "win-inside", now),
+		mk("evtwin4", "win-before", now),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, inserted, "only the repeat of the event stored before the window is new")
+
+	var ids []string
+	rows, err := pool.Query(ctx, `SELECT id FROM msg_events WHERE type = 'dedup.window.event' ORDER BY id`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var id string
+		require.NoError(t, rows.Scan(&id))
+		ids = append(ids, id)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{"evtwin1", "evtwin2", "evtwin4"}, ids)
+
+	// The reads that answer "which event is this record" keep to the window too.
+	stored, err := repo.IDsByDeduplicationID(ctx, []string{"win-inside", "win-before", "win-absent"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"win-inside": "evtwin1", "win-before": "evtwin4"}, stored)
+	found, err := repo.FindByDeduplicationID(ctx, "win-inside")
+	require.NoError(t, err)
+	require.NotNil(t, found)
+	assert.Equal(t, "evtwin1", found.ID)
+}
+
 // DistinctValues answers from msg_event_types_seen, scoped as the list is: a
 // client viewer gets the values of its own clients' events and of client-less
 // events of ordinary applications, never another tenant's nor those of the

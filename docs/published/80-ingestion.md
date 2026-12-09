@@ -384,7 +384,8 @@ subject, message group and correlation id come from the record. Event `data` is 
 
 An event is deduplicated per ingestion when its request carried an `Idempotency-Key`: the
 event's deduplication id is `ing:{ingestionId}:` followed by a hash of the key and the record's position, and a resend answers the
-first event's id instead of storing a second.
+first event's id instead of storing a second. A resend is recognised for seven days after the
+first event was stored; later than that it is stored as a new event.
 
 ### Example: XML posted by a partner, delivered raw to a processor
 
