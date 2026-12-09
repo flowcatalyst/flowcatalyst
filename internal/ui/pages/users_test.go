@@ -439,6 +439,8 @@ func TestUsersListRendersTheSPAsColumns(t *testing.T) {
 		`href="/ui/users/new"`, `href="/ui/users/import"`, `href="/ui/users/prn_2/edit"`,
 		// The filters: client, status, roles.
 		`name="client"`, `name="status"`, `name="roles"`,
+		// A click anywhere on a row opens the user, through the name's link.
+		`id="usr-prn_2"`, `data-on:click="const r = evt.target.closest(&#39;tr&#39;)`, "cursor-pointer",
 	)
 	mustNotContain(t, body, "Bob <Builder>")
 	if got := h.users.lastList; got.Type != "USER" || got.PageSize != 100 || got.SortField != "createdAt" || got.SortOrder != "asc" || got.Page != 0 {
