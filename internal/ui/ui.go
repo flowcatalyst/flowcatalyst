@@ -262,6 +262,9 @@ type Config struct {
 	Cors            pages.CorsStore
 	CorsOps         pages.CorsCommands
 
+	// Partitions backs the Partitions page (/ui/partitions); nil leaves it out.
+	Partitions pages.PartitionReader
+
 	// Push backs the Push pages (/ui/push/...); nil leaves them out. Its Shell is set by Mount.
 	Push *pages.PushConsole
 
@@ -432,6 +435,9 @@ func Mount(r chi.Router, cfg Config) error {
 			(&pages.EmailDomains{Store: cfg.EmailDomains, Ops: cfg.EmailDomainOps, IdPs: cfg.IdentityProviders, Clients: cfg.Clients, ClientNames: cfg.ClientStore, Shell: sh}).Mount(r)
 			(&pages.AuditLogPage{Store: cfg.Audit, Apps: cfg.ApplicationStore, Clients: cfg.ClientStore, Shell: sh}).Mount(r)
 			(&pages.LoginAttempts{Store: cfg.LoginAttempts, Principals: cfg.LoginPrincipals, Shell: sh}).Mount(r)
+			if cfg.Partitions != nil {
+				(&pages.Partitions{Reader: cfg.Partitions, Shell: sh}).Mount(r)
+			}
 			if cfg.Push != nil {
 				cfg.Push.Shell = sh
 				cfg.Push.Mount(r)

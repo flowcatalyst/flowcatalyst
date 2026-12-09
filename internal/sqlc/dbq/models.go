@@ -134,6 +134,19 @@ type AppInstallLink struct {
 	UpdatedAt     time.Time `db:"updated_at"`
 }
 
+type AppPartitionPass struct {
+	TableName     string    `db:"table_name"`
+	Granularity   string    `db:"granularity"`
+	RetentionDays int32     `db:"retention_days"`
+	Ahead         int32     `db:"ahead"`
+	TickSeconds   int32     `db:"tick_seconds"`
+	EndedAt       time.Time `db:"ended_at"`
+	Ok            bool      `db:"ok"`
+	Error         *string   `db:"error"`
+	Created       int32     `db:"created"`
+	Dropped       int32     `db:"dropped"`
+}
+
 type AppPlatformConfig struct {
 	ID              string        `db:"id"`
 	ApplicationCode string        `db:"application_code"`

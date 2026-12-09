@@ -204,3 +204,33 @@ func TestLanding(t *testing.T) {
 		t.Errorf("landing = %s", got)
 	}
 }
+
+// The Partitions entry follows the Platform section's Login Attempts entry, shows to anchor users
+// whatever permissions they hold (the page has none of its own), and not to client-scoped users.
+func TestPartitionsEntryIsAnchorOnly(t *testing.T) {
+	anchorNoPerms := &auth.AuthContext{Scope: auth.ScopeAnchor, Roles: []string{"r"}}
+	nav := labels(Navigation(anchorNoPerms, "/ui/partitions"))
+	if !slices.Contains(nav, "Platform/Partitions") {
+		t.Errorf("an anchor user's nav lacks Platform/Partitions: %v", nav)
+	}
+	admin := &auth.AuthContext{Scope: auth.ScopeAnchor, Permissions: []string{"platform:*:*:*"}, Roles: []string{"r"}}
+	all := labels(Navigation(admin, ""))
+	if i, j := slices.Index(all, "Platform/Login Attempts"), slices.Index(all, "Platform/Partitions"); i < 0 || j != i+1 {
+		t.Errorf("Partitions should follow Login Attempts (at %d, %d): %v", i, j, all)
+	}
+	for _, g := range Navigation(anchorNoPerms, "/ui/partitions") {
+		for _, it := range g.Items {
+			if it.Label == "Partitions" && (it.Href != "/ui/partitions" || !it.Current) {
+				t.Errorf("entry %+v", it)
+			}
+		}
+	}
+
+	client := &auth.AuthContext{
+		Scope: auth.ScopeClient, Clients: []string{"clt_1"}, Roles: []string{"platform:client-admin"},
+		Permissions: []string{"platform:*:*:*"},
+	}
+	if slices.Contains(labels(Navigation(client, "")), "Platform/Partitions") {
+		t.Error("the Partitions entry is shown to a client-scoped user")
+	}
+}

@@ -41,6 +41,7 @@ var listPages = map[string]func() templ.Component{
 	"/ui/cors-origins":             func() templ.Component { return corsPage(corsView{Query: lq(corsList)}) },
 	"/ui/audit-log":                func() templ.Component { return auditPage(auditView{}) },
 	"/ui/login-attempts":           func() templ.Component { return loginPage(loginView{}) },
+	"/ui/partitions":               func() templ.Component { return partitionsPage(partitionsView{}) },
 	"/ui/push/applications":        func() templ.Component { return pushAppsPage(pushAppsView{}) },
 	"/ui/push/recent":              func() templ.Component { return pushRecentPage(pushRecentView{}) },
 	"/ui/usage/statements":         func() templ.Component { return usageStatementsPage(usageStatementsView{}) },

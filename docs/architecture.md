@@ -309,7 +309,7 @@ Three independent `FOR UPDATE SKIP LOCKED` claim loops (`internal/stream/`):
   facets); the statuses there are the fixed canonical set. The partition manager prunes both lookups
   when their records' partitions are dropped.
 
-Plus a `partitionManager` goroutine that runs on a 60-minute tick to ensure upcoming monthly partitions exist for the partitioned message tables (`stream.PartitionedTables`) — no `pg_partman` or `pg_cron` extension required.
+Plus a `partitionManager` goroutine that runs on a tick (24 hours by default, `FC_STREAM_PARTITION_TICK_HOURS`) to ensure upcoming monthly partitions exist for the partitioned message tables (`stream.PartitionedTables`) — no `pg_partman` or `pg_cron` extension required.
 
 ### Outbox processor
 

@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/flowcatalyst/flowcatalyst-go/internal/sqlc/dbq"
 )
 
 // PartitionManager maintains the monthly RANGE partitions on the partitioned
@@ -260,28 +263,97 @@ func (m *PartitionManager) pass(ctx context.Context) (created, dropped int, err 
 			// non-partitioned upstream schema) — skip silently.
 			continue
 		}
-		c, cerr := m.ensureForward(ctx, parent, now, cfg.MonthsForward)
+		before, serr := m.partitionNames(ctx, parent)
+		if serr != nil {
+			return created, dropped, fmt.Errorf("list partitions(%s): %w", parent, serr)
+		}
+		var errs []error
+		_, cerr := m.ensureForward(ctx, parent, now, cfg.MonthsForward)
 		if cerr != nil {
 			slog.Warn("partition manager: ensure forward failed", "parent", parent, "err", cerr)
+			errs = append(errs, cerr)
 		}
-		created += c
 		if usageTables[parent] {
-			b, berr := m.ensureBack(ctx, parent, now, cfg.retentionFor(parent))
+			_, berr := m.ensureBack(ctx, parent, now, cfg.retentionFor(parent))
 			if berr != nil {
 				slog.Warn("partition manager: ensure back failed", "parent", parent, "err", berr)
+				errs = append(errs, berr)
 			}
-			created += b
 		}
+		// Created is what exists now and did not before: a statement that found its
+		// partition already there creates nothing.
+		c := 0
+		if after, aerr := m.partitionNames(ctx, parent); aerr != nil {
+			errs = append(errs, fmt.Errorf("list partitions: %w", aerr))
+		} else {
+			for name := range after {
+				if !before[name] {
+					c++
+				}
+			}
+		}
+		created += c
 		d, derr := m.dropOld(ctx, parent, now, cfg.retentionFor(parent))
 		if derr != nil {
 			slog.Warn("partition manager: drop old failed", "parent", parent, "err", derr)
+			errs = append(errs, derr)
 		}
 		dropped += d
+		m.recordPass(ctx, cfg, parent, c, d, errors.Join(errs...))
 	}
 	m.expirePayloads(ctx, now, cfg.retentionFor("msg_payloads"))
 	m.pruneEventTypesSeen(ctx, now, cfg.retentionFor("msg_events_read"))
 	m.pruneDispatchJobValuesSeen(ctx, now, cfg.retentionFor("msg_dispatch_jobs_read"))
 	return created, dropped, nil
+}
+
+// partitionPassGranularity is what the manager creates: monthly partitions.
+const partitionPassGranularity = "MONTH"
+
+// recordPass stores the outcome of the pass over parent in app_partition_passes, for the
+// Partitions console page. A failure to store it is logged and never fails the pass.
+func (m *PartitionManager) recordPass(ctx context.Context, cfg PartitionManagerConfig, parent string, created, dropped int, passErr error) {
+	arg := dbq.PartitionPassUpsertParams{
+		TableName:     parent,
+		Granularity:   partitionPassGranularity,
+		RetentionDays: int32(cfg.retentionFor(parent)),
+		Ahead:         int32(cfg.MonthsForward),
+		TickSeconds:   int32(cfg.TickInterval / time.Second),
+		EndedAt:       time.Now().UTC(),
+		Ok:            passErr == nil,
+		Created:       int32(created),
+		Dropped:       int32(dropped),
+	}
+	if passErr != nil {
+		msg := passErr.Error()
+		arg.Error = &msg
+	}
+	if err := dbq.New(m.pool).PartitionPassUpsert(ctx, arg); err != nil {
+		slog.Warn("partition manager: recording the pass failed", "parent", parent, "err", err)
+	}
+}
+
+// partitionNames is the names of parent's partitions.
+func (m *PartitionManager) partitionNames(ctx context.Context, parent string) (map[string]bool, error) {
+	rows, err := m.pool.Query(ctx, `
+		SELECT child.relname
+		FROM pg_inherits i
+		JOIN pg_class parent ON i.inhparent = parent.oid
+		JOIN pg_class child ON i.inhrelid = child.oid
+		WHERE parent.relname = $1`, parent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names[n] = true
+	}
+	return names, rows.Err()
 }
 
 // pruneEventTypesSeen removes the (type, client) pairs of msg_event_types_seen
@@ -372,7 +444,8 @@ func (m *PartitionManager) isPartitioned(ctx context.Context, parent string) (bo
 
 // ensureForward creates the current + next MonthsForward monthly partitions.
 // Uses CREATE TABLE IF NOT EXISTS … PARTITION OF (valid since PG 10), so it
-// is idempotent without a pre-check.
+// is idempotent without a pre-check. The count is of statements run, not of
+// partitions that were new; pass counts those.
 func (m *PartitionManager) ensureForward(ctx context.Context, parent string, now time.Time, monthsForward int) (int, error) {
 	created := 0
 	for offset := 0; offset <= monthsForward; offset++ {
@@ -393,8 +466,8 @@ func (m *PartitionManager) ensureForward(ctx context.Context, parent string, now
 
 // ensureBack creates the monthly partitions of parent from the month that holds the retention
 // cutoff (now - retentionDays) to the month before now: exactly the months dropOld keeps. Each is
-// CREATE TABLE IF NOT EXISTS, so a pass that finds them all creates nothing new; the count is of
-// statements run, as for ensureForward.
+// CREATE TABLE IF NOT EXISTS, so a pass that finds them all creates nothing new. The count is of
+// statements run; pass counts the partitions that are new.
 func (m *PartitionManager) ensureBack(ctx context.Context, parent string, now time.Time, retentionDays int) (int, error) {
 	cutoff := now.AddDate(0, 0, -retentionDays)
 	created := 0

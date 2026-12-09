@@ -112,6 +112,7 @@ var navigation = []navSection{
 		{label: "Audit Log", icon: "history", spa: "/platform/audit-log", ui: "/ui/audit-log", permission: "platform:admin:audit:view"},
 		{label: "Documentation", icon: "book-open", spa: "/platform/docs", ui: "/ui/platform/docs", scope: scopeAnchor},
 		{label: "Login Attempts", icon: "log-in", spa: "/platform/login-attempts", ui: "/ui/login-attempts", permission: "platform:admin:login-attempt:view"},
+		{label: "Partitions", icon: "database", ui: "/ui/partitions", scope: scopeAnchor},
 	}},
 	{label: "Messaging", icon: "inbox", entries: []navEntry{
 		{label: "Events", icon: "inbox", spa: "/events", ui: "/ui/events", permission: "platform:messaging:event:view"},

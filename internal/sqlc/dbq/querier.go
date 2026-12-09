@@ -730,6 +730,8 @@ type Querier interface {
 	// Every resource, or those of one application code.
 	OAuthResourceList(ctx context.Context, applicationCode *string) ([]OauthResource, error)
 	OAuthResourceUpsert(ctx context.Context, arg OAuthResourceUpsertParams) error
+	PartitionPassFindAll(ctx context.Context) ([]AppPartitionPass, error)
+	PartitionPassUpsert(ctx context.Context, arg PartitionPassUpsertParams) error
 	// Queries for msg_payloads, the payload table (docs/payload-offload-design.md,
 	// sections 3 and 9). Owned by internal/platform/shared/payloadstore. A row is
 	// inserted once and never updated, and always read by its primary key with

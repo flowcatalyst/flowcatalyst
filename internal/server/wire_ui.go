@@ -24,6 +24,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/partitioninfo"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
@@ -89,7 +90,8 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 			}
 			return ""
 		},
-		Push: pushConsole(pool, repos),
+		Partitions: partitioninfo.NewReader(pool),
+		Push:       pushConsole(pool, repos),
 		Usage: &pages.UsageConsole{
 			Quotas: usageops.Quotas{Quotas: usage.NewQuotaRepository(pool), Meters: meter.NewRepository(pool), Clients: repos.clientRepo},
 			UoW:    uow,

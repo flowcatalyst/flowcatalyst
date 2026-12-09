@@ -458,6 +458,21 @@ Per-projection batch-size precedence: per-projection env var >
 | `FC_STREAM_PARTITION_RETENTION_DAYS_SCHEDULED_JOBS` | `0` (default `30`) | — | `internal/server/envcfg.go` | Retention for `msg_scheduled_job_instances` + `msg_scheduled_job_instance_logs`. Monthly partitions ⇒ on-disk window floats between retention and retention+1 month. |
 | `FC_STREAM_PARTITION_TICK_HOURS` | `0` (default `24`) | — | `internal/server/envcfg.go` | Partition-manager tick cadence. |
 
+**Partitions page.** Platform → Partitions (`/ui/partitions`) lists every partitioned table of the
+platform database, read from the Postgres catalog: its partition key, the width of its partitions,
+how many it has and the dates they cover, the planner's row estimate and the size on disk. For the
+tables the partition manager keeps, it also shows the retention, the months created ahead and the
+result of the manager's last pass, which the manager records in `app_partition_passes` so the page
+shows the same settings from any process; `iam_login_attempts` and `fw_push_log` are kept elsewhere
+and show none. Each table has one of three coverage states. **OK**: the current period and the next
+one have a partition (or a DEFAULT partition takes whatever has none). **Next period missing**: the
+current period is covered but the next is not, so inserts will fail when it ends. **Current period
+missing**: no partition holds the present time and there is no DEFAULT partition, so inserts fail
+now. A partitioned index that is invalid or not attached on every partition also marks the table.
+Opening a row shows each partition (bounds, estimated rows, sizes, and the date the manager drops
+it) and the table's indexes. The page is read-only and for anchor users; it has no permission of its
+own.
+
 ### Metering
 
 See `docs/metering-spec.md`.

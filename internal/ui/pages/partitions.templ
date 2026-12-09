@@ -1,0 +1,344 @@
+package pages
+
+import (
+	"github.com/flowcatalyst/framework/go/ui/kit"
+	"strconv"
+)
+
+// partRowClick opens a row's drawer from anywhere on the row, through its View details link.
+const partRowClick = "const r = evt.target.closest('tr'); r && !evt.target.closest('a') && r.querySelector('a')?.click()"
+
+templ partitionsPage(v partitionsView) {
+	<div data-signals={ v.signals() }>
+		@listHeading("Partitions")
+		<p class="mb-3 text-sm text-muted-foreground">
+			The partitioned tables of the platform database, from the Postgres catalog. A table needs a partition for the current period, and for the next one before the current ends, or inserts into it fail.
+		</p>
+		<p class="mb-3 text-sm" data-testid="partitions-totals">
+			{ strconv.Itoa(v.Parents) } partitioned tables, { strconv.Itoa(v.Partitions) } partitions, { v.TotalSize } in total
+		</p>
+		if len(v.Attention) > 0 {
+			<div data-testid="partitions-callout">
+				if v.Danger {
+					@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "triangle-alert", Description: v.attentionText(), Class: "mb-3"})
+				} else {
+					@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Description: v.attentionText(), Class: "mb-3"})
+				}
+			</div>
+		}
+		<div class="fc-card-flush">
+			@partitionsTable(v)
+		</div>
+		@partitionsDrawer(v.Drawer)
+		@drawerAddress(partDrawerSig, partitionsPath)
+	</div>
+}
+
+templ partMuted(text string) {
+	if text != "" {
+		<span class="text-sm">{ text }</span>
+	} else {
+		<span class="text-muted-foreground">-</span>
+	}
+}
+
+templ partStatusTag(s partStatus) {
+	<span data-testid="partitions-status" data-status={ s.Label }>
+		@kit.Tag(kit.TagProps{Severity: s.Severity, Label: s.Label})
+	</span>
+}
+
+templ partPassCell(p *partPass) {
+	if p == nil {
+		<span class="text-muted-foreground">-</span>
+	} else {
+		<span class="text-sm">
+			@kit.LocalTime(kit.LocalTimeProps{At: p.At})
+		</span>
+		if !p.OK {
+			<span data-testid="partitions-pass-error" title={ p.Error }>
+				@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "Failed"})
+			</span>
+		}
+	}
+}
+
+templ partitionsTable(v partitionsView) {
+	@kit.Table(kit.TableProps{ID: "partitions-table", Dense: true, Class: "min-w-[64rem]"}) {
+		@kit.THead(kit.THeadProps{Caps: true}) {
+			@kit.TR(kit.TRProps{Static: true}) {
+				@kit.TH(kit.THProps{}) {
+					Table
+				}
+				@kit.TH(kit.THProps{}) {
+					Key
+				}
+				@kit.TH(kit.THProps{}) {
+					Granularity
+				}
+				@kit.TH(kit.THProps{}) {
+					Partitions
+				}
+				@kit.TH(kit.THProps{}) {
+					Covers (UTC)
+				}
+				@kit.TH(kit.THProps{}) {
+					Rows (est.)
+				}
+				@kit.TH(kit.THProps{}) {
+					Size
+				}
+				@kit.TH(kit.THProps{}) {
+					Retention
+				}
+				@kit.TH(kit.THProps{}) {
+					Last pass
+				}
+				@kit.TH(kit.THProps{}) {
+					Status
+				}
+				@kit.TH(kit.THProps{}) {
+					<span class="sr-only">Actions</span>
+				}
+			}
+		}
+		@kit.TBody(kit.TBodyProps{ID: "partitions-rows", Striped: true, Attrs: templ.Attributes{"data-on:click": partRowClick}}) {
+			if len(v.Rows) == 0 {
+				@kit.EmptyRow(kit.EmptyRowProps{Colspan: 11, Empty: kit.EmptyStateProps{Message: "No partitioned tables found", Status: true}})
+			}
+			for _, row := range v.Rows {
+				@kit.TR(kit.TRProps{Clickable: true, Attrs: templ.Attributes{"data-testid": "partitions-row", "data-table": row.Name}}) {
+					@kit.TD(kit.TDProps{}) {
+						<span class="font-mono text-sm">{ row.Name }</span>
+					}
+					@kit.TD(kit.TDProps{}) {
+						<span class="font-mono text-sm">{ row.Key }</span>
+					}
+					@kit.TD(kit.TDProps{}) {
+						@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: row.Granularity})
+					}
+					@kit.TD(kit.TDProps{}) {
+						{ strconv.Itoa(row.Partitions) }
+					}
+					@kit.TD(kit.TDProps{}) {
+						@partMuted(row.Covers)
+					}
+					@kit.TD(kit.TDProps{}) {
+						@partMuted(row.Rows)
+					}
+					@kit.TD(kit.TDProps{}) {
+						@partMuted(row.Size)
+					}
+					@kit.TD(kit.TDProps{}) {
+						@partRetention(row)
+					}
+					@kit.TD(kit.TDProps{}) {
+						@partPassCell(row.Pass)
+					}
+					@kit.TD(kit.TDProps{Class: "whitespace-normal!"}) {
+						@partStatusTag(row.Status)
+					}
+					@kit.RowActions(kit.RowActionsProps{ID: "partitions-" + row.Name + "-actions", RowLabel: row.Name, Actions: []kit.RowAction{
+						{Icon: "eye", Label: "View details", Href: row.Href, Attrs: templ.Attributes{"data-on:click__prevent": liveLink}},
+					}})
+				}
+			}
+		}
+	}
+}
+
+templ partRetention(row partRow) {
+	if row.Managed {
+		<span class="text-sm">{ row.Retention }, { row.Ahead } ahead</span>
+	} else {
+		<span class="text-sm text-muted-foreground">Not managed by the stream manager</span>
+	}
+}
+
+templ partitionsDrawer(d *partDetail) {
+	if d != nil {
+		@kit.Drawer(d.drawerProps()) {
+			@partDrawerBody(*d)
+		}
+	} else {
+		@kit.Drawer(kit.DrawerProps{ID: partDrawerID, Signal: partDrawerSig, Label: "Partitioned table", Size: kit.DrawerWide})
+	}
+}
+
+templ partDrawerContent(d partDetail) {
+	@kit.DrawerContent(d.drawerProps()) {
+		@partDrawerBody(d)
+	}
+}
+
+templ partDrawerBody(d partDetail) {
+	<div class="flex flex-col gap-4" data-testid="partitions-detail">
+		<div class="fc-detail-grid">
+			@kit.DetailField(kit.DetailFieldProps{Label: "Status"}) {
+				@partStatusTag(d.Status)
+			}
+			@kit.DetailField(kit.DetailFieldProps{Label: "Partition key"}) {
+				<span class="font-mono">{ d.KeyDef }</span>
+			}
+			@kit.DetailField(kit.DetailFieldProps{Label: "Granularity", Value: d.Granularity})
+			@kit.DetailField(kit.DetailFieldProps{Label: "Default partition"}) {
+				if d.HasDefault {
+					@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: "Yes"})
+				} else {
+					<span>No</span>
+				}
+			}
+			@kit.DetailField(kit.DetailFieldProps{Label: "Covers (UTC)", Value: d.Covers})
+			@kit.DetailField(kit.DetailFieldProps{Label: "Size", Value: d.Size})
+			if d.Managed {
+				@kit.DetailField(kit.DetailFieldProps{Label: "Retention", Value: d.Retention})
+				@kit.DetailField(kit.DetailFieldProps{Label: "Partitions created ahead", Value: d.Ahead})
+				@kit.DetailField(kit.DetailFieldProps{Label: "Manager runs every", Value: d.Tick})
+				@kit.DetailField(kit.DetailFieldProps{Label: "Last pass"}) {
+					@partPassCell(d.Pass)
+				}
+				@kit.DetailField(kit.DetailFieldProps{Label: "Last pass created / dropped", Value: strconv.Itoa(d.PassCreated) + " / " + strconv.Itoa(d.PassDropped)})
+				if d.Pass != nil && !d.Pass.OK {
+					@kit.DetailField(kit.DetailFieldProps{Label: "Last pass error", Span: true}) {
+						<span class="font-mono wrap-anywhere" data-testid="partitions-error">{ d.Pass.Error }</span>
+					}
+				}
+			} else {
+				@kit.DetailField(kit.DetailFieldProps{Label: "Retention", Value: "Not managed by the stream manager"})
+			}
+		</div>
+		<h3 class="text-sm font-semibold">Partitions</h3>
+		@kit.Table(kit.TableProps{ID: "partitions-detail-table", Dense: true, Class: "min-w-[44rem]"}) {
+			@kit.THead(kit.THeadProps{Caps: true}) {
+				@kit.TR(kit.TRProps{Static: true}) {
+					@kit.TH(kit.THProps{}) {
+						Partition
+					}
+					@kit.TH(kit.THProps{}) {
+						From
+					}
+					@kit.TH(kit.THProps{}) {
+						To
+					}
+					@kit.TH(kit.THProps{}) {
+						Position
+					}
+					@kit.TH(kit.THProps{}) {
+						Rows (est.)
+					}
+					@kit.TH(kit.THProps{}) {
+						Heap
+					}
+					@kit.TH(kit.THProps{}) {
+						Indexes
+					}
+					@kit.TH(kit.THProps{}) {
+						Total
+					}
+					@kit.TH(kit.THProps{}) {
+						Due to drop
+					}
+				}
+			}
+			@kit.TBody(kit.TBodyProps{ID: "partitions-detail-rows", Striped: true}) {
+				if len(d.PartList) == 0 {
+					@kit.EmptyRow(kit.EmptyRowProps{Colspan: 9, Empty: kit.EmptyStateProps{Message: "This table has no partitions", Status: true}})
+				}
+				for _, p := range d.PartList {
+					@kit.TR(kit.TRProps{Attrs: templ.Attributes{"data-testid": "partitions-partition-row"}}) {
+						@kit.TD(kit.TDProps{}) {
+							<span class="font-mono text-sm">{ p.Name }</span>
+							if p.Detach {
+								@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "Detach pending"})
+							}
+							if p.Sub {
+								@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: "Partitioned"})
+							}
+						}
+						@kit.TD(kit.TDProps{}) {
+							if p.From == "" && p.RawBound != "" {
+								<span class="font-mono text-sm wrap-anywhere" title="This bound is not a timestamp range">{ p.RawBound }</span>
+							} else {
+								@partMuted(p.From)
+							}
+						}
+						@kit.TD(kit.TDProps{}) {
+							@partMuted(p.To)
+						}
+						@kit.TD(kit.TDProps{}) {
+							@kit.Tag(kit.TagProps{Severity: p.Severity, Label: p.Position})
+						}
+						@kit.TD(kit.TDProps{}) {
+							@partMuted(p.Rows)
+						}
+						@kit.TD(kit.TDProps{}) {
+							@partMuted(p.Heap)
+						}
+						@kit.TD(kit.TDProps{}) {
+							@partMuted(p.Indexes)
+						}
+						@kit.TD(kit.TDProps{}) {
+							@partMuted(p.Total)
+						}
+						@kit.TD(kit.TDProps{}) {
+							@partMuted(p.Due)
+						}
+					}
+				}
+			}
+		}
+		<h3 class="text-sm font-semibold">Partitioned indexes</h3>
+		@kit.Table(kit.TableProps{ID: "partitions-index-table", Dense: true, Class: "min-w-[28rem]"}) {
+			@kit.THead(kit.THeadProps{Caps: true}) {
+				@kit.TR(kit.TRProps{Static: true}) {
+					@kit.TH(kit.THProps{}) {
+						Index
+					}
+					@kit.TH(kit.THProps{}) {
+						Valid
+					}
+					@kit.TH(kit.THProps{}) {
+						Attached
+					}
+				}
+			}
+			@kit.TBody(kit.TBodyProps{ID: "partitions-index-rows", Striped: true}) {
+				if len(d.Indexes) == 0 {
+					@kit.EmptyRow(kit.EmptyRowProps{Colspan: 3, Empty: kit.EmptyStateProps{Message: "This table has no partitioned indexes", Status: true}})
+				}
+				for _, ix := range d.Indexes {
+					@kit.TR(kit.TRProps{Attrs: templ.Attributes{"data-testid": "partitions-index-row", "data-ok": strconv.FormatBool(ix.OK)}}) {
+						@kit.TD(kit.TDProps{}) {
+							<span class="font-mono text-sm">{ ix.Name }</span>
+						}
+						@kit.TD(kit.TDProps{}) {
+							if ix.Valid {
+								@kit.Tag(kit.TagProps{Severity: kit.TagSuccess, Label: "Valid"})
+							} else {
+								@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "Invalid"})
+							}
+						}
+						@kit.TD(kit.TDProps{}) {
+							if ix.OK {
+								<span class="text-sm">{ ix.Attached }</span>
+							} else {
+								<span class="text-sm font-medium">{ ix.Attached }</span>
+							}
+						}
+					}
+				}
+			}
+		}
+		if len(d.ChildProblems) > 0 {
+			<h3 class="text-sm font-semibold">Partition indexes with a problem</h3>
+			<ul class="flex flex-col gap-1 text-sm" data-testid="partitions-child-problems">
+				for _, c := range d.ChildProblems {
+					<li>
+						<span class="font-mono">{ c.Index }</span> on <span class="font-mono">{ c.Partition }</span>:
+						{ childIndexProblem(c.Valid, c.Ready, c.Attached) }
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
