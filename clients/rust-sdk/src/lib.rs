@@ -47,4 +47,7 @@ pub mod sync;
 #[cfg(feature = "auth")]
 pub mod auth;
 
+#[cfg(feature = "filesign")]
+pub mod filesign;
+
 pub use tsid::{EntityType, Tsid};

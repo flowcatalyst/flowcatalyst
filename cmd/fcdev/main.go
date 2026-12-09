@@ -57,6 +57,7 @@ Invoking ` + "`fcdev`" + ` with no subcommand is identical to ` + "`fcdev start`
 	root.AddCommand(newMCPCmd())
 	root.AddCommand(newFnCmd())
 	root.AddCommand(newUpdatesCmd())
+	root.AddCommand(newFileSignCmd())
 	root.AddCommand(newIngestCmd())
 	root.AddCommand(newIngestorCmd())
 	root.AddCommand(newProfileCmd())

@@ -32,6 +32,8 @@ webhook = ["dep:sha2"]
 # OIDC: access-token claims, JWKS (RS256 and ML-DSA-65) and HS256 validation, the OAuth
 # authorization-code client (PKCE, refresh, revoke, introspect, userinfo).
 auth = ["client", "dep:jsonwebtoken", "dep:sha2", "dep:base64", "dep:ml-dsa"]
+# File signing verification: fc-file-sig/v1 (EdDSA, RS256, and opt-in ML-DSA-65 hybrid).
+filesign = ["dep:ed25519-dalek", "dep:jsonwebtoken", "dep:sha2", "dep:base64", "dep:ml-dsa"]
 
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
