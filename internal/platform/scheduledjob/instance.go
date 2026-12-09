@@ -10,7 +10,7 @@ import (
 // Terminal states: COMPLETED, FAILED, DELIVERY_FAILED. When the parent
 // job has TracksCompletion=false, DELIVERED is also terminal (the
 // consumer never acks completion). Non-terminal states feed the
-// "currently running" badge via HasActiveInstance.
+// "currently running" badge via Running.
 type InstanceStatus string
 
 const (

@@ -206,18 +206,20 @@ func (s *ScheduledJobsState) listJobs(w http.ResponseWriter, r *http.Request) {
 		httperror.Write(w, usecase.Internal("REPO", "application lookup failed", err))
 		return
 	}
-	out := make([]bffScheduledJobResponse, 0, len(rows))
+	visible := make([]*scheduledjob.ScheduledJob, 0, len(rows))
 	for i := range rows {
-		j := &rows[i]
-		if !canViewJob(ac, j) {
-			continue
+		if canViewJob(ac, &rows[i]) {
+			visible = append(visible, &rows[i])
 		}
-		active, err := s.Instances.HasActiveInstance(r.Context(), j.ID, j.TracksCompletion)
-		if err != nil {
-			httperror.Write(w, usecase.Internal("REPO", "has_active_instance failed", err))
-			return
-		}
-		out = append(out, toBffJob(j, clients, applications, active))
+	}
+	running, err := s.Instances.Running(r.Context(), visible...)
+	if err != nil {
+		httperror.Write(w, usecase.Internal("REPO", "running scheduled jobs lookup failed", err))
+		return
+	}
+	out := make([]bffScheduledJobResponse, 0, len(visible))
+	for _, j := range visible {
+		out = append(out, toBffJob(j, clients, applications, running[j.ID]))
 	}
 
 	writeJSON(w, http.StatusOK, bffPaginatedResponse{
@@ -256,12 +258,12 @@ func (s *ScheduledJobsState) getJob(w http.ResponseWriter, r *http.Request) {
 		httperror.Write(w, usecase.Internal("REPO", "application lookup failed", err))
 		return
 	}
-	active, err := s.Instances.HasActiveInstance(r.Context(), j.ID, j.TracksCompletion)
+	running, err := s.Instances.Running(r.Context(), j)
 	if err != nil {
-		httperror.Write(w, usecase.Internal("REPO", "has_active_instance failed", err))
+		httperror.Write(w, usecase.Internal("REPO", "running scheduled jobs lookup failed", err))
 		return
 	}
-	writeJSON(w, http.StatusOK, toBffJob(j, clients, applications, active))
+	writeJSON(w, http.StatusOK, toBffJob(j, clients, applications, running[j.ID]))
 }
 
 // GET /bff/scheduled-jobs/{id}/instances?status=&triggerKind=&from=&to=&page=&size=

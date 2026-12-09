@@ -97,8 +97,14 @@ func (f *fakeInstances) FindByID(_ context.Context, id string) (*scheduledjob.Sc
 	return nil, nil
 }
 
-func (f *fakeInstances) HasActiveInstance(_ context.Context, jobID string, _ bool) (bool, error) {
-	return jobID == "sj_1", nil
+func (f *fakeInstances) Running(_ context.Context, jobs ...*scheduledjob.ScheduledJob) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, j := range jobs {
+		if j.ID == "sj_1" {
+			out[j.ID] = true
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeInstances) ListLogs(_ context.Context, id string, _ int64) ([]scheduledjob.ScheduledJobInstanceLog, error) {

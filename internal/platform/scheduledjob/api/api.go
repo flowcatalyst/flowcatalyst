@@ -92,12 +92,16 @@ func (s *State) list(ctx context.Context, in *listInput) (*apicommon.Out[apicomm
 	if err != nil {
 		return nil, usecase.Internal("REPO", "find_with_filters failed", err)
 	}
+	listed := make([]*scheduledjob.ScheduledJob, len(rows))
+	for i := range rows {
+		listed[i] = &rows[i]
+	}
+	// One query for the page; the flag is left false if it fails.
+	running, _ := s.Instances.Running(ctx, listed...)
 	out := make([]ScheduledJobResponse, 0, len(rows))
 	for i := range rows {
 		resp := fromEntity(&rows[i])
-		if active, err := s.Instances.HasActiveInstance(ctx, rows[i].ID, rows[i].TracksCompletion); err == nil {
-			resp.HasActiveInstance = active
-		}
+		resp.HasActiveInstance = running[rows[i].ID]
 		out = append(out, resp)
 	}
 	page := apicommon.NewOffsetPage(out, in.PageIndex(), in.PageSizeVal(), total)
@@ -120,8 +124,8 @@ func (s *State) getByID(ctx context.Context, in *apicommon.IDInput) (*apicommon.
 		return nil, httperror.Forbidden("No access to this scheduled job")
 	}
 	resp := fromEntity(j)
-	if active, err := s.Instances.HasActiveInstance(ctx, j.ID, j.TracksCompletion); err == nil {
-		resp.HasActiveInstance = active
+	if running, err := s.Instances.Running(ctx, j); err == nil {
+		resp.HasActiveInstance = running[j.ID]
 	}
 	return &apicommon.Out[ScheduledJobResponse]{Body: resp}, nil
 }
@@ -276,8 +280,8 @@ func (s *State) getByCode(ctx context.Context, in *byCodeInput) (*apicommon.Out[
 		return nil, httperror.Forbidden("No access to this scheduled job")
 	}
 	resp := fromEntity(j)
-	if active, err := s.Instances.HasActiveInstance(ctx, j.ID, j.TracksCompletion); err == nil {
-		resp.HasActiveInstance = active
+	if running, err := s.Instances.Running(ctx, j); err == nil {
+		resp.HasActiveInstance = running[j.ID]
 	}
 	return &apicommon.Out[ScheduledJobResponse]{Body: resp}, nil
 }

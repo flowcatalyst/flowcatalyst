@@ -99,9 +99,9 @@ type ScheduledJobResponse struct {
 	CreatedBy           *string          `json:"createdBy,omitempty"`
 	UpdatedBy           *string          `json:"updatedBy,omitempty"`
 	Version             int32            `json:"version"`
-	// HasActiveInstance is true when any non-terminal instance
-	// (QUEUED/IN_FLIGHT/DELIVERED) currently exists for this job — drives the
-	// dashboard "currently running" badge.
+	// HasActiveInstance is true when the job's latest firing has not reached a
+	// terminal state (see scheduledjob.InstanceRepository.Running): the
+	// "currently running" badge.
 	HasActiveInstance bool `json:"hasActiveInstance"`
 }
 

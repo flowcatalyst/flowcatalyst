@@ -42,7 +42,7 @@ type ScheduledJobInstanceStore interface {
 	List(ctx context.Context, f scheduledjob.InstanceListFilters) ([]scheduledjob.ScheduledJobInstance, error)
 	Count(ctx context.Context, f scheduledjob.InstanceListFilters) (int64, error)
 	FindByID(ctx context.Context, id string) (*scheduledjob.ScheduledJobInstance, error)
-	HasActiveInstance(ctx context.Context, jobID string, tracksCompletion bool) (bool, error)
+	Running(ctx context.Context, jobs ...*scheduledjob.ScheduledJob) (map[string]bool, error)
 	ListLogs(ctx context.Context, instanceID string, limit int64) ([]scheduledjob.ScheduledJobInstanceLog, error)
 }
 
@@ -305,16 +305,19 @@ func (h *ScheduledJobs) listView(ctx context.Context, ac *auth.AuthContext, q li
 	if err != nil {
 		return sjView{}, err
 	}
+	visible := make([]*scheduledjob.ScheduledJob, 0, len(rows))
 	for i := range rows {
-		j := &rows[i]
-		if !canViewJob(ac, j) {
-			continue
+		if canViewJob(ac, &rows[i]) {
+			visible = append(visible, &rows[i])
 		}
-		running, err := h.Instances.HasActiveInstance(ctx, j.ID, j.TracksCompletion)
-		if err != nil {
-			return sjView{}, usecase.Internal("REPO", "has_active_instance failed", err)
-		}
-		v.Rows = append(v.Rows, toSjRow(j, names, running))
+	}
+	// One query for the page, not one per row.
+	running, err := h.Instances.Running(ctx, visible...)
+	if err != nil {
+		return sjView{}, usecase.Internal("REPO", "running scheduled jobs lookup failed", err)
+	}
+	for _, j := range visible {
+		v.Rows = append(v.Rows, toSjRow(j, names, running[j.ID]))
 	}
 	v.Page, v.Query = q.Page, q
 	return v, nil
@@ -487,10 +490,11 @@ func (h *ScheduledJobs) detailOf(ctx context.Context, ac *auth.AuthContext, j *s
 	if err != nil {
 		return sjDetail{}, err
 	}
-	running, err := h.Instances.HasActiveInstance(ctx, j.ID, j.TracksCompletion)
+	runningJobs, err := h.Instances.Running(ctx, j)
 	if err != nil {
-		return sjDetail{}, usecase.Internal("REPO", "has_active_instance failed", err)
+		return sjDetail{}, usecase.Internal("REPO", "running scheduled jobs lookup failed", err)
 	}
+	running := runningJobs[j.ID]
 	row := toSjRow(j, names, running)
 	d := sjDetail{
 		ID: j.ID, Code: j.Code, Name: j.Name, Description: deref(j.Description),

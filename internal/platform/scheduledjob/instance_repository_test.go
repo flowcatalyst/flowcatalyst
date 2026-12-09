@@ -5,6 +5,7 @@ package scheduledjob_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,79 +18,137 @@ import (
 
 func TestMain(m *testing.M) { testpg.RunMain(m) }
 
-// TestHasActiveInstance_DeliveredIsTerminalWhenNotTrackingCompletion covers a
-// real reported bug: a job that fires every minute and never tracks
-// completion showed a permanent "Running" badge in the UI. A DELIVERED
-// instance is only "active" for jobs that track completion (and haven't
-// completed yet) — for jobs that don't, DELIVERED is itself terminal, so an
-// old delivered instance must not keep the badge lit forever.
-func TestHasActiveInstance_DeliveredIsTerminalWhenNotTrackingCompletion(t *testing.T) {
+// runningJob creates a scheduled job and returns helpers to fire it and to ask
+// whether it is running.
+func runningJob(t *testing.T, code string, tracks bool) (jobID string, fire func() string, running func() bool) {
+	t.Helper()
 	ctx := context.Background()
 	pool := testpg.Pool(t)
 	jobs := scheduledjob.NewRepository(pool)
 	instances := scheduledjob.NewInstanceRepository(pool)
 	uow := testpg.NewUoW(t)
 	ec := testpg.TestEC()
-
 	created, err := usecaseop.Run(testpg.AnchorCtx(), uow, operations.CreateScheduledJob(jobs), operations.CreateCommand{
-		Code:             "sjinst-no-tracking",
-		Name:             "SJ Instance No Tracking",
-		Crons:            []string{"0 0 * * * *"},
-		TracksCompletion: false,
+		Code: code, Name: code, Crons: []string{"0 0 * * * *"}, TracksCompletion: tracks,
 	}, ec)
 	require.NoError(t, err)
-	jobID := created.ScheduledJobID
-
-	fired, err := usecaseop.Run(testpg.AnchorCtx(), uow, operations.FireNow(jobs, instances),
-		operations.FireNowCommand{ID: jobID}, ec)
-	require.NoError(t, err)
-	instanceID := fired.InstanceID
-
-	require.NoError(t, instances.MarkInFlight(ctx, instanceID))
-	require.NoError(t, instances.MarkDelivered(ctx, instanceID))
-
-	active, err := instances.HasActiveInstance(ctx, jobID, false)
-	require.NoError(t, err)
-	assert.False(t, active, "a delivered instance of a non-tracking job must not count as active")
+	jobID = created.ScheduledJobID
+	fire = func() string {
+		fired, err := usecaseop.Run(testpg.AnchorCtx(), uow, operations.FireNow(jobs, instances),
+			operations.FireNowCommand{ID: jobID}, ec)
+		require.NoError(t, err)
+		return fired.InstanceID
+	}
+	running = func() bool {
+		j, err := jobs.FindByID(ctx, jobID)
+		require.NoError(t, err)
+		got, err := instances.Running(ctx, j)
+		require.NoError(t, err)
+		return got[jobID]
+	}
+	return jobID, fire, running
 }
 
-// TestHasActiveInstance_DeliveredIsActiveUntilCompletedWhenTrackingCompletion
-// covers the other half: for a job that DOES track completion, a delivered
-// instance stays "active" until MarkComplete is called.
-func TestHasActiveInstance_DeliveredIsActiveUntilCompletedWhenTrackingCompletion(t *testing.T) {
+// A job that does not track completion showed a permanent "Running" badge: its
+// DELIVERED firing is terminal, so it is not running.
+func TestRunning_DeliveredIsTerminalWhenNotTrackingCompletion(t *testing.T) {
+	ctx := context.Background()
+	instances := scheduledjob.NewInstanceRepository(testpg.Pool(t))
+	_, fire, running := runningJob(t, "sjinst-no-tracking", false)
+	assert.False(t, running(), "a job that never fired is not running")
+
+	id := fire()
+	assert.True(t, running(), "a queued firing is running")
+	require.NoError(t, instances.MarkInFlight(ctx, id))
+	assert.True(t, running(), "an in-flight firing is running")
+	require.NoError(t, instances.MarkDelivered(ctx, id))
+	assert.False(t, running(), "a delivered firing of a non-tracking job is terminal")
+}
+
+// For a job that tracks completion, a delivered firing is running until its
+// completion arrives.
+func TestRunning_DeliveredIsRunningUntilCompletedWhenTrackingCompletion(t *testing.T) {
+	ctx := context.Background()
+	instances := scheduledjob.NewInstanceRepository(testpg.Pool(t))
+	_, fire, running := runningJob(t, "sjinst-tracking", true)
+
+	id := fire()
+	require.NoError(t, instances.MarkInFlight(ctx, id))
+	require.NoError(t, instances.MarkDelivered(ctx, id))
+	assert.True(t, running(), "a delivered firing of a tracking job is running until completed")
+
+	require.NoError(t, instances.MarkComplete(ctx, id, scheduledjob.InstanceStatusCompleted, nil, nil))
+	assert.False(t, running(), "a completed firing is not running")
+}
+
+// The reported fault: a firing whose completion never arrived (the receiver
+// restarted, the callback was lost) stays DELIVERED for good, and the badge
+// stayed lit although every later run completed. Only the latest firing
+// decides.
+func TestRunning_OnlyTheLatestFiringDecides(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	instances := scheduledjob.NewInstanceRepository(pool)
+	_, fire, running := runningJob(t, "sjinst-orphan", true)
+
+	orphan := fire()
+	require.NoError(t, instances.MarkInFlight(ctx, orphan))
+	require.NoError(t, instances.MarkDelivered(ctx, orphan))
+	_, err := pool.Exec(ctx, `UPDATE msg_scheduled_job_instances SET created_at = created_at - interval '2 seconds' WHERE id = $1`, orphan)
+	require.NoError(t, err)
+	require.True(t, running(), "the firing is the latest and waits for its completion")
+
+	latest := fire()
+	require.NoError(t, instances.MarkInFlight(ctx, latest))
+	require.NoError(t, instances.MarkDelivered(ctx, latest))
+	require.NoError(t, instances.MarkComplete(ctx, latest, scheduledjob.InstanceStatusCompleted, nil, nil))
+	assert.False(t, running(), "the latest firing completed, so the job is not running, whatever an earlier one says")
+
+	// And the other way round: an earlier completed firing does not hide a
+	// latest one that is still going.
+	again := fire()
+	require.NoError(t, instances.MarkInFlight(ctx, again))
+	assert.True(t, running())
+}
+
+// One call answers for a whole page of jobs, each by its own latest firing and
+// its own tracks-completion setting, and the lower bound taken from a job's
+// last_fired_at does not hide the firing of that slot.
+func TestRunning_AnswersForSeveralJobsAtOnce(t *testing.T) {
 	ctx := context.Background()
 	pool := testpg.Pool(t)
 	jobs := scheduledjob.NewRepository(pool)
 	instances := scheduledjob.NewInstanceRepository(pool)
-	uow := testpg.NewUoW(t)
-	ec := testpg.TestEC()
 
-	created, err := usecaseop.Run(testpg.AnchorCtx(), uow, operations.CreateScheduledJob(jobs), operations.CreateCommand{
-		Code:             "sjinst-tracking",
-		Name:             "SJ Instance Tracking",
-		Crons:            []string{"0 0 * * * *"},
-		TracksCompletion: true,
-	}, ec)
+	idle, _, _ := runningJob(t, "sjinst-batch-idle", true)
+	busy, fireBusy, _ := runningJob(t, "sjinst-batch-busy", true)
+	done, fireDone, _ := runningJob(t, "sjinst-batch-done", false)
+
+	b := fireBusy()
+	require.NoError(t, instances.MarkInFlight(ctx, b))
+	require.NoError(t, instances.MarkDelivered(ctx, b))
+	d := fireDone()
+	require.NoError(t, instances.MarkInFlight(ctx, d))
+	require.NoError(t, instances.MarkDelivered(ctx, d))
+	// The poller stamps last_fired_at with the slot it fired, which is at or
+	// before the firing's created_at.
+	var firedAt time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT created_at FROM msg_scheduled_job_instances WHERE id = $1`, b).Scan(&firedAt))
+	require.NoError(t, jobs.MarkFired(ctx, busy, firedAt))
+
+	var listed []*scheduledjob.ScheduledJob
+	for _, id := range []string{idle, busy, done} {
+		j, err := jobs.FindByID(ctx, id)
+		require.NoError(t, err)
+		listed = append(listed, j)
+	}
+	got, err := instances.Running(ctx, listed...)
 	require.NoError(t, err)
-	jobID := created.ScheduledJobID
+	assert.Equal(t, map[string]bool{busy: true}, got)
 
-	fired, err := usecaseop.Run(testpg.AnchorCtx(), uow, operations.FireNow(jobs, instances),
-		operations.FireNowCommand{ID: jobID}, ec)
+	none, err := instances.Running(ctx)
 	require.NoError(t, err)
-	instanceID := fired.InstanceID
-
-	require.NoError(t, instances.MarkInFlight(ctx, instanceID))
-	require.NoError(t, instances.MarkDelivered(ctx, instanceID))
-
-	active, err := instances.HasActiveInstance(ctx, jobID, true)
-	require.NoError(t, err)
-	assert.True(t, active, "a delivered instance of a tracking job must stay active until completed")
-
-	require.NoError(t, instances.MarkComplete(ctx, instanceID, scheduledjob.InstanceStatusCompleted, nil, nil))
-
-	active, err = instances.HasActiveInstance(ctx, jobID, true)
-	require.NoError(t, err)
-	assert.False(t, active, "a completed instance must no longer count as active")
+	assert.Empty(t, none)
 }
 
 // TestMarkDelivered_DoesNotRegressCompletedStatus covers the synchronous-runner
