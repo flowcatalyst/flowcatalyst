@@ -1368,6 +1368,15 @@ type MsgDispatchJobSearchKey struct {
 	JobID     string    `db:"job_id"`
 }
 
+type MsgDispatchJobValuesSeen struct {
+	Code           string      `db:"code"`
+	ClientID       string      `db:"client_id"`
+	SubscriptionID string      `db:"subscription_id"`
+	DispatchPoolID string      `db:"dispatch_pool_id"`
+	Kind           string      `db:"kind"`
+	LastSeenOn     pgtype.Date `db:"last_seen_on"`
+}
+
 type MsgDispatchJobsRead struct {
 	ID               string          `db:"id"`
 	ExternalID       *string         `db:"external_id"`
