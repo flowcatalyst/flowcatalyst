@@ -550,6 +550,9 @@ $result = $synchronizer->sync($definitions, SyncOptions::rolesOnly());
 // Sync only event types
 $result = $synchronizer->sync($definitions, SyncOptions::eventTypesOnly());
 
+// Sync only searchable keys
+$result = $synchronizer->sync($definitions, SyncOptions::searchableKeysOnly());
+
 // Custom options
 $options = new SyncOptions(
     removeUnlisted: true,
@@ -559,6 +562,36 @@ $options = new SyncOptions(
 );
 $result = $synchronizer->sync($definitions, $options);
 ```
+
+### Searchable keys
+
+Events and dispatch jobs carry key/value tags. The platform indexes only the keys an application
+declares searchable, so an operator can find a record by, say, `order = 124566` for a client. Declare
+them on the definition set; they sync right after event types
+(`POST /api/applications/{appCode}/searchable-keys/sync`):
+
+```php
+$result = $synchronizer->sync(
+    SyncDefinitionSet::forApplication('acme')
+        ->withSearchableKeys(['order', 'shipment'])   // or ->addSearchableKey('order')
+        ->withEventTypes([...]),
+    SyncOptions::withRemoveUnlisted(),
+);
+
+$result->searchableKeys; // ['created' => 1, 'updated' => 0, 'deleted' => 0, 'unchanged' => 1]
+```
+
+Rules the platform enforces: 1 to 100 characters, no leading or trailing space, at most 20 keys per
+application. A key listed twice is sent once. With `removeUnlisted` the keys a sync created that are not in
+the list are removed; keys declared in the console never are. `SyncOptions(syncSearchableKeys: false)` turns
+the category off (it defaults to on, and is skipped when the set declares no keys). A refusal (for example
+more than 20 keys) lands in `$result->searchableKeys['error']` and `$result->getErrors()['searchableKeys']`,
+as an event-types failure does. Searchable keys have no attribute: declare them on the set. The
+`flowcatalyst:sync` command syncs only what the scan finds, so it never sends keys.
+
+> Only declare keys whose values identify one record or a handful, such as an order number or a
+> shipment id. Do not declare short codes that repeat (a daily counter, a status): look up the full id
+> first. A key is searchable from the moment it is declared; earlier records are not indexed.
 
 ### Multi-Application Sync
 

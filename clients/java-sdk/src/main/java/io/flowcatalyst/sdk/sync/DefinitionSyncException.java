@@ -121,6 +121,7 @@ public final class DefinitionSyncException extends FlowCatalystException {
         describeIfFailed(failures, applicationCode, "openapi", result.openapi());
         describeIfFailed(failures, applicationCode, "docs", result.docs());
         describeIfFailed(failures, applicationCode, "push", result.push());
+        describeIfFailed(failures, applicationCode, "searchableKeys", result.searchableKeys());
         return failures;
     }
 

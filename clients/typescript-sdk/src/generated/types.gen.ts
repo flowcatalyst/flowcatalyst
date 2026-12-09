@@ -7380,6 +7380,43 @@ export type SyncScheduledJobsResultResponse = {
     updated: Array<string>;
 };
 
+export type SyncSearchableKeysRequest = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The searchable keys: each 1 to 100 characters with no leading or trailing space; at most 20 per application counting those declared in the console; a key listed twice is one key
+     */
+    keys: Array<string>;
+    [key: string]: unknown | string | Array<string> | undefined;
+};
+
+export type SyncSearchableKeysResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    applicationCode: string;
+    created: number;
+    /**
+     * Keys removed (removeUnlisted)
+     */
+    deleted: number;
+    /**
+     * The listed keys, each once, in payload order
+     */
+    syncedCodes: Array<string>;
+    /**
+     * Listed keys that were already declared
+     */
+    unchanged: number;
+    /**
+     * Always 0: a key has nothing to update
+     */
+    updated: number;
+};
+
 export type SyncSubscriptionEventTypeRequest = {
     eventTypeCode: string;
     /**
@@ -12423,6 +12460,35 @@ export type SyncScheduledJobsResultResponseWritable = {
     updated: Array<string>;
 };
 
+export type SyncSearchableKeysRequestWritable = {
+    /**
+     * The searchable keys: each 1 to 100 characters with no leading or trailing space; at most 20 per application counting those declared in the console; a key listed twice is one key
+     */
+    keys: Array<string>;
+    [key: string]: unknown | Array<string>;
+};
+
+export type SyncSearchableKeysResponseWritable = {
+    applicationCode: string;
+    created: number;
+    /**
+     * Keys removed (removeUnlisted)
+     */
+    deleted: number;
+    /**
+     * The listed keys, each once, in payload order
+     */
+    syncedCodes: Array<string>;
+    /**
+     * Listed keys that were already declared
+     */
+    unchanged: number;
+    /**
+     * Always 0: a key has nothing to update
+     */
+    updated: number;
+};
+
 export type SyncSubscriptionsRequestWritable = {
     clientId?: string;
     subscriptions: Array<SyncSubscriptionInputRequest>;
@@ -14719,6 +14785,41 @@ export type SyncScheduledJobsResponses = {
 };
 
 export type SyncScheduledJobsResponse = SyncScheduledJobsResponses[keyof SyncScheduledJobsResponses];
+
+export type SyncSearchableKeysData = {
+    body: SyncSearchableKeysRequestWritable;
+    path: {
+        /**
+         * Application code
+         */
+        appCode: string;
+    };
+    query?: {
+        /**
+         * Remove the keys this application's sync created (source API) that are not in the list; keys declared in the console are never removed
+         */
+        removeUnlisted?: boolean;
+    };
+    url: '/api/applications/{appCode}/searchable-keys/sync';
+};
+
+export type SyncSearchableKeysErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type SyncSearchableKeysError = SyncSearchableKeysErrors[keyof SyncSearchableKeysErrors];
+
+export type SyncSearchableKeysResponses = {
+    /**
+     * OK
+     */
+    200: SyncSearchableKeysResponse;
+};
+
+export type SyncSearchableKeysResponse2 = SyncSearchableKeysResponses[keyof SyncSearchableKeysResponses];
 
 export type SyncSubscriptionsData = {
     body: SyncSubscriptionsRequestWritable;

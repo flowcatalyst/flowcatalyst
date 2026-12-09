@@ -56,6 +56,8 @@ export interface SyncOptions {
 	 */
 	skipRoles?: boolean;
 	skipEventTypes?: boolean;
+	/** Skip the searchable-keys sync even if the set declares keys. */
+	skipSearchableKeys?: boolean;
 	skipConnections?: boolean;
 	skipSubscriptions?: boolean;
 	skipDispatchPools?: boolean;
@@ -199,6 +201,7 @@ function pruneEmptyCategories(set: DefinitionSet): DefinitionSet {
 	if (set.roles && set.roles.length > 0) pruned.roles = set.roles;
 	if (set.permissions && set.permissions.length > 0) pruned.permissions = set.permissions;
 	if (set.eventTypes && set.eventTypes.length > 0) pruned.eventTypes = set.eventTypes;
+	if (set.searchableKeys && set.searchableKeys.length > 0) pruned.searchableKeys = set.searchableKeys;
 	if (set.connections && set.connections.length > 0) pruned.connections = set.connections;
 	if (set.subscriptions && set.subscriptions.length > 0) pruned.subscriptions = set.subscriptions;
 	if (set.dispatchPools && set.dispatchPools.length > 0) pruned.dispatchPools = set.dispatchPools;
@@ -253,6 +256,7 @@ function mergeDefinitionSets(sets: DefinitionSet[]): DefinitionSet {
 	const roles: RoleDefinition[] = [];
 	const permissions: NonNullable<DefinitionSet["permissions"]> = [];
 	const eventTypes: EventTypeDefinition[] = [];
+	const searchableKeys = new Set<string>();
 	const connections: ConnectionDefinition[] = [];
 	const subscriptions: InternalSubscriptionRow[] = [];
 	const dispatchPools: DispatchPoolDefinition[] = [];
@@ -266,6 +270,7 @@ function mergeDefinitionSets(sets: DefinitionSet[]): DefinitionSet {
 		roles.push(...(set.roles ?? []));
 		permissions.push(...(set.permissions ?? []));
 		eventTypes.push(...(set.eventTypes ?? []));
+		for (const key of set.searchableKeys ?? []) searchableKeys.add(key);
 		dispatchPools.push(...(set.dispatchPools ?? []));
 		principals.push(...(set.principals ?? []));
 		processes.push(...(set.processes ?? []));
@@ -309,6 +314,7 @@ function mergeDefinitionSets(sets: DefinitionSet[]): DefinitionSet {
 		roles,
 		permissions,
 		eventTypes,
+		searchableKeys: [...searchableKeys],
 		connections,
 		subscriptions,
 		dispatchPools,
@@ -329,6 +335,7 @@ function mergeDefinitionSets(sets: DefinitionSet[]): DefinitionSet {
 const SYNC_RESULT_CATEGORY_KEYS = [
 	"roles",
 	"eventTypes",
+	"searchableKeys",
 	"connections",
 	"subscriptions",
 	"dispatchPools",
@@ -429,6 +436,16 @@ export class DefinitionSynchronizer {
 						set.eventTypes,
 						removeUnlisted,
 					);
+		const searchableKeysStep: () => ResultAsync<MaybeCategoryResult, SdkError> = () =>
+			options.skipSearchableKeys ||
+			!set.searchableKeys ||
+			set.searchableKeys.length === 0
+				? okAsync<MaybeCategoryResult>(SKIPPED)
+				: this.syncSearchableKeys(
+						set.applicationCode,
+						[...new Set(set.searchableKeys)],
+						removeUnlisted,
+					);
 		const connectionsAndSubscriptionsStep: () => ResultAsync<
 			{ connections: MaybeCategoryResult; subscriptions: MaybeCategoryResult },
 			SdkError
@@ -484,6 +501,12 @@ export class DefinitionSynchronizer {
 		return rolesStep()
 			.andThen((roles) =>
 				eventTypesStep().map((eventTypes) => ({ roles, eventTypes })),
+			)
+			.andThen((acc) =>
+				searchableKeysStep().map((searchableKeys) => ({
+					...acc,
+					searchableKeys,
+				})),
 			)
 			// Dispatch pools BEFORE connections/subscriptions: the platform
 			// silently ignores a subscription's dispatchPoolCode it cannot
@@ -756,6 +779,19 @@ export class DefinitionSynchronizer {
 			applicationCode,
 			"event-types",
 			{ eventTypes },
+			removeUnlisted,
+		);
+	}
+
+	private syncSearchableKeys(
+		applicationCode: string,
+		keys: string[],
+		removeUnlisted: boolean,
+	): ResultAsync<CategorySyncResult, SdkError> {
+		return this.post(
+			applicationCode,
+			"searchable-keys",
+			{ keys },
 			removeUnlisted,
 		);
 	}

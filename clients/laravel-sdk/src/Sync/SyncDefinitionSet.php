@@ -55,6 +55,14 @@ final class SyncDefinitionSet
     /** @var array<EventTypeDefinition|array<string, mixed>> */
     private array $eventTypes = [];
 
+    /**
+     * Searchable keys: the event / dispatch-job tag keys the platform indexes
+     * for this application. Plain strings; duplicates collapse.
+     *
+     * @var list<string>
+     */
+    private array $searchableKeys = [];
+
     /** @var array<SubscriptionDefinition|array<string, mixed>> */
     private array $subscriptions = [];
 
@@ -207,6 +215,7 @@ final class SyncDefinitionSet
         $clone->roles = [...$this->getRoles(), ...$other->getRoles()];
         $clone->permissions = [...$this->getPermissions(), ...$other->getPermissions()];
         $clone->eventTypes = [...$this->getEventTypes(), ...$other->getEventTypes()];
+        $clone->searchableKeys = self::uniqueKeys([...$this->searchableKeys, ...$other->searchableKeys]);
         $clone->dispatchPools = [...$this->getDispatchPools(), ...$other->getDispatchPools()];
         $clone->principals = [...$this->getPrincipals(), ...$other->getPrincipals()];
         $clone->processes = [...$this->getProcesses(), ...$other->getProcesses()];
@@ -333,6 +342,38 @@ final class SyncDefinitionSet
         $clone = clone $this;
         $clone->eventTypes = [...$this->eventTypes, $eventType];
         return $clone;
+    }
+
+    /**
+     * Set the application's searchable keys (replaces any set before).
+     * Duplicates collapse, first occurrence kept.
+     *
+     * @param array<string> $keys
+     */
+    public function withSearchableKeys(array $keys): self
+    {
+        $clone = clone $this;
+        $clone->searchableKeys = self::uniqueKeys($keys);
+        return $clone;
+    }
+
+    /**
+     * Add a single searchable key to the definition set.
+     */
+    public function addSearchableKey(string $key): self
+    {
+        $clone = clone $this;
+        $clone->searchableKeys = self::uniqueKeys([...$this->searchableKeys, $key]);
+        return $clone;
+    }
+
+    /**
+     * @param array<string> $keys
+     * @return list<string>
+     */
+    private static function uniqueKeys(array $keys): array
+    {
+        return array_values(array_unique(array_map('strval', $keys)));
     }
 
     /**
@@ -483,6 +524,16 @@ final class SyncDefinitionSet
             fn($et) => $et instanceof EventTypeDefinition ? $et->toArray() : $et,
             $this->eventTypes
         );
+    }
+
+    /**
+     * The searchable keys, each once.
+     *
+     * @return list<string>
+     */
+    public function getSearchableKeys(): array
+    {
+        return $this->searchableKeys;
     }
 
     /**
@@ -711,6 +762,14 @@ final class SyncDefinitionSet
     }
 
     /**
+     * Check if there are any searchable keys to sync.
+     */
+    public function hasSearchableKeys(): bool
+    {
+        return $this->searchableKeys !== [];
+    }
+
+    /**
      * Check if there are any subscriptions to sync.
      */
     public function hasSubscriptions(): bool
@@ -734,6 +793,7 @@ final class SyncDefinitionSet
         return !$this->hasRoles()
             && !$this->hasPermissions()
             && !$this->hasEventTypes()
+            && !$this->hasSearchableKeys()
             && !$this->hasSubscriptions()
             && !$this->hasConnections()
             && !$this->hasDispatchPools()

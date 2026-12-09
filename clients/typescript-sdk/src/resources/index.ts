@@ -5,6 +5,7 @@
  */
 
 export { EventTypesResource } from "./event-types.js";
+export { SearchableKeysResource } from "./searchable-keys.js";
 export { ProcessesResource } from "./processes.js";
 export { SubscriptionsResource } from "./subscriptions.js";
 export { DispatchPoolsResource } from "./dispatch-pools.js";

@@ -98,6 +98,7 @@ export {
 // Resource classes
 export {
 	EventTypesResource,
+	SearchableKeysResource,
 	SubscriptionsResource,
 	DispatchPoolsResource,
 	ConnectionsResource,

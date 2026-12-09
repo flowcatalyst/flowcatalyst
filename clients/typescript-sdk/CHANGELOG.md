@@ -14,6 +14,12 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   clear; protect the table/keyspace accordingly.
 
 ### Added
+- Searchable keys in the definition sync: `defineApplication(...).withSearchableKeys(["order", "shipment"])`
+  declares the tag keys the platform indexes; the sync posts them to
+  `/api/applications/{appCode}/searchable-keys/sync` right after event types
+  (honouring `removeUnlisted`; `skipSearchableKeys` opts out), the result gains
+  `searchableKeys`, and `client.searchableKeys().sync(...)` is the resource call.
+  Keys listed twice are sent once.
 - `CreateDispatchJobDto.of(code, targetUrl)`: the framework write-path entry
   point the shared outbox conformance vector pins (kind `TASK`, source = the
   code's application segment, payload `{}` as `application/json`, `dataOnly`

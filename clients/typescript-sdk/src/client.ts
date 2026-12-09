@@ -20,6 +20,7 @@ import {
 // Re-export resource classes
 import { AuditLogsResource } from "./resources/audit-logs.js";
 import { EventTypesResource } from "./resources/event-types.js";
+import { SearchableKeysResource } from "./resources/searchable-keys.js";
 import { ProcessesResource } from "./resources/processes.js";
 import { SubscriptionsResource } from "./resources/subscriptions.js";
 import { DispatchPoolsResource } from "./resources/dispatch-pools.js";
@@ -201,6 +202,7 @@ export class FlowCatalystClient {
 
 	// Lazy-loaded resource instances
 	private _eventTypes?: EventTypesResource;
+	private _searchableKeys?: SearchableKeysResource;
 	private _processes?: ProcessesResource;
 	private _subscriptions?: SubscriptionsResource;
 	private _dispatchPools?: DispatchPoolsResource;
@@ -268,6 +270,11 @@ export class FlowCatalystClient {
 	/** Event Types resource */
 	eventTypes(): EventTypesResource {
 		return (this._eventTypes ??= new EventTypesResource(this));
+	}
+
+	/** Searchable keys resource */
+	searchableKeys(): SearchableKeysResource {
+		return (this._searchableKeys ??= new SearchableKeysResource(this));
 	}
 
 	/** Processes resource (workflow documentation / Mermaid diagrams) */

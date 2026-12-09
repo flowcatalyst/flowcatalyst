@@ -18,6 +18,7 @@ import (
 //
 //  1. roles
 //  2. event types
+//     (then searchable keys)
 //  3. dispatch pools (before subscriptions: the platform drops a
 //     subscription's unresolvable dispatchPoolCode)
 //  4. connections
@@ -53,6 +54,9 @@ func (s *Synchronizer) Sync(ctx context.Context, set *DefinitionSet, opts Option
 	}
 	if opts.SyncEventTypes && len(set.EventTypes) > 0 {
 		out.EventTypes = s.runEventTypes(ctx, app, set.EventTypes, remove)
+	}
+	if opts.SyncSearchableKeys && len(set.SearchableKeys) > 0 {
+		out.SearchableKeys = s.runSearchableKeys(ctx, app, set.SearchableKeys, remove)
 	}
 	if opts.SyncDispatchPools && len(set.DispatchPools) > 0 {
 		out.DispatchPools = s.runDispatchPools(ctx, app, set.DispatchPools, remove)
@@ -125,6 +129,22 @@ func (s *Synchronizer) runEventTypes(ctx context.Context, app string, defs []Eve
 		})
 	}
 	res, err := s.client.EventTypes().Sync(ctx, app, &client.SyncEventTypesRequest{EventTypes: items}, removeUnlisted)
+	return toCategoryResult(res, err)
+}
+
+func (s *Synchronizer) runSearchableKeys(ctx context.Context, app string, keys []string, removeUnlisted bool) *CategoryResult {
+	// Collapse duplicates here too, so a set built by hand (the field is
+	// exported) sends each key once.
+	seen := make(map[string]struct{}, len(keys))
+	uniq := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		uniq = append(uniq, k)
+	}
+	res, err := s.client.SearchableKeys().Sync(ctx, app, &client.SyncSearchableKeysRequest{Keys: uniq}, removeUnlisted)
 	return toCategoryResult(res, err)
 }
 

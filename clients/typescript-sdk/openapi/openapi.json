@@ -18988,6 +18988,87 @@
         ],
         "type": "object"
       },
+      "SyncSearchableKeysRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SyncSearchableKeysRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "keys": {
+            "description": "The searchable keys: each 1 to 100 characters with no leading or trailing space; at most 20 per application counting those declared in the console; a key listed twice is one key",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
+      "SyncSearchableKeysResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/SyncSearchableKeysResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "applicationCode": {
+            "type": "string"
+          },
+          "created": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "deleted": {
+            "description": "Keys removed (removeUnlisted)",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "syncedCodes": {
+            "description": "The listed keys, each once, in payload order",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "Listed keys that were already declared",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "updated": {
+            "description": "Always 0: a key has nothing to update",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "applicationCode",
+          "created",
+          "updated",
+          "deleted",
+          "unchanged",
+          "syncedCodes"
+        ],
+        "type": "object"
+      },
       "SyncSubscriptionEventTypeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -24216,6 +24297,69 @@
           }
         },
         "summary": "Sync scheduled jobs (SDK self-registration)",
+        "tags": [
+          "sdk-sync"
+        ]
+      }
+    },
+    "/api/applications/{appCode}/searchable-keys/sync": {
+      "post": {
+        "operationId": "syncSearchableKeys",
+        "parameters": [
+          {
+            "description": "Application code",
+            "in": "path",
+            "name": "appCode",
+            "required": true,
+            "schema": {
+              "description": "Application code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remove the keys this application's sync created (source API) that are not in the list; keys declared in the console are never removed",
+            "explode": false,
+            "in": "query",
+            "name": "removeUnlisted",
+            "schema": {
+              "description": "Remove the keys this application's sync created (source API) that are not in the list; keys declared in the console are never removed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncSearchableKeysRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncSearchableKeysResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sync an application's searchable keys (SDK self-registration; with removeUnlisted the keys a sync created are removed when unlisted, keys declared in the console never)",
         "tags": [
           "sdk-sync"
         ]

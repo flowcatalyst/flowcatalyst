@@ -720,6 +720,20 @@ class Client extends \FlowCatalyst\Generated\Runtime\Client\Client
     }
     /**
      * @param string $appCode Application code
+     * @param null|\FlowCatalyst\Generated\Model\SyncSearchableKeysRequest $requestBody
+     * @param array{
+     *    "removeUnlisted"?: bool, //Remove the keys this application's sync created (source API) that are not in the list; keys declared in the console are never removed
+     * } $queryParameters
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\SyncSearchableKeysResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function syncSearchableKeys(string $appCode, ?\FlowCatalyst\Generated\Model\SyncSearchableKeysRequest $requestBody = null, array $queryParameters = [], string $fetch = self::FETCH_OBJECT)
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\SyncSearchableKeys($appCode, $requestBody, $queryParameters), $fetch);
+    }
+    /**
+     * @param string $appCode Application code
      * @param null|\FlowCatalyst\Generated\Model\SyncSubscriptionsRequest $requestBody
      * @param array{
      *    "removeUnlisted"?: bool, //Remove API/CODE subscriptions not in the list

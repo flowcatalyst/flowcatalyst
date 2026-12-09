@@ -624,6 +624,7 @@ public final class Definitions {
         private final List<Role> roles = new ArrayList<>();
         private final List<Permission> permissions = new ArrayList<>();
         private final List<EventType> eventTypes = new ArrayList<>();
+        private final java.util.Set<String> searchableKeys = new java.util.LinkedHashSet<>();
         private final List<Subscription> subscriptions = new ArrayList<>();
         private final List<Connection> connections = new ArrayList<>();
         private final List<DispatchPool> dispatchPools = new ArrayList<>();
@@ -710,6 +711,24 @@ public final class Definitions {
 
         public DefinitionSet withEventTypes(List<EventType> eventTypes) {
             this.eventTypes.addAll(eventTypes);
+            return this;
+        }
+
+        /**
+         * Declare searchable keys: the key names of the key/value tags on events and dispatch
+         * jobs that the platform indexes, so an operator can find a record by, say,
+         * {@code order = 124566}. A key listed twice is one key. Sent after the event types.
+         *
+         * <p>Only declare keys whose values identify one record or a handful, such as an order
+         * number or a shipment id. Do not declare short codes that repeat (a daily counter, a
+         * status): look up the full id first. A key is searchable from the moment it is
+         * declared; earlier records are not indexed.
+         *
+         * <p>The platform enforces 1 to 100 characters, no leading or trailing space, and at
+         * most 20 keys per application.
+         */
+        public DefinitionSet withSearchableKeys(List<String> keys) {
+            this.searchableKeys.addAll(keys);
             return this;
         }
 
@@ -853,6 +872,11 @@ public final class Definitions {
 
         public List<EventType> eventTypes() {
             return eventTypes;
+        }
+
+        /** The declared searchable keys, each once, in declaration order. */
+        public List<String> searchableKeys() {
+            return List.copyOf(searchableKeys);
         }
 
         public List<Subscription> subscriptions() {

@@ -14,6 +14,8 @@ export interface CategorySyncResult {
 	created: number;
 	updated: number;
 	deleted: number;
+	/** Listed rows that already existed (reported by the searchable-keys sync). */
+	unchanged?: number;
 	syncedCodes: string[];
 	/**
 	 * Set when this category could not be fully synced without aborting
@@ -37,6 +39,8 @@ export interface SyncResult {
 	applicationCode: string;
 	roles: MaybeCategoryResult;
 	eventTypes: MaybeCategoryResult;
+	/** Synced right after event types; skipped when the set declares no keys. */
+	searchableKeys: MaybeCategoryResult;
 	/** Always synced before `subscriptions` — see `DefinitionSet.connections`. */
 	connections: MaybeCategoryResult;
 	subscriptions: MaybeCategoryResult;

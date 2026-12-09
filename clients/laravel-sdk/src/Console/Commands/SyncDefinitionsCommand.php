@@ -89,6 +89,7 @@ class SyncDefinitionsCommand extends Command
             syncScheduledJobs: $syncAll || $this->option('scheduled-jobs'),
             syncOpenapi: $syncAll || $this->option('openapi'),
             syncPush: $syncAll || $this->option('push'),
+            syncSearchableKeys: $syncAll,
         );
 
         // Partition cached definitions into per-application buckets, so one
@@ -579,6 +580,12 @@ class SyncDefinitionsCommand extends Command
                     $result->eventTypes['created'] ?? 0,
                     $result->eventTypes['updated'] ?? 0,
                     $result->eventTypes['deleted'] ?? 0,
+                ],
+                [
+                    'Searchable Keys',
+                    $result->searchableKeys['created'] ?? 0,
+                    $result->searchableKeys['updated'] ?? 0,
+                    $result->searchableKeys['deleted'] ?? 0,
                 ],
                 [
                     'Connections',

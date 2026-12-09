@@ -12,34 +12,36 @@ package sync
 // SyncX flags are per-category skip switches. Empty categories on the
 // DefinitionSet are also implicitly skipped regardless of these flags.
 type Options struct {
-	RemoveUnlisted    bool
-	SyncRoles         bool
-	SyncEventTypes    bool
-	SyncDispatchPools bool
-	SyncConnections   bool
-	SyncSubscriptions bool
-	SyncProcesses     bool
-	SyncScheduledJobs bool
-	SyncPrincipals    bool
-	SyncOpenAPI       bool
-	SyncDocs          bool
-	SyncFlags         bool
+	RemoveUnlisted     bool
+	SyncRoles          bool
+	SyncEventTypes     bool
+	SyncSearchableKeys bool
+	SyncDispatchPools  bool
+	SyncConnections    bool
+	SyncSubscriptions  bool
+	SyncProcesses      bool
+	SyncScheduledJobs  bool
+	SyncPrincipals     bool
+	SyncOpenAPI        bool
+	SyncDocs           bool
+	SyncFlags          bool
 }
 
 // DefaultOptions enables every category, RemoveUnlisted=false.
 func DefaultOptions() Options {
 	return Options{
-		SyncRoles:         true,
-		SyncEventTypes:    true,
-		SyncDispatchPools: true,
-		SyncConnections:   true,
-		SyncSubscriptions: true,
-		SyncProcesses:     true,
-		SyncScheduledJobs: true,
-		SyncPrincipals:    true,
-		SyncOpenAPI:       true,
-		SyncDocs:          true,
-		SyncFlags:         true,
+		SyncRoles:          true,
+		SyncEventTypes:     true,
+		SyncSearchableKeys: true,
+		SyncDispatchPools:  true,
+		SyncConnections:    true,
+		SyncSubscriptions:  true,
+		SyncProcesses:      true,
+		SyncScheduledJobs:  true,
+		SyncPrincipals:     true,
+		SyncOpenAPI:        true,
+		SyncDocs:           true,
+		SyncFlags:          true,
 	}
 }
 
@@ -59,6 +61,9 @@ func RolesOnly() Options { return Options{SyncRoles: true} }
 
 // EventTypesOnly returns Options enabling only the event types category.
 func EventTypesOnly() Options { return Options{SyncEventTypes: true} }
+
+// SearchableKeysOnly returns Options enabling only the searchable keys category.
+func SearchableKeysOnly() Options { return Options{SyncSearchableKeys: true} }
 
 // SubscriptionsOnly returns Options enabling only the subscriptions category.
 func SubscriptionsOnly() Options { return Options{SyncSubscriptions: true} }

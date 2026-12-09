@@ -57,6 +57,7 @@ When you call `client.definitions().sync(...)`, categories are processed in this
 
 1. **Roles** (so principals can reference them)
 2. **Event types** (so subscriptions can bind to them)
+   - **Searchable keys** (right after event types)
 3. **Connections** (so subscriptions can bind to them)
 4. **Subscriptions** (depend on event types, connections, and dispatch pools)
 5. **Dispatch pools**
@@ -222,6 +223,34 @@ This is a deliberate limitation — schemas often evolve separately from the lis
 ### Code sourcing
 
 Event types sync'd this way are tagged with `source: "SDK"` on the platform, distinguishing them from admin-UI-created ones. When `removeUnlisted: true`, only SDK-sourced event types are candidates for removal — admin-UI ones are always safe.
+
+---
+
+## Searchable keys
+
+Events and dispatch jobs carry key/value tags. The platform indexes only the
+keys an application declares searchable, so an operator can find a record by,
+say, `order = 124566` for a client. Declare them on the definition set:
+
+```ts
+const definitions = defineApplication("acme")
+	.withSearchableKeys(["order", "shipment"])
+	.build();
+
+await client.definitions().sync(definitions, { removeUnlisted: true });
+```
+
+The keys are posted to `POST /api/applications/{appCode}/searchable-keys/sync`
+right after event types; a key listed twice is sent once, and an empty list (or
+`skipSearchableKeys: true`) makes no request. With `removeUnlisted`, keys a
+previous sync created that are no longer listed are removed; keys declared in
+the console are never removed. The platform enforces 1 to 100 characters per key,
+no leading or trailing space, and at most 20 keys per application. The result
+carries a `searchableKeys` category with the platform's counts
+(`created`, `unchanged`, `deleted`, `syncedCodes`). A failing response is an
+ordinary failure of this step, exactly like a failing event-types step.
+
+Only declare keys whose values identify one record or a handful, such as an order number or a shipment id. Do not declare short codes that repeat (a daily counter, a status): look up the full id first. A key is searchable from the moment it is declared; earlier records are not indexed.
 
 ---
 
@@ -569,7 +598,7 @@ await client.definitions().sync(definitions, {
 });
 ```
 
-Per-category skip flags (`skipRoles`, `skipEventTypes`, `skipConnections`, `skipSubscriptions`, `skipDispatchPools`, `skipPrincipals`) force a category to be skipped even if it's present in the set. Useful for staged rollouts or partial syncs.
+Per-category skip flags (`skipRoles`, `skipEventTypes`, `skipSearchableKeys`, `skipConnections`, `skipSubscriptions`, `skipDispatchPools`, `skipPrincipals`) force a category to be skipped even if it's present in the set. Useful for staged rollouts or partial syncs.
 
 A subscription's path-style `target` needs a base URL to resolve against
 when neither the row nor its `DefinitionSet` supplies one (see

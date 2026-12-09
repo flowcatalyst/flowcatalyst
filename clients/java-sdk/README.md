@@ -47,7 +47,7 @@ current state of the release process.
 | `…sdk.error` | `sealed interface SdkError` + `FlowCatalystException` — handle failures with a pattern-matching `switch` |
 | `…sdk.outbox` | Transactional outbox: `OutboxManager`, DTO builders, `OutboxDriver` SPI + `JdbcOutboxDriver`, raw SQL migrations in `migrations/` |
 | `…sdk.tsid` | TSID generation (13-char Crockford Base32, platform-compatible; collision-free monotonic sequence) |
-| `…sdk.sync` | `DefinitionSynchronizer` + `DefinitionSet` — bulk-sync roles / event types / connections / subscriptions / dispatch pools / principals / processes / scheduled jobs / OpenAPI / documentation pages per application, optionally scoped to one client (`forClient`) and merged across sets (`syncGrouped`) |
+| `…sdk.sync` | `DefinitionSynchronizer` + `DefinitionSet` — bulk-sync roles / event types / connections / subscriptions / dispatch pools / principals / processes / scheduled jobs / searchable keys / OpenAPI / documentation pages per application, optionally scoped to one client (`forClient`) and merged across sets (`syncGrouped`) |
 | `…sdk.annotations` | `@AsEventType` / `@AsConnection` / `@AsSubscription` (with `connectionCode` / `sharedConnection` / `client`) / `@AsDispatchPool` / `@AsRole` + `DefinitionScanner` (explicit class registration — no classpath scanning) |
 | `…sdk.webhook` | `WebhookSignature.verify(...)` — HMAC-SHA256 verification of signed deliveries; `Delivery.parse(...)` — typed delivery envelope |
 
@@ -399,6 +399,31 @@ A name that is not a role is reported in the principals result's
 not applied in `passwordHashIgnored()`. Documentation pages
 (`withDocs(List.of(Definitions.Doc.of("getting-started", markdown)))`) replace
 the application's whole page set on each sync.
+
+### Searchable keys
+
+Events and dispatch jobs carry key/value tags. The platform indexes only the keys an
+application declares searchable, so an operator can find a record by, say,
+`order = 124566` for a client. Declare them with the definitions; they sync after the
+event types (`POST /api/applications/{app}/searchable-keys/sync`), a key listed twice is
+sent once, and `SyncOptions.removingUnlisted()` removes the keys an earlier sync created
+that are no longer listed (keys declared in the console are never removed). Turn the
+category off with `skipping(SyncCategory.SEARCHABLE_KEYS)`.
+
+```java
+var set = Definitions.DefinitionSet.define("acme")
+        .withSearchableKeys(List.of("order", "shipment"));
+
+SyncResult result = client.definitions().sync(set, SyncOptions.removingUnlisted());
+// result.searchableKeys() is a Category.Synced with the created / deleted / unchanged counts
+```
+
+Only declare keys whose values identify one record or a handful, such as an order number
+or a shipment id. Do not declare short codes that repeat (a daily counter, a status): look
+up the full id first. A key is searchable from the moment it is declared; earlier records
+are not indexed. The platform enforces 1 to 100 characters, no leading or trailing space,
+and at most 20 keys per application. A platform without the endpoint answers 404, which
+fails the step like any other HTTP failure.
 
 Or with annotations and explicit registration:
 

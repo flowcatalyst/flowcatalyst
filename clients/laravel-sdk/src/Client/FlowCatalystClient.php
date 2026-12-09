@@ -14,6 +14,7 @@ use FlowCatalyst\Client\Resources\DispatchJobs;
 use FlowCatalyst\Client\Resources\DispatchPools;
 use FlowCatalyst\Client\Resources\EmailDomainMappings;
 use FlowCatalyst\Client\Resources\EventTypes;
+use FlowCatalyst\Client\Resources\SearchableKeys;
 use FlowCatalyst\Client\Resources\FieldDevices;
 use FlowCatalyst\Client\Resources\FieldPolicies;
 use FlowCatalyst\Client\Resources\FieldTokens;
@@ -54,6 +55,7 @@ class FlowCatalystClient
     private readonly string $baseUrl;
     private ?GeneratedClient $generatedClient = null;
     private ?EventTypes $eventTypes = null;
+    private ?SearchableKeys $searchableKeys = null;
     private ?Subscriptions $subscriptions = null;
     private ?DispatchPools $dispatchPools = null;
     private ?DispatchJobs $dispatchJobs = null;
@@ -229,6 +231,14 @@ class FlowCatalystClient
     public function eventTypes(): EventTypes
     {
         return $this->eventTypes ??= new EventTypes($this);
+    }
+
+    /**
+     * Get the Searchable Keys resource.
+     */
+    public function searchableKeys(): SearchableKeys
+    {
+        return $this->searchableKeys ??= new SearchableKeys($this);
     }
 
     /**

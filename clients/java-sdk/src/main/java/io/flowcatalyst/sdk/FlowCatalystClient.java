@@ -11,6 +11,7 @@ import io.flowcatalyst.sdk.resources.ConnectionsResource;
 import io.flowcatalyst.sdk.resources.DispatchJobsResource;
 import io.flowcatalyst.sdk.resources.DispatchPoolsResource;
 import io.flowcatalyst.sdk.resources.EventTypesResource;
+import io.flowcatalyst.sdk.resources.SearchableKeysResource;
 import io.flowcatalyst.sdk.resources.EventsResource;
 import io.flowcatalyst.sdk.resources.FieldDevicesResource;
 import io.flowcatalyst.sdk.resources.FieldPoliciesResource;
@@ -54,6 +55,7 @@ public final class FlowCatalystClient {
     private final ClientCredentialsTokenManager tokenManager;
 
     private EventTypesResource eventTypes;
+    private SearchableKeysResource searchableKeys;
     private ProcessesResource processes;
     private SubscriptionsResource subscriptions;
     private DispatchPoolsResource dispatchPools;
@@ -114,6 +116,13 @@ public final class FlowCatalystClient {
 
     public synchronized EventTypesResource eventTypes() {
         return eventTypes != null ? eventTypes : (eventTypes = new EventTypesResource(transport));
+    }
+
+    /** Searchable keys resource (the tag keys the platform indexes for this application). */
+    public synchronized SearchableKeysResource searchableKeys() {
+        return searchableKeys != null
+                ? searchableKeys
+                : (searchableKeys = new SearchableKeysResource(transport));
     }
 
     /** Processes resource (workflow documentation / Mermaid diagrams). */

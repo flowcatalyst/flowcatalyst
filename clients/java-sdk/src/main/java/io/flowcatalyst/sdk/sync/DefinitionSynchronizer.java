@@ -117,6 +117,10 @@ public final class DefinitionSynchronizer {
         Category eventTypes = options.skips(SyncCategory.EVENT_TYPES) || set.eventTypes().isEmpty()
                 ? Category.SKIPPED
                 : syncEventTypes(app, set.eventTypes(), removeUnlisted);
+        Category searchableKeys =
+                options.skips(SyncCategory.SEARCHABLE_KEYS) || set.searchableKeys().isEmpty()
+                        ? Category.SKIPPED
+                        : syncSearchableKeys(app, set.searchableKeys(), removeUnlisted);
 
         // Dispatch pools BEFORE connections/subscriptions: the platform silently
         // ignores a subscription's dispatchPoolCode it cannot resolve yet.
@@ -148,7 +152,7 @@ public final class DefinitionSynchronizer {
                 : syncPush(app, set.push());
 
         return new SyncResult(app, roles, eventTypes, scoped.connections(), scoped.subscriptions(),
-                dispatchPools, principals, processes, scheduledJobs, openapi, docs, push);
+                dispatchPools, principals, processes, scheduledJobs, openapi, docs, push, searchableKeys);
     }
 
     /**
@@ -234,6 +238,7 @@ public final class DefinitionSynchronizer {
 
         List<Definitions.Role> roles = new ArrayList<>();
         List<Definitions.EventType> eventTypes = new ArrayList<>();
+        java.util.Set<String> searchableKeys = new LinkedHashSet<>();
         List<Definitions.DispatchPool> dispatchPools = new ArrayList<>();
         List<Definitions.Principal> principals = new ArrayList<>();
         List<Definitions.Process> processes = new ArrayList<>();
@@ -262,6 +267,7 @@ public final class DefinitionSynchronizer {
             }
             roles.addAll(set.roles());
             eventTypes.addAll(set.eventTypes());
+            searchableKeys.addAll(set.searchableKeys());
             dispatchPools.addAll(set.dispatchPools());
             principals.addAll(set.principals());
             processes.addAll(set.processes());
@@ -283,6 +289,10 @@ public final class DefinitionSynchronizer {
         Category eventTypesResult = options.skips(SyncCategory.EVENT_TYPES) || eventTypes.isEmpty()
                 ? Category.SKIPPED
                 : syncEventTypes(app, eventTypes, removeUnlisted);
+        Category searchableKeysResult =
+                options.skips(SyncCategory.SEARCHABLE_KEYS) || searchableKeys.isEmpty()
+                        ? Category.SKIPPED
+                        : syncSearchableKeys(app, new ArrayList<>(searchableKeys), removeUnlisted);
 
         // Dispatch pools BEFORE connections/subscriptions (see syncInternal).
         Category dispatchPoolsResult =
@@ -315,7 +325,7 @@ public final class DefinitionSynchronizer {
 
         return new SyncResult(app, rolesResult, eventTypesResult, scoped.connections(),
                 scoped.subscriptions(), dispatchPoolsResult, principalsResult, processesResult,
-                scheduledJobsResult, openapiResult, docsResult, pushResult);
+                scheduledJobsResult, openapiResult, docsResult, pushResult, searchableKeysResult);
     }
 
     // ── connections + subscriptions: client grouping ───────────────────
@@ -676,6 +686,17 @@ public final class DefinitionSynchronizer {
                     String.join(", ", duplicates)));
         }
         return post(app, "event-types", Map.of("eventTypes", eventTypes), removeUnlisted);
+    }
+
+    /**
+     * POST /api/applications/{app}/searchable-keys/sync with {@code {"keys": [...]}}. Like event
+     * types, an HTTP failure propagates (a platform without the endpoint answers 404, an ordinary
+     * failure of the step).
+     */
+    private Category syncSearchableKeys(
+            String app, List<String> keys, boolean removeUnlisted) {
+        return post(app, "searchable-keys", Map.of("keys", List.copyOf(new LinkedHashSet<>(keys))),
+                removeUnlisted);
     }
 
     private Category syncDispatchPools(

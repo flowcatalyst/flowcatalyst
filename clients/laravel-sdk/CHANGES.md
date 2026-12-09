@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Additive: searchable keys are a definition category beside event types. `SyncDefinitionSet::withSearchableKeys([...])` / `addSearchableKey()` declare them (duplicates collapse), `DefinitionSynchronizer` sends them after event types to `POST /api/applications/{appCode}/searchable-keys/sync` (`removeUnlisted` as for event types), `SyncOptions::$syncSearchableKeys` (default true) and `SyncOptions::searchableKeysOnly()` control it, and `SyncResult::$searchableKeys` reports the counts (a failure lands in its `error`, as for event types). New `FlowCatalyst::searchableKeys()->sync()` resource. A platform without the endpoint answers 404, which is an ordinary failure of that step. See `docs/syncing-definitions.md`.
 - Additive: ID tokens and access tokens signed with EdDSA (Ed25519, RFC 8037; `Ed25519` is accepted as the same algorithm) now verify against the platform's JWKS (OKP/Ed25519 keys). Verification uses ext-sodium, which is bundled with PHP; without it an EdDSA token is refused. The algorithm is bound to the key type (RS256 only against RSA keys, EdDSA only against Ed25519 keys). ML-DSA tokens are refused: set the OAuth client's ID-token algorithm to RS256 or EdDSA. Field tokens stay RS256-only.
 - Behaviour change: outbox rows are stamped in UTC with milliseconds (`2026-12-01 10:15:02.481`), whatever PHP's
   default time zone; before, `created_at`/`updated_at` were PHP's local time to the second. On Postgres the

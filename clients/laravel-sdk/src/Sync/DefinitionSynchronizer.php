@@ -89,6 +89,7 @@ class DefinitionSynchronizer
         $scheduledJobsResult = ['created' => 0, 'updated' => 0, 'deleted' => 0];
         $openapiResult = ['created' => 0, 'updated' => 0, 'deleted' => 0];
         $pushResult = ['created' => 0, 'updated' => 0, 'deleted' => 0];
+        $searchableKeysResult = ['created' => 0, 'updated' => 0, 'deleted' => 0];
 
         // Sync roles
         if ($options->syncRoles && $definitions->hasRoles()) {
@@ -98,6 +99,11 @@ class DefinitionSynchronizer
         // Sync event types
         if ($options->syncEventTypes && $definitions->hasEventTypes()) {
             $eventTypesResult = $this->syncEventTypes($appCode, $definitions->getEventTypes(), $options->removeUnlisted);
+        }
+
+        // Sync searchable keys (after event types)
+        if ($options->syncSearchableKeys && $definitions->hasSearchableKeys()) {
+            $searchableKeysResult = $this->syncSearchableKeys($appCode, $definitions->getSearchableKeys(), $options->removeUnlisted);
         }
 
         // Sync dispatch pools FIRST: the platform silently ignores a
@@ -150,6 +156,7 @@ class DefinitionSynchronizer
             openapi: $openapiResult,
             connections: $connectionsResult,
             push: $pushResult,
+            searchableKeys: $searchableKeysResult,
         );
     }
 
@@ -373,6 +380,34 @@ class DefinitionSynchronizer
                 'created' => $result->created,
                 'updated' => $result->updated,
                 'deleted' => $result->deleted,
+            ];
+        } catch (\Exception $e) {
+            return [
+                'created' => 0,
+                'updated' => 0,
+                'deleted' => 0,
+                'error' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Sync searchable keys for an application. A failure is recorded in the
+     * result's `error` (like every other step) and the sync carries on.
+     *
+     * @param list<string> $keys
+     * @return array{created: int, updated: int, deleted: int, unchanged?: int, error?: string}
+     */
+    private function syncSearchableKeys(string $appCode, array $keys, bool $removeUnlisted): array
+    {
+        try {
+            $result = $this->client->searchableKeys()->sync($appCode, $keys, $removeUnlisted);
+
+            return [
+                'created' => $result->created,
+                'updated' => $result->updated,
+                'deleted' => $result->deleted,
+                'unchanged' => $result->unchanged,
             ];
         } catch (\Exception $e) {
             return [

@@ -229,6 +229,7 @@ own migrations in production). See `examples/outbox-sql`.
 set := sync.ForApplication("orders").
 	AddRole(sync.MakeRole("admin").WithPermissions("orders:sales:order:manage")).
 	AddEventType(sync.MakeEventType("orders:sales:order:placed", "Order placed")).
+	AddSearchableKey("order").
 	AddDispatchPool(sync.MakeDispatchPool("orders-default", "Orders").WithConcurrency(8).WithRateLimit(600)).
 	AddConnection(sync.MakeConnection("orders-billing", "Billing webhooks")).
 	AddSubscription(sync.MakeSubscription("order-billing", "Billing", "https://billing.example.com/webhooks").
@@ -247,12 +248,29 @@ log.Println("unknown roles skipped:", res.Principals.SkippedRoles)
 
 One call per category, in dependency order (roles, event types, dispatch
 pools, connections, subscriptions, processes, scheduled jobs, principals,
-OpenAPI, docs); a failed category does not stop the others, except that
+OpenAPI, docs; searchable keys follow event types); a failed category does not stop the others, except that
 subscriptions are not sent when connections failed. `sync.WithRemoveUnlisted()`
 removes the SDK-sourced rows a set no longer lists (never UI-created ones);
 docs are always a full replace. `set.ForClient("acme")` scopes connections and
 subscriptions to a client; scheduled jobs carry their own `ForClient`.
 `SyncUsers` syncs users without an application. See `examples/fc-sync`.
+
+### Searchable keys
+
+Events and dispatch jobs carry key/value tags. The platform indexes only the
+keys an application declares searchable, so an operator can find a record by,
+say, `order = 124566` for a client. Declare them with
+`set.AddSearchableKey("order").AddSearchableKey("shipment")`; the sync sends
+them after the event types (`sync.SearchableKeysOnly()` syncs just this
+category, `Options.SyncSearchableKeys` switches it off, and
+`WithRemoveUnlisted` removes keys an earlier sync created, never keys declared
+in the console). The platform enforces 1 to 100 characters, no leading or
+trailing space, and at most 20 keys per application.
+
+> Only declare keys whose values identify one record or a handful, such as an
+> order number or a shipment id. Do not declare short codes that repeat (a
+> daily counter, a status): look up the full id first. A key is searchable from
+> the moment it is declared; earlier records are not indexed.
 
 ## Platform client and auth
 

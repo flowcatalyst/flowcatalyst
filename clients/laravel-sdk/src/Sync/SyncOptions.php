@@ -70,6 +70,13 @@ final class SyncOptions
          * (when the set declares them). Trailing for the same reason.
          */
         public readonly bool $syncPush = true,
+
+        /**
+         * Whether to sync the application's searchable keys (the event and
+         * dispatch-job tag keys the platform indexes), when the set declares
+         * any. Runs right after event types. Trailing for the same reason.
+         */
+        public readonly bool $syncSearchableKeys = true,
     ) {}
 
     /**
@@ -104,6 +111,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -123,6 +131,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -142,6 +151,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -161,6 +171,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -180,6 +191,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -199,6 +211,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -218,6 +231,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -237,6 +251,7 @@ final class SyncOptions
             syncScheduledJobs: true,
             syncOpenapi: false,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -256,6 +271,7 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: true,
             syncPush: false,
+            syncSearchableKeys: false,
         );
     }
 
@@ -275,6 +291,27 @@ final class SyncOptions
             syncScheduledJobs: false,
             syncOpenapi: false,
             syncPush: true,
+            syncSearchableKeys: false,
+        );
+    }
+
+    /**
+     * Create options that only sync searchable keys.
+     */
+    public static function searchableKeysOnly(): self
+    {
+        return new self(
+            syncRoles: false,
+            syncEventTypes: false,
+            syncSubscriptions: false,
+            syncConnections: false,
+            syncDispatchPools: false,
+            syncPrincipals: false,
+            syncProcesses: false,
+            syncScheduledJobs: false,
+            syncOpenapi: false,
+            syncPush: false,
+            syncSearchableKeys: true,
         );
     }
 
@@ -295,6 +332,7 @@ final class SyncOptions
             syncScheduledJobs: $this->syncScheduledJobs,
             syncOpenapi: $this->syncOpenapi,
             syncPush: $this->syncPush,
+            syncSearchableKeys: $this->syncSearchableKeys,
         );
     }
 }

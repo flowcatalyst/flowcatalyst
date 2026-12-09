@@ -35,6 +35,7 @@ type Result struct {
 	ApplicationCode string
 	Roles           *CategoryResult
 	EventTypes      *CategoryResult
+	SearchableKeys  *CategoryResult
 	DispatchPools   *CategoryResult
 	Connections     *CategoryResult
 	Subscriptions   *CategoryResult
@@ -56,6 +57,7 @@ func (r *Result) categories() []struct {
 	}{
 		{"roles", r.Roles},
 		{"event_types", r.EventTypes},
+		{"searchable_keys", r.SearchableKeys},
 		{"dispatch_pools", r.DispatchPools},
 		{"connections", r.Connections},
 		{"subscriptions", r.Subscriptions},

@@ -360,6 +360,12 @@ export interface DefinitionSet {
 	 */
 	permissions?: PermissionInput[];
 	eventTypes?: EventTypeDefinition[];
+	/**
+	 * Searchable keys: the event / dispatch-job tag keys the platform indexes
+	 * for this application (plain strings, each listed once). Synced right
+	 * after event types. See `docs/syncing-definitions.md#searchable-keys`.
+	 */
+	searchableKeys?: string[];
 	/** Synced BEFORE subscriptions, so a subscription's `connectionCode` resolves in the same run. */
 	connections?: ConnectionDefinition[];
 	subscriptions?: SubscriptionDefinition[];
@@ -433,6 +439,16 @@ export class DefinitionSetBuilder {
 
 	withEventTypes(eventTypes: EventTypeDefinition[]): this {
 		this.set.eventTypes = [...(this.set.eventTypes ?? []), ...eventTypes];
+		return this;
+	}
+
+	/**
+	 * Declare searchable keys (plain strings). A key listed more than once,
+	 * in one call or across calls, is kept once.
+	 */
+	withSearchableKeys(keys: string[]): this {
+		const merged = [...(this.set.searchableKeys ?? []), ...keys];
+		this.set.searchableKeys = [...new Set(merged)];
 		return this;
 	}
 

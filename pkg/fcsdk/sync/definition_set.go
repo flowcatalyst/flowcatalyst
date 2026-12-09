@@ -1,6 +1,9 @@
 package sync
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // DefinitionSet is one application's bundled definitions. Build it with
 // ForApplication + per-category Add* methods, then hand it to
@@ -10,15 +13,18 @@ type DefinitionSet struct {
 	// ClientID scopes the set's connections and subscriptions to one client:
 	// its identifier slug (preferred: ids differ per environment) or its id.
 	// Empty is the global scope. Scheduled jobs carry their own ClientID.
-	ClientID      string
-	Roles         []RoleDefinition
-	EventTypes    []EventTypeDefinition
-	DispatchPools []DispatchPoolDefinition
-	Connections   []ConnectionDefinition
-	Subscriptions []SubscriptionDefinition
-	Processes     []ProcessDefinition
-	ScheduledJobs []ScheduledJobDefinition
-	Principals    []PrincipalDefinition
+	ClientID   string
+	Roles      []RoleDefinition
+	EventTypes []EventTypeDefinition
+	// SearchableKeys are the keys the platform indexes on events and dispatch
+	// jobs so records can be found by value. Duplicates collapse.
+	SearchableKeys []string
+	DispatchPools  []DispatchPoolDefinition
+	Connections    []ConnectionDefinition
+	Subscriptions  []SubscriptionDefinition
+	Processes      []ProcessDefinition
+	ScheduledJobs  []ScheduledJobDefinition
+	Principals     []PrincipalDefinition
 	// OpenAPISpec is the application's OpenAPI 3.x / Swagger 2.x document;
 	// nil skips the category. Each sync publishes it as the current version.
 	OpenAPISpec json.RawMessage
@@ -42,6 +48,16 @@ func (s *DefinitionSet) AddRole(r RoleDefinition) *DefinitionSet {
 // AddEventType appends an event type.
 func (s *DefinitionSet) AddEventType(e EventTypeDefinition) *DefinitionSet {
 	s.EventTypes = append(s.EventTypes, e)
+	return s
+}
+
+// AddSearchableKey declares a searchable key (for example "order"). Adding
+// the same key twice declares it once.
+func (s *DefinitionSet) AddSearchableKey(key string) *DefinitionSet {
+	if slices.Contains(s.SearchableKeys, key) {
+		return s
+	}
+	s.SearchableKeys = append(s.SearchableKeys, key)
 	return s
 }
 

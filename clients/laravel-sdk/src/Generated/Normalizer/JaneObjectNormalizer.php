@@ -1016,6 +1016,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\SyncScheduledJobsResultResponse::class => \FlowCatalyst\Generated\Normalizer\SyncScheduledJobsResultResponseNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\SyncSearchableKeysRequest::class => \FlowCatalyst\Generated\Normalizer\SyncSearchableKeysRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SyncSearchableKeysResponse::class => \FlowCatalyst\Generated\Normalizer\SyncSearchableKeysResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\SyncSubscriptionEventTypeRequest::class => \FlowCatalyst\Generated\Normalizer\SyncSubscriptionEventTypeRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SyncSubscriptionInputRequest::class => \FlowCatalyst\Generated\Normalizer\SyncSubscriptionInputRequestNormalizer::class,

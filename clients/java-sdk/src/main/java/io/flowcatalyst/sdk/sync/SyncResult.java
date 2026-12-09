@@ -50,7 +50,31 @@ public record SyncResult(
          * Category.PushSynced with the gateway's counts, Skipped when the set declares none, or
          * Failed with the gateway's refusal. Declarative, like docs: removeUnlisted does not apply.
          */
-        Category push) {
+        Category push,
+        /*
+         * Searchable keys (POST /api/applications/{app}/searchable-keys/sync): a Category.Synced
+         * with the platform's counts, or Skipped when the set declares none. Sent after event
+         * types; an HTTP failure propagates as for event types.
+         */
+        Category searchableKeys) {
+
+    /** The shape without {@code searchableKeys} (reported {@link Category#SKIPPED}). */
+    public SyncResult(
+            String applicationCode,
+            Category roles,
+            Category eventTypes,
+            Category connections,
+            Category subscriptions,
+            Category dispatchPools,
+            Category principals,
+            Category processes,
+            Category scheduledJobs,
+            Category openapi,
+            Category docs,
+            Category push) {
+        this(applicationCode, roles, eventTypes, connections, subscriptions, dispatchPools,
+                principals, processes, scheduledJobs, openapi, docs, push, Category.SKIPPED);
+    }
 
     /** The shape without {@code push} (reported {@link Category#SKIPPED}). */
     public SyncResult(
