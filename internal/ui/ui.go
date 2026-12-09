@@ -65,11 +65,23 @@ type Config struct {
 
 	Subscriptions   pages.SubscriptionStore
 	SubscriptionOps pages.SubscriptionCommands
+	// SubscriptionReplays and SubscriptionReplayOps back the replay section of the
+	// subscription detail; nil hides it.
+	SubscriptionReplays   pages.SubscriptionReplays
+	SubscriptionReplayOps pages.ReplayCommands
 
 	ApplicationStore pages.ApplicationStore
 	ApplicationOps   pages.ApplicationCommands
 	LoginClients     pages.LoginClientLookup
 	AppDocs          pages.AppDocsLister
+	// SearchKeys and SearchKeyOps are the declared searchable keys: the
+	// application detail's Searchable keys section, and the keys the events and
+	// dispatch jobs pages' Find by key tab offers (with EventKeys and
+	// DispatchKeys, their reads). nil leaves the section and the tabs out.
+	SearchKeys   pages.KeyDirectory
+	SearchKeyOps pages.SearchKeyCommands
+	EventKeys    pages.EventKeySearch
+	DispatchKeys pages.DispatchJobKeySearch
 
 	ClientStore   pages.ClientStore
 	ClientOps     pages.ClientCommands
@@ -373,7 +385,7 @@ func Mount(r chi.Router, cfg Config) error {
 			(&pages.DispatchPools{Pools: cfg.DispatchPools, Ops: cfg.DispatchPoolOps, Clients: cfg.Clients, Shell: sh}).Mount(r)
 			(&pages.Connections{Connections: cfg.Connections, Ops: cfg.ConnectionOps, Clients: cfg.Clients, ServiceAccounts: cfg.ServiceAccounts, Shell: sh}).Mount(r)
 			(&pages.EventTypes{Store: cfg.EventTypes, Ops: cfg.EventTypeOps, Apps: cfg.Applications, Shell: sh}).Mount(r)
-			(&pages.Subscriptions{Subs: cfg.Subscriptions, Ops: cfg.SubscriptionOps, Pools: cfg.DispatchPools, Connections: cfg.Connections, ServiceAccounts: cfg.ServiceAccounts, EventTypes: cfg.EventTypes, Apps: cfg.Applications, Clients: cfg.Clients, Shell: sh}).Mount(r)
+			(&pages.Subscriptions{Subs: cfg.Subscriptions, Ops: cfg.SubscriptionOps, Pools: cfg.DispatchPools, Connections: cfg.Connections, ServiceAccounts: cfg.ServiceAccounts, EventTypes: cfg.EventTypes, Apps: cfg.Applications, Clients: cfg.Clients, Replays: cfg.SubscriptionReplays, ReplayOps: cfg.SubscriptionReplayOps, Shell: sh}).Mount(r)
 			var flagsPage *pages.FeatureFlagsPage
 			if cfg.FeatureFlags != nil {
 				flagsPage = &pages.FeatureFlagsPage{
@@ -392,11 +404,11 @@ func Mount(r chi.Router, cfg Config) error {
 				appFlagsReader = flagsPage
 				clientFlagsReader = flagsPage
 			}
-			(&pages.Applications{Apps: cfg.ApplicationStore, Ops: cfg.ApplicationOps, Logins: cfg.LoginClients, Docs: cfg.AppDocs, Flags: appFlagsReader, Publish: cfg.CredentialPublishing, Shell: sh}).Mount(r)
+			(&pages.Applications{Apps: cfg.ApplicationStore, Ops: cfg.ApplicationOps, Logins: cfg.LoginClients, Docs: cfg.AppDocs, Flags: appFlagsReader, Publish: cfg.CredentialPublishing, Keys: cfg.SearchKeys, KeyOps: cfg.SearchKeyOps, Shell: sh}).Mount(r)
 			(&pages.ClientsPage{Clients: cfg.ClientStore, Ops: cfg.ClientOps, Apps: cfg.ApplicationStore, Configs: cfg.ClientConfigs, Offboardings: cfg.ClientOffboardings, Flags: clientFlagsReader, Shell: sh}).Mount(r)
 			(&pages.ScheduledJobs{Jobs: cfg.ScheduledJobs, Instances: cfg.ScheduledJobInstances, Ops: cfg.ScheduledJobOps, Clients: cfg.ClientStore, Apps: cfg.ApplicationStore, Shell: sh}).Mount(r)
-			(&pages.DispatchJobs{Jobs: cfg.DispatchJobs, Ops: cfg.DispatchJobOps, Apps: cfg.DispatchJobApps, Subs: cfg.Subscriptions, Connections: cfg.Connections, Audit: cfg.DispatchJobAudit, Labels: cfg.DispatchJobLabels, Clients: cfg.ClientStore, ClientIdentifier: cfg.ClientIdentifier, MaxWindowDays: cfg.DispatchJobMaxWindow, PayloadFormBytes: cfg.DispatchJobPayloadFormBytes, Shell: sh}).Mount(r)
-			(&pages.Events{Events: cfg.Events, Clients: cfg.ClientStore, Shell: sh}).Mount(r)
+			(&pages.DispatchJobs{Jobs: cfg.DispatchJobs, Ops: cfg.DispatchJobOps, Apps: cfg.DispatchJobApps, Subs: cfg.Subscriptions, Connections: cfg.Connections, Audit: cfg.DispatchJobAudit, Labels: cfg.DispatchJobLabels, Clients: cfg.ClientStore, ClientIdentifier: cfg.ClientIdentifier, MaxWindowDays: cfg.DispatchJobMaxWindow, PayloadFormBytes: cfg.DispatchJobPayloadFormBytes, Keys: cfg.DispatchKeys, KeyDefs: cfg.SearchKeys, KeyApps: cfg.ApplicationStore, Shell: sh}).Mount(r)
+			(&pages.Events{Events: cfg.Events, Clients: cfg.ClientStore, Keys: cfg.EventKeys, KeyDefs: cfg.SearchKeys, KeyApps: cfg.ApplicationStore, Shell: sh}).Mount(r)
 			(&pages.Processes{Store: cfg.Processes, Ops: cfg.ProcessOps, Shell: sh}).Mount(r)
 			(&pages.PlatformConfig{Config: cfg.PlatformConfig, Ops: cfg.PlatformConfigOps, Apps: cfg.Applications, ClientIdentifier: cfg.ClientIdentifier, Shell: sh}).Mount(r)
 			(&pages.ThemeSettings{Config: cfg.PlatformConfig, Ops: cfg.PlatformConfigOps, Shell: sh, Brand: brand}).Mount(r)

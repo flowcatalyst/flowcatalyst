@@ -1,10 +1,9 @@
 package dispatchjob
 
 import (
-	"fmt"
 	"time"
 
-	"github.com/flowcatalyst/go-sdk/usecase"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/timewindow"
 )
 
 // The time window of a dispatch-job list read.
@@ -24,16 +23,11 @@ const (
 	DefaultMaxWindowDays = 31
 
 	// WindowTooLargeCode is the 400 code for a window beyond the maximum.
-	WindowTooLargeCode = "WINDOW_TOO_LARGE"
+	WindowTooLargeCode = timewindow.TooLargeCode
 )
 
 // Window is the created_at range a read was held to, echoed to the caller.
-type Window struct {
-	From time.Time
-	To   time.Time
-	// Defaulted is true when the server supplied a bound the caller did not.
-	Defaulted bool
-}
+type Window = timewindow.Window
 
 // MaxWindow is the widest window for maxDays (non-positive: the default).
 func MaxWindow(maxDays int) time.Duration {
@@ -55,28 +49,10 @@ func MaxWindow(maxDays int) time.Duration {
 // 400 WINDOW_TOO_LARGE. The returned params always carry Since; Until is the
 // caller's (nil when they gave none: the reported "to" is then now).
 func EnforceWindow(p FilterParams, now time.Time, maxDays int) (FilterParams, Window, error) {
-	w := Window{To: now}
-	switch {
-	case p.Since == nil && p.Until == nil:
-		w.From, w.Defaulted = now.Add(-DefaultWindow), true
-	case p.Since != nil && p.Until == nil:
-		w.From = *p.Since
-	case p.Since == nil && p.Until != nil:
-		w.To = *p.Until
-		w.From, w.Defaulted = p.Until.Add(-DefaultWindow), true
-	default:
-		w.From, w.To = *p.Since, *p.Until
-		if w.To.Before(w.From) {
-			return p, Window{}, usecase.Validation("INVALID_WINDOW", "until must not be before since")
-		}
+	from, w, err := timewindow.Enforce(p.Since, p.Until, now, DefaultWindow, MaxWindow(maxDays))
+	if err != nil {
+		return p, Window{}, err
 	}
-	w.From, w.To = w.From.UTC(), w.To.UTC()
-	if max := MaxWindow(maxDays); w.To.Sub(w.From) > max {
-		return p, Window{}, usecase.Validation(WindowTooLargeCode,
-			fmt.Sprintf("the time window is %s; at most %d days may be read at once (narrow since/until)",
-				w.To.Sub(w.From).Round(time.Minute), int(max/(24*time.Hour))))
-	}
-	from := w.From
 	p.Since = &from // Until stays as the caller gave it (nil: open at the top)
 	return p, w, nil
 }

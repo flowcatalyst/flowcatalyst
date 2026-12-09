@@ -856,6 +856,17 @@ type Querier interface {
 	// generating a bespoke per-query Row type.
 	ScheduledJobFindByID(ctx context.Context, id string) (MsgScheduledJob, error)
 	ScheduledJobUpsert(ctx context.Context, arg ScheduledJobUpsertParams) error
+	SearchableKeyCountByApplication(ctx context.Context, applicationCode string) (int64, error)
+	SearchableKeyDelete(ctx context.Context, arg SearchableKeyDeleteParams) error
+	SearchableKeyFind(ctx context.Context, arg SearchableKeyFindParams) (MsgSearchableKey, error)
+	SearchableKeyInsert(ctx context.Context, arg SearchableKeyInsertParams) error
+	// The declared searchable keys (msg_searchable_keys, migration 180): the keys
+	// of an application the stream projectors index into msg_event_keys and
+	// msg_dispatch_job_keys. A write goes through the searchkey repository's
+	// Persist / Delete, which also sends the fc_searchable_keys_changed
+	// notification in the same transaction.
+	SearchableKeyListAll(ctx context.Context) ([]MsgSearchableKey, error)
+	SearchableKeyListByApplication(ctx context.Context, applicationCode string) ([]MsgSearchableKey, error)
 	ServiceAccountDelete(ctx context.Context, id string) error
 	// The OAuth clients wired to the account's SERVICE principal. Migration 027's
 	// FK would cascade them with the principal; deleted explicitly anyway so the
@@ -930,6 +941,17 @@ type Querier interface {
 	// raised (one batched read per page; an id that names no subscription is
 	// absent).
 	SubscriptionNamesByIDs(ctx context.Context, argIds []string) ([]SubscriptionNamesByIDsRow, error)
+	// Cancels a live replay in one statement; no row means it was not live.
+	SubscriptionReplayCancel(ctx context.Context, id ids.SubscriptionReplayID) (ids.SubscriptionReplayID, error)
+	SubscriptionReplayFindByID(ctx context.Context, id ids.SubscriptionReplayID) (MsgSubscriptionReplay, error)
+	SubscriptionReplayFindLive(ctx context.Context, subscriptionID string) (MsgSubscriptionReplay, error)
+	// to_at is the transaction's time: the worker replays what was created before
+	// it and leaves everything after to live fan-out.
+	SubscriptionReplayInsert(ctx context.Context, arg SubscriptionReplayInsertParams) error
+	SubscriptionReplayListRecent(ctx context.Context, arg SubscriptionReplayListRecentParams) ([]MsgSubscriptionReplay, error)
+	// Keeps the subscription's newest 20 finished replays; a live one is never
+	// touched.
+	SubscriptionReplayPruneFinished(ctx context.Context, subscriptionID string) error
 	SubscriptionUpsert(ctx context.Context, arg SubscriptionUpsertParams) error
 	UsageAdjustmentInsert(ctx context.Context, arg UsageAdjustmentInsertParams) error
 	UsageAdjustmentList(ctx context.Context, arg UsageAdjustmentListParams) ([]UsageAdjustmentListRow, error)

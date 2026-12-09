@@ -1,0 +1,95 @@
+package pages
+
+import "github.com/flowcatalyst/framework/go/ui/kit"
+
+// keyTabsBar is the Browse and Find by key tabs of a page: two links, styled
+// as the window bar's preset buttons.
+templ keyTabsBar(t keyTabs) {
+	<nav class="mb-3 flex flex-wrap items-center gap-1" aria-label="View" data-testid="key-tabs">
+		<a
+			href={ t.BrowseHref }
+			class={ "fc-btn fc-btn-sm", templ.KV("fc-btn-secondary", !t.OnKey), templ.KV("fc-btn-outline", t.OnKey) }
+			if !t.OnKey {
+				aria-current="page"
+			}
+		>Browse</a>
+		<a
+			href={ t.KeyHref }
+			class={ "fc-btn fc-btn-sm", templ.KV("fc-btn-secondary", t.OnKey), templ.KV("fc-btn-outline", !t.OnKey) }
+			if t.OnKey {
+				aria-current="page"
+			}
+		>Find by key</a>
+	</nav>
+}
+
+// keyNotice is the line under the form that the live reads patch.
+templ keyNotice(p keyPanel) {
+	<p id={ p.noticeID() } class="text-sm text-muted-foreground" data-testid="key-notice">{ p.Notice }</p>
+}
+
+// keyPanelC is the Find by key form. Its fields belong to the toolbar's form
+// (form="..."), so a search reads them with the narrowing filters; nothing is
+// read until the Search button or Enter.
+templ keyPanelC(p keyPanel) {
+	<div id={ p.ID } class="flex flex-col gap-2 border-b border-border px-3 py-3 text-sm">
+		if p.NoKeys {
+			<p data-testid="key-none">
+				No searchable keys are declared yet. An application declares the keys its events and dispatch jobs can be found by on its page under
+				<a href="/ui/applications" class="text-primary">Applications</a>.
+			</p>
+		} else {
+			<div class="flex flex-wrap items-end gap-3">
+				@kit.FormField(kit.FormFieldProps{Label: "Client", For: p.ID + "-client"}) {
+					@kit.Select(kit.SelectProps{ID: p.ID + "-client", Name: "client", Options: p.Clients, Selected: p.Client, Placeholder: "Choose a client", Required: true, Class: "w-56", Attrs: templ.Attributes{"form": p.FormID}})
+				}
+				@kit.FormField(kit.FormFieldProps{Label: "Key", For: p.ID + "-key"}) {
+					@kit.Select(kit.SelectProps{ID: p.ID + "-key", Name: "key", Options: p.Keys, Selected: p.Key, Placeholder: "Choose a key", Required: true, Class: "w-56", Attrs: templ.Attributes{"form": p.FormID}})
+				}
+				@kit.FormField(kit.FormFieldProps{Label: "Value", For: p.ID + "-value"}) {
+					<input
+						type="text"
+						id={ p.ID + "-value" }
+						name="value"
+						form={ p.FormID }
+						class="fc-input w-64"
+						placeholder="Exact value, such as an order number"
+						autocomplete="off"
+						maxlength="200"
+						required
+						if p.Value != "" {
+							value={ p.Value }
+						}
+					/>
+				}
+				@kit.FormField(kit.FormFieldProps{Label: "From (UTC)", For: p.ID + "-from"}) {
+					<input
+						type="datetime-local"
+						id={ p.ID + "-from" }
+						name="from"
+						form={ p.FormID }
+						class="fc-input w-56"
+						if p.From != "" {
+							value={ p.From }
+						}
+					/>
+				}
+				@kit.FormField(kit.FormFieldProps{Label: "To (UTC)", For: p.ID + "-to"}) {
+					<input
+						type="datetime-local"
+						id={ p.ID + "-to" }
+						name="to"
+						form={ p.FormID }
+						class="fc-input w-56"
+						if p.To != "" {
+							value={ p.To }
+						}
+					/>
+				}
+				<button type="submit" form={ p.FormID } class="fc-btn fc-btn-primary fc-btn-sm" data-testid="key-search">Search</button>
+			</div>
+			<p class="text-xs text-muted-foreground">The value must match exactly. Leave the dates empty to search everything that is kept.</p>
+		}
+		@keyNotice(p)
+	</div>
+}

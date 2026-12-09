@@ -59,7 +59,8 @@ func TestDispatchJobsWindowBar(t *testing.T) {
 	body := h.recAt(t, now, req{target: "/ui/dispatch-jobs"})
 	mustContain(t, body, `data-testid="window-label">Showing the last 24 hours`, "default window",
 		"No dates were chosen, so only the last 24 hours are shown", `href="/ui/dispatch-jobs?window=1h"`,
-		`href="/ui/dispatch-jobs?window=7d"`, `href="/ui/dispatch-jobs?window=31d"`, `aria-current="true"`)
+		`href="/ui/dispatch-jobs?window=7d"`, `aria-current="true"`, ">Last week<", `type="datetime-local"`, "UTC")
+	mustNotContain(t, body, "window=3d", "window=31d")
 	p := h.store.params[len(h.store.params)-1]
 	if p.Since == nil || !p.Since.Equal(now.Add(-24*time.Hour)) {
 		t.Errorf("default since %v", p.Since)
@@ -144,14 +145,14 @@ func TestDispatchJobsFailedLens(t *testing.T) {
 	mustContain(t, body, `href="/ui/dispatch-jobs?statuses=FAILED&amp;statuses=ERROR"`)
 	mustNotContain(t, body, `title="FAILED and ERROR jobs" aria-pressed`)
 	// On: the link turns it off, keeping the other filters.
-	on := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?statuses=FAILED&statuses=ERROR&window=3d"})
-	mustContain(t, on, `title="FAILED and ERROR jobs" aria-pressed="true"`, `href="/ui/dispatch-jobs?window=3d"`)
+	on := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?statuses=FAILED&statuses=ERROR&window=1h"})
+	mustContain(t, on, `title="FAILED and ERROR jobs" aria-pressed="true"`, `href="/ui/dispatch-jobs?window=1h"`)
 	// Off to on keeps the window and the group.
-	other := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?group=order-42&window=3d"})
-	mustContain(t, other, "statuses=FAILED&amp;statuses=ERROR&amp;window=3d")
+	other := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?group=order-42&window=1h"})
+	mustContain(t, other, "statuses=FAILED&amp;statuses=ERROR&amp;window=1h")
 	// The error preset keeps the window.
 	preset := h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs/requeue-errors?window=7d", datastar: true})
-	mustContain(t, preset, "window=7d", "Last 7 days")
+	mustContain(t, preset, "window=7d", "Last week")
 }
 
 func TestDispatchJobsCancelComplete(t *testing.T) {

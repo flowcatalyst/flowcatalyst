@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/repocommon"
 )
@@ -66,6 +67,13 @@ const (
 		deduplication_id, client_id, message_group, correlation_id,
 		causation_id, created_at, application, subdomain, aggregate,
 		projected_at, payload_id`
+	// readColsWithoutData are readCols and withPayload's three columns for a
+	// list that shows no data (FilterParams.WithoutData): the data column and
+	// the payload reference are not read, and no payload row is joined.
+	readColsWithoutData = `id, spec_version, type, source, subject, time, NULL::text,
+		deduplication_id, client_id, message_group, correlation_id,
+		causation_id, created_at, application, subdomain, aggregate,
+		projected_at, NULL::text, NULL::text, NULL::text, NULL::int4`
 	// rawCols are msg_events' columns, in scanRawRow's order.
 	rawCols = `id, spec_version, type, source, subject, time, data,
 		deduplication_id, client_id, message_group, correlation_id,
@@ -482,6 +490,17 @@ type FilterParams struct {
 	// then id, newest first) — the keyset cursor of a paged list (the /ui
 	// events page's "Older").
 	Cursor *ListCursor
+
+	// WithoutData leaves every event's data out of the read: the data column
+	// is not selected and no payload row is joined, so the events come back
+	// with no Data, DataSize or StoredData. For a list that shows none of it
+	// (the /ui events table): the data is the bulk of a row and a payload
+	// probe per row is the bulk of the list's reads.
+	WithoutData bool
+
+	// byKeyHits restricts the list to these events, by primary key: the matches
+	// of a key search (FindByKey). Unexported so only a key search sets it.
+	byKeyHits []searchkey.Hit
 }
 
 // ListCursor is a position in the list's (created_at, id) order: the last
@@ -494,7 +513,7 @@ type ListCursor struct {
 // FindWithFilters returns events from the read table matching non-nil
 // filters, ordered most-recent first. Data held in the database is returned;
 // offloaded data is left out (DataOffloaded) and the payload store is never
-// called.
+// called. With p.WithoutData no data is read at all.
 func (r *Repository) FindWithFilters(ctx context.Context, p FilterParams) ([]Event, error) {
 	q, args := ListSQL(p)
 	rows, err := r.pool.Query(ctx, q, args...)
@@ -515,7 +534,8 @@ func (r *Repository) FindWithFilters(ctx context.Context, p FilterParams) ([]Eve
 
 // ListSQL renders FindWithFilters' statement for p: the page of
 // msg_events_read (filters, order, limit) in a subquery, then each of its rows
-// joined to its payload row (withPayload). Exported for plan tests.
+// joined to its payload row (withPayload); with p.WithoutData, the page alone.
+// Exported for plan tests.
 func ListSQL(p FilterParams) (string, []any) {
 	var f repocommon.Filter
 	f.EqPtr("type", p.Type)
@@ -547,9 +567,22 @@ func ListSQL(p FilterParams) (string, []any) {
 		at, id := f.Arg(p.Cursor.CreatedAt), f.Arg(p.Cursor.ID)
 		f.Cond(fmt.Sprintf("created_at <= $%d AND (created_at < $%d OR id < $%d)", at, at, id))
 	}
+	if p.byKeyHits != nil {
+		ids := make([]string, len(p.byKeyHits))
+		ats := make([]time.Time, len(p.byKeyHits))
+		for i, h := range p.byKeyHits {
+			ids[i], ats[i] = h.ID, h.CreatedAt
+		}
+		i, a := f.Arg(ids), f.Arg(ats)
+		f.Cond(fmt.Sprintf("(id, created_at) IN (SELECT k.i, k.c FROM unnest($%d::text[], $%d::timestamptz[]) AS k(i, c))", i, a))
+	}
 	// id breaks ties at the same instant, so the order is total and a
 	// keyset cursor neither skips nor repeats a row.
-	q := `SELECT ` + readCols + ` FROM msg_events_read` + f.Where() + " ORDER BY created_at DESC, id DESC"
+	cols := readCols
+	if p.WithoutData {
+		cols = readColsWithoutData
+	}
+	q := `SELECT ` + cols + ` FROM msg_events_read` + f.Where() + " ORDER BY created_at DESC, id DESC"
 	// A size above the cap is clamped to it; no size is the default 100.
 	limit := min(p.Limit, 1000)
 	if limit <= 0 {
@@ -558,6 +591,9 @@ func ListSQL(p FilterParams) (string, []any) {
 	q += fmt.Sprintf(" LIMIT $%d", f.Arg(limit))
 	if p.Offset > 0 {
 		q += fmt.Sprintf(" OFFSET $%d", f.Arg(p.Offset))
+	}
+	if p.WithoutData {
+		return q, f.Args()
 	}
 	// The page first, then its payload rows; the store is never called.
 	return withPayload(q, " ORDER BY e.created_at DESC, e.id DESC"), f.Args()
@@ -753,38 +789,43 @@ func (r *Repository) IDsByDeduplicationID(ctx context.Context, deduplicationIDs 
 	return out, rows.Err()
 }
 
-// DistinctValues lists up to `limit` distinct non-null values for the
-// given column, of the events a caller with accessibleClientIDs can see
-// (nil: every event, for an anchor). Used to populate the frontend's filter-options dropdowns
-// (event types, sources, client IDs). The column name is hardcoded by
-// the caller — no untrusted SQL.
+// distinctExprs are the columns DistinctValues answers for, each as the
+// expression over msg_event_types_seen that yields it: the type itself, or a
+// segment of it, derived exactly as the projection derives the read table's
+// application, subdomain and aggregate columns (internal/stream/events.go).
+var distinctExprs = map[string]string{
+	"type":        "type",
+	"application": "split_part(type, ':', 1)",
+	"subdomain":   "NULLIF(split_part(type, ':', 2), '')",
+	"aggregate":   "NULLIF(split_part(type, ':', 3), '')",
+	"client_id":   "NULLIF(client_id, '')",
+}
+
+// seenScopeClause scopes msg_event_types_seen as readScopeClause scopes
+// msg_events_read (client_id is ” there for an event with no client, and the
+// application is the first segment of the type); one placeholder: the client
+// ids.
+const seenScopeClause = "(client_id = ANY($%d) OR (client_id = '' AND split_part(type, ':', 1) <> 'platform'))"
+
+// DistinctValues lists up to `limit` distinct non-null values for the given
+// column (a key of distinctExprs), of the events a caller with
+// accessibleClientIDs can see (nil: every event, for an anchor). Used to
+// populate the frontend's filter-options dropdowns (event types, applications,
+// subdomains, aggregates). The column name is hardcoded by the caller — no
+// untrusted SQL.
+//
+// Read from msg_event_types_seen, the (type, client) pairs the projection
+// records as it writes msg_events_read (migration 177): a few hundred rows,
+// whatever the event volume. msg_events_read is never read for this; a
+// DISTINCT over it read every retained partition and no index of it answers
+// "the types this client has events of".
 func (r *Repository) DistinctValues(ctx context.Context, column string, limit int, accessibleClientIDs *[]string) ([]string, error) {
-	allowed := map[string]bool{
-		"type": true, "source": true, "subject": true,
-		"client_id": true, "correlation_id": true,
-		"application": true, "subdomain": true, "aggregate": true,
-		// principal_id has no backing column on msg_events_read.
-	}
-	if !allowed[column] {
+	expr, ok := distinctExprs[column]
+	if !ok {
 		return nil, fmt.Errorf("event repo: column %q not allowed for DistinctValues", column)
 	}
-	limit = min(limit, 1000)
-	if limit <= 0 {
-		limit = 200
-	}
-	// SECURITY: tenant scoping as the list's (FilterParams.AccessibleClientIDs):
-	// a non-nil set keeps the caller's own tenants plus client-less events of
-	// ordinary applications, so a client user never sees another tenant's
-	// values nor the platform's control-plane events'.
-	scope, args := "", []any{limit}
-	if accessibleClientIDs != nil {
-		scope = " AND " + fmt.Sprintf(readScopeClause, 2)
-		args = append(args, *accessibleClientIDs)
-	}
-	rows, err := r.pool.Query(ctx,
-		fmt.Sprintf(`SELECT DISTINCT %s FROM msg_events_read
-		              WHERE %s IS NOT NULL%s ORDER BY 1 LIMIT $1`, column, column, scope),
-		args...)
+	q, args := DistinctSQL(expr, limit, accessibleClientIDs)
+	rows, err := r.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -798,6 +839,26 @@ func (r *Repository) DistinctValues(ctx context.Context, column string, limit in
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+// DistinctSQL renders DistinctValues' statement for one of distinctExprs'
+// expressions. Exported for plan tests.
+func DistinctSQL(expr string, limit int, accessibleClientIDs *[]string) (string, []any) {
+	limit = min(limit, 1000)
+	if limit <= 0 {
+		limit = 200
+	}
+	// SECURITY: tenant scoping as the list's (FilterParams.AccessibleClientIDs):
+	// a non-nil set keeps the caller's own tenants plus client-less events of
+	// ordinary applications, so a client user never sees another tenant's
+	// values nor the platform's control-plane events'.
+	scope, args := "", []any{limit}
+	if accessibleClientIDs != nil {
+		scope = " AND " + fmt.Sprintf(seenScopeClause, 2)
+		args = append(args, *accessibleClientIDs)
+	}
+	return fmt.Sprintf(`SELECT DISTINCT %s FROM msg_event_types_seen
+	                     WHERE %s IS NOT NULL%s ORDER BY 1 LIMIT $1`, expr, expr, scope), args
 }
 
 func (r *Repository) fetchOne(ctx context.Context, sql string, args ...any) (*Event, error) {

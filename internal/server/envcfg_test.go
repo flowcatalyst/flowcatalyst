@@ -310,6 +310,29 @@ func TestLoadEnv_DispatchJobMaxWindowDays(t *testing.T) {
 	}
 }
 
+// FC_SUBSCRIPTION_REPLAY_MAX_DAYS and FC_SUBSCRIPTION_REPLAY_MAX_EVENTS bound a
+// subscription replay; non-positive or unparseable values fall back to the
+// defaults (7 days, 1,000,000 events).
+func TestLoadEnv_SubscriptionReplayLimits(t *testing.T) {
+	t.Setenv("FC_SUBSCRIPTION_REPLAY_MAX_DAYS", "")
+	t.Setenv("FC_SUBSCRIPTION_REPLAY_MAX_EVENTS", "")
+	if c := LoadEnv(); c.SubscriptionReplayMaxDays != 7 || c.SubscriptionReplayMaxEvents != 1_000_000 {
+		t.Errorf("defaults = %d / %d, want 7 / 1000000", c.SubscriptionReplayMaxDays, c.SubscriptionReplayMaxEvents)
+	}
+	t.Setenv("FC_SUBSCRIPTION_REPLAY_MAX_DAYS", "3")
+	t.Setenv("FC_SUBSCRIPTION_REPLAY_MAX_EVENTS", "250000")
+	if c := LoadEnv(); c.SubscriptionReplayMaxDays != 3 || c.SubscriptionReplayMaxEvents != 250000 {
+		t.Errorf("set = %d / %d, want 3 / 250000", c.SubscriptionReplayMaxDays, c.SubscriptionReplayMaxEvents)
+	}
+	for _, bad := range []string{"0", "-3", "many"} {
+		t.Setenv("FC_SUBSCRIPTION_REPLAY_MAX_DAYS", bad)
+		t.Setenv("FC_SUBSCRIPTION_REPLAY_MAX_EVENTS", bad)
+		if c := LoadEnv(); c.SubscriptionReplayMaxDays != 7 || c.SubscriptionReplayMaxEvents != 1_000_000 {
+			t.Errorf("%q = %d / %d, want the defaults", bad, c.SubscriptionReplayMaxDays, c.SubscriptionReplayMaxEvents)
+		}
+	}
+}
+
 func TestCheckTestHeadersAllowed(t *testing.T) {
 	off := EnvCfg{}
 	on := EnvCfg{AuthAllowTestHeaders: true}

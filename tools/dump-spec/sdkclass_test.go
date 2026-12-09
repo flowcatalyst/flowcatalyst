@@ -99,6 +99,7 @@ var wantApp = []string{
 	"POST /api/applications/{appCode}/resources/sync",
 	"POST /api/applications/{appCode}/roles/sync",
 	"POST /api/applications/{appCode}/scheduled-jobs/sync",
+	"POST /api/applications/{appCode}/searchable-keys/sync",
 	"POST /api/applications/{appCode}/subscriptions/sync",
 	"POST /api/applications/{appCode}/users",
 	"POST /api/audit-logs/batch",

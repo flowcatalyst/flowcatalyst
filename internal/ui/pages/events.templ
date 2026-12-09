@@ -1,6 +1,10 @@
 package pages
 
-import "github.com/flowcatalyst/framework/go/ui/kit"
+import (
+	"strconv"
+
+	"github.com/flowcatalyst/framework/go/ui/kit"
+)
 
 // evRowClick opens a row's drawer from anywhere on the row (the SPA's
 // row-click), through the row's Event ID link; one handler on the <tbody>.
@@ -32,15 +36,40 @@ func (v evView) toolbar() kit.TableToolbarProps {
 	if v.Query.filtered() {
 		clear = v.Query.clearURL()
 	}
+	size := &kit.ResultSize{Options: evSizes, Selected: v.Query.Size}
+	hidden := append(v.Query.hidden(), v.Query.hiddenFields()...)
+	if v.Key != nil {
+		// The Find by key view has no result size or pager; its form keeps the
+		// view, and Clear keeps the search.
+		size, clear = nil, ""
+		hidden = append(hidden, kit.HiddenField{Name: keyViewParam, Value: keyViewKey})
+		if v.Query.listQuery.filtered() {
+			clear = v.Query.keyClearURL()
+		}
+	}
 	return kit.TableToolbarProps{
 		ID: evFormID, Action: evPath, SearchPlaceholder: "Search by source...", SearchValue: v.Query.Q,
-		Size:      &kit.ResultSize{Options: evSizes, Selected: v.Query.Size},
+		Size:      size,
 		ClearHref: clear, ClearAttrs: templ.Attributes{"data-on:click__prevent": kit.ClearFilters},
-		ActiveFilterCount: len(v.Query.Facets), Hidden: v.Query.hidden(),
+		ActiveFilterCount: len(v.Query.Facets), Hidden: hidden,
 		SearchAttrs: templ.Attributes{"data-on:input__debounce.400ms": evLiveGet},
 		FormAttrs:   templ.Attributes{"data-on:submit": evLiveGet},
 		Filters:     evFilters(v),
 	}
+}
+
+// windowBarProps is the window bar of this view.
+func (v evView) windowBarProps() windowBarProps {
+	p := windowBarProps{
+		ID: evWindowID, FormID: evFormID, Live: evWindowGet, Nav: liveLink,
+		Choices: windowChoices(v.Query.windowQuery, v.Query.windowURL),
+		Text:    v.WindowText, Defaulted: v.Window.Defaulted,
+		From: v.Query.fromInput(), To: v.Query.toInput(),
+	}
+	if v.Window.Defaulted {
+		p.Note = "No dates were chosen, so only the last 24 hours are shown. Pick a longer window to look further back (up to " + strconv.Itoa(v.MaxDays) + " days at once)."
+	}
+	return p
 }
 
 func (v evView) pager() kit.CursorPagerProps {
@@ -67,6 +96,12 @@ func (v evView) empty() *kit.EmptyStateProps {
 	if len(v.Rows) > 0 {
 		return nil
 	}
+	if v.Key != nil {
+		if v.Key.NoKeys || !v.Query.Key.ready() {
+			return &kit.EmptyStateProps{Message: keyHintText, Status: true}
+		}
+		return &kit.EmptyStateProps{Message: "No events found for this key and value", Status: true}
+	}
 	e := &kit.EmptyStateProps{Message: "No events found", Status: true}
 	if v.Query.filtered() {
 		e.ClearHref = v.Query.clearURL()
@@ -77,19 +112,36 @@ func (v evView) empty() *kit.EmptyStateProps {
 templ evPage(v evView) {
 	<div data-signals={ v.signals() }>
 		@listHeading("Events")
+		if v.Tabs != nil {
+			@keyTabsBar(*v.Tabs)
+		}
 		<div class="fc-card-flush">
+			if v.Key != nil {
+				@keyPanelC(*v.Key)
+			} else {
+				@evWindowBar(v)
+			}
 			@kit.TableToolbar(v.toolbar())
 			@evTable(v)
-			@kit.CursorPager(v.pager())
+			if v.Key == nil {
+				@kit.CursorPager(v.pager())
+			}
 		</div>
 		@evDrawer(v.Drawer)
 		@drawerAddress(evDrawerSig, evPath)
 	</div>
 }
 
+// evWindowBar is the shared window bar (no page-specific controls).
+templ evWindowBar(v evView) {
+	@windowBar(v.windowBarProps())
+}
+
 templ evFilters(v evView) {
 	for _, f := range evFacets {
-		@kit.MultiSelect(v.facetProps(f))
+		if f != evFacetClients || v.Key == nil {
+			@kit.MultiSelect(v.facetProps(f))
+		}
 	}
 }
 

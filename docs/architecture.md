@@ -298,9 +298,16 @@ Concurrency and delivery model (`internal/router/`):
 ### Stream processor
 
 Three independent `FOR UPDATE SKIP LOCKED` claim loops (`internal/stream/`):
-- `eventProjector` — `msg_events` → `msg_events_read`.
+- `eventProjector` — `msg_events` → `msg_events_read`. In the same transaction it records each new
+  (event type, client) pair in `msg_event_types_seen`, the small lookup the event filter options
+  read (`GET /api/events/filter-options`, the `/ui/events` facets), so those never read the events
+  table.
 - `fanOut` — matches subscriptions and inserts `msg_dispatch_jobs`.
-- `dispatchJobProjector` — `msg_dispatch_jobs` → `msg_dispatch_jobs_read`.
+- `dispatchJobProjector` — `msg_dispatch_jobs` → `msg_dispatch_jobs_read`. Likewise it records each new
+  (code, client, subscription, pool, kind) combination in `msg_dispatch_job_values_seen`, the lookup
+  the dispatch job filter options read (`GET /api/dispatch-jobs/filter-options`, the `/ui/dispatch-jobs`
+  facets); the statuses there are the fixed canonical set. The partition manager prunes both lookups
+  when their records' partitions are dropped.
 
 Plus a `partitionManager` goroutine that runs on a 60-minute tick to ensure upcoming monthly partitions exist for the partitioned message tables (`stream.PartitionedTables`) — no `pg_partman` or `pg_cron` extension required.
 

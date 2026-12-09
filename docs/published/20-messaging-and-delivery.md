@@ -253,6 +253,70 @@ on an event, `payloadUnavailable: true` on a job. The **Sign** action answers
   event of its type (a non-empty `filter` is refused).
 - A subscription created without `dataOnly` is delivered **the envelope**.
 
+## Replaying events
+
+A subscription that missed events (it was paused, or created late) can be given them again from
+its page in the console: **Subscriptions**, open the subscription, **Replay events**. Choose a
+start time (UTC), press **Check** to see how many events it covers, then **Start replay**.
+
+- **What it does.** It creates dispatch jobs for the events of the subscription's event types,
+  from the chosen time until the moment you asked, that the subscription has **no dispatch job
+  for**. An event that already has a job, delivered or not, is skipped: to deliver one of those
+  again, use **requeue** on its dispatch job.
+- **How far back.** At most 7 days. The limit is `FC_SUBSCRIPTION_REPLAY_MAX_DAYS`; keep it at or
+  below the partition retention.
+- **Maximum age.** Events older than the subscription's `maxAgeSeconds` are skipped, not
+  delivered late. The page says how many.
+- **Deliveries are held.** While a replay is waiting or running, the subscription's deliveries
+  are held, so the older events arrive before newer ones. They resume when the replay finishes
+  or is cancelled. The subscription must be active to start a replay, and has at most one
+  replay at a time.
+- **Cancel.** **Cancel replay** stops it and releases the hold. The jobs it already created stay.
+- **Size.** One replay may cover at most 1,000,000 events (`FC_SUBSCRIPTION_REPLAY_MAX_EVENTS`).
+  Beyond that, or when the events cannot be counted in time, choose a later start. A start whose
+  size cannot be counted can still be started, with a warning.
+- **History.** The page lists the subscription's last five replays with their counts and any error.
+
+## Finding an event or dispatch job by a key
+
+A support question usually starts with a business value: an order number, a shipment id. The
+**Events** and **Dispatch jobs** pages find records by such a value on their **Find by key** tab.
+
+- **Searchable keys.** An event carries key/value tags (its context data) and a dispatch job copies
+  them (its metadata). An application declares which of its keys are searchable on its page in the
+  console (**Applications**, open the application, **Searchable keys**). Only declared keys are
+  indexed. Declaring or removing a key needs an administrator with the event-type create or delete
+  permission.
+- **Declaring keys from code.** An application can declare its searchable keys from its own code,
+  through the same sync as its event types, instead of (or as well as) the console:
+
+  ```
+  POST /api/applications/acme/searchable-keys/sync?removeUnlisted=true
+  { "keys": ["order", "shipment"] }
+  ```
+
+  The caller is the application's own service account (the permission that syncs event types). A
+  listed key that is not declared yet is created and shows a **from code** tag in the console; a
+  key that is already declared is left as it is, so a key an administrator declared in the console
+  stays console-declared. With `removeUnlisted=true` the keys a sync created that the list no
+  longer names are removed; keys declared in the console are never removed by a sync. A key
+  listed twice counts once. An application has at most 20 keys, both kinds counted; a sync that
+  would pass 20 is refused whole (`TOO_MANY_KEYS`) and so is a sync with an invalid key (400).
+  The answer is `{ applicationCode, created, updated (always 0), deleted, unchanged, syncedCodes }`.
+- **What to declare.** Events and dispatch jobs can be found by these keys. Only declare keys whose
+  values identify one record or a handful, such as an order number or a shipment id. Do not declare
+  short codes that repeat (a daily counter, a status): look up the full id first. A key is
+  searchable from the moment it is declared; earlier records are not indexed.
+- **Searching.** Open **Find by key**, choose the **client**, the **key**, and type the exact
+  **value**. A search needs a client, and nothing runs until you have chosen one. Choose
+  **(no client)** for records that belong to none, such as the platform's own events. The dates are
+  optional; empty means everything that is kept. The page's other filters (event type, application,
+  subscription, status) narrow the matches. On dispatch jobs, a key finds the jobs raised from the
+  matching events as well as jobs that carry the key themselves.
+- **At most 1,000 matches.** A search shows the newest 1,000 records that match and says so when it
+  stopped there: narrow the date range or add a filter. A value is matched exactly and is at most
+  200 characters.
+
 ## Scheduled jobs
 
 Cron-driven work lives in **scheduled jobs** (`sjb_…`): 6-field cron
@@ -299,7 +363,7 @@ flows that span multiple events.
 ## Operational surfaces
 
 - **Events** and **dispatch jobs** list pages with filtering by
-  application, type, and status.
+  application, type, and status, and a **Find by key** tab (see above).
 - **Audit log** for administrative changes; **login attempts** for the
   identity plane.
 - Batch ingestion endpoints for events, dispatch jobs, and audit logs

@@ -26,6 +26,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mail"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/clientaddr"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
+	subscriptionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
 )
 
@@ -476,6 +477,16 @@ type EnvCfg struct {
 	// no time bound is held to the last 24 hours.
 	DispatchJobMaxWindowDays int
 
+	// SubscriptionReplayMaxDays is how far back a subscription replay may start
+	// (FC_SUBSCRIPTION_REPLAY_MAX_DAYS; non-positive or unparseable =
+	// subscriptionops.DefaultReplayMaxDays, 7). SubscriptionReplayMaxEvents is
+	// the most candidate events one replay may cover
+	// (FC_SUBSCRIPTION_REPLAY_MAX_EVENTS; default 1,000,000): a replay holds its
+	// subscription's deliveries until it finishes, and a held backlog that large
+	// slows every scheduler poll.
+	SubscriptionReplayMaxDays   int
+	SubscriptionReplayMaxEvents int
+
 	// IngestionEnabled mounts the ingestion routes (FC_INGESTION_ENABLED,
 	// default false; fcdev default true) and tells the SPA, through
 	// GET /api/config/platform, to show the ingestion pages. Off: the routes
@@ -708,6 +719,9 @@ func LoadEnv() EnvCfg {
 		FunctionsRunnerURLByRuntime: loadRunnerURLsByRuntime(os.Environ()),
 
 		DispatchJobMaxWindowDays: positiveOr(envInt("FC_DISPATCH_JOB_MAX_WINDOW_DAYS", 0), dispatchjob.DefaultMaxWindowDays),
+
+		SubscriptionReplayMaxDays:   positiveOr(envInt("FC_SUBSCRIPTION_REPLAY_MAX_DAYS", 0), subscriptionops.DefaultReplayMaxDays),
+		SubscriptionReplayMaxEvents: positiveOr(envInt("FC_SUBSCRIPTION_REPLAY_MAX_EVENTS", 0), subscriptionops.DefaultReplayMaxEvents),
 	}
 	// Default the dispatch callback to the local API listener: the router
 	// consumes a queued job and POSTs {messageId} here for delivery.

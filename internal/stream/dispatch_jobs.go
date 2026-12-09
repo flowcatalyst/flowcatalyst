@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
 )
 
 // DispatchJobProjection denormalizes msg_dispatch_jobs into
@@ -18,11 +20,21 @@ import (
 // `application:subdomain:aggregate:verb` shape as event types).
 type DispatchJobProjection struct {
 	pool *pgxpool.Pool
+	// keys is the declared searchable keys the projection indexes into
+	// msg_dispatch_job_search_keys; nil indexes none.
+	keys *searchkey.Cache
 }
 
 // NewDispatchJobProjection wires the projection.
 func NewDispatchJobProjection(pool *pgxpool.Pool) *DispatchJobProjection {
 	return &DispatchJobProjection{pool: pool}
+}
+
+// UseSearchKeys gives the projection the declared searchable keys it indexes
+// (migration 180). Called once at startup, before the projector runs; returns p.
+func (p *DispatchJobProjection) UseSearchKeys(c *searchkey.Cache) *DispatchJobProjection {
+	p.keys = c
+	return p
 }
 
 // Projector returns the configured Projector ready to Run.
@@ -35,6 +47,61 @@ func (p *DispatchJobProjection) Projector(cfg ProjectorConfig) *Projector {
 	}
 }
 
+// jobKeysSQL indexes the declared keys of dispatch jobs into
+// msg_dispatch_job_search_keys, from their metadata (an array of {key, value}). $1: the
+// job ids, which the caller limits to jobs with no event on their first
+// projection; $2 and $3: the declared (application, key) pairs, joined to each
+// job's application (the first segment of its code, as the read row's
+// application); $4 and $5: the jobs' created_at range, so the partitioned table
+// prunes. One row per distinct (job, key, value); a value of 0 or more than 200
+// characters is not indexed.
+const jobKeysSQL = `
+	INSERT INTO msg_dispatch_job_search_keys (client_id, key, value, created_at, job_id)
+	SELECT DISTINCT COALESCE(j.client_id, ''), d.key, t.el ->> 'value', j.created_at, j.id
+	  FROM msg_dispatch_jobs j
+	 CROSS JOIN LATERAL jsonb_array_elements(
+	       CASE WHEN jsonb_typeof(j.metadata) = 'array' THEN j.metadata ELSE '[]'::jsonb END) AS t(el)
+	  JOIN unnest($2::text[], $3::text[]) AS d(application, key)
+	    ON d.application = split_part(j.code, ':', 1) AND d.key = t.el ->> 'key'
+	 WHERE j.id = ANY($1)
+	   AND j.created_at >= $4 AND j.created_at <= $5
+	   AND char_length(t.el ->> 'value') BETWEEN 1 AND 200`
+
+// jobValuesSeenSQL records the (code, client, subscription, pool, kind)
+// combinations of a batch of dispatch jobs ($1: their ids; $2 and $3: their
+// created_at range, so the partitioned table prunes) in
+// msg_dispatch_job_values_seen with the day of the combination's newest job in
+// the batch (UTC), the lookup the dispatch job filter options read (migration
+// 182).
+//
+// A combination already recorded for that day or a later one is left out of the
+// INSERT (the NOT EXISTS), so the steady state (a job is projected again on every
+// status change) is a primary-key probe per combination and no write, no row lock
+// and no WAL: ON CONFLICT DO UPDATE alone would lock the row on every batch and
+// make the replicas queue on it. The conflict arm is for two replicas recording
+// the same combination at once and for a new day; it only ever moves the day
+// forward. The combinations go in in key order, so two replicas recording several
+// new combinations take their locks in the same order.
+const jobValuesSeenSQL = `
+	INSERT INTO msg_dispatch_job_values_seen (code, client_id, subscription_id, dispatch_pool_id, kind, last_seen_on)
+	SELECT b.code, b.client_id, b.subscription_id, b.dispatch_pool_id, b.kind, b.seen_on
+	  FROM (SELECT j.code, COALESCE(j.client_id, '') AS client_id,
+	               COALESCE(j.subscription_id, '') AS subscription_id,
+	               COALESCE(j.dispatch_pool_id, '') AS dispatch_pool_id, j.kind,
+	               (max(j.created_at) AT TIME ZONE 'UTC')::date AS seen_on
+	          FROM msg_dispatch_jobs j
+	         WHERE j.id = ANY($1)
+	           AND j.created_at >= $2 AND j.created_at <= $3
+	         GROUP BY 1, 2, 3, 4, 5) b
+	 WHERE NOT EXISTS (SELECT 1 FROM msg_dispatch_job_values_seen s
+	                    WHERE s.code = b.code AND s.client_id = b.client_id
+	                      AND s.subscription_id = b.subscription_id
+	                      AND s.dispatch_pool_id = b.dispatch_pool_id AND s.kind = b.kind
+	                      AND s.last_seen_on >= b.seen_on)
+	 ORDER BY b.code, b.client_id, b.subscription_id, b.dispatch_pool_id, b.kind
+	ON CONFLICT (code, client_id, subscription_id, dispatch_pool_id, kind) DO UPDATE
+	   SET last_seen_on = GREATEST(msg_dispatch_job_values_seen.last_seen_on, EXCLUDED.last_seen_on)`
+
 func (p *DispatchJobProjection) step(ctx context.Context, batchSize int) (int, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -43,7 +110,8 @@ func (p *DispatchJobProjection) step(ctx context.Context, batchSize int) (int, e
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx,
-		`SELECT id, created_at FROM msg_dispatch_jobs
+		`SELECT id, created_at, projected_at IS NULL AND event_id IS NULL, split_part(code, ':', 1)
+		 FROM msg_dispatch_jobs
 		 WHERE projected_at IS NULL OR updated_at > projected_at
 		 ORDER BY created_at
 		 LIMIT $1
@@ -55,14 +123,25 @@ func (p *DispatchJobProjection) step(ctx context.Context, batchSize int) (int, e
 	// filter on it so the created_at-partitioned table prunes to the
 	// partitions actually spanned instead of touching all of them on
 	// `id = ANY(...)`.
-	var ids []string
+	//
+	// keyIDs are the jobs whose declared keys are indexed: those with no event
+	// (a job raised from an event is found through its event) on their first
+	// projection (projected_at still NULL), so an updated job is not indexed
+	// twice. keyApps are their applications.
+	var ids, keyIDs []string
+	keyApps := map[string]struct{}{}
 	var minCreated, maxCreated time.Time
 	for rows.Next() {
-		var id string
+		var id, app string
 		var createdAt time.Time
-		if err := rows.Scan(&id, &createdAt); err != nil {
+		var forKeys bool
+		if err := rows.Scan(&id, &createdAt, &forKeys, &app); err != nil {
 			rows.Close()
 			return 0, err
+		}
+		if forKeys {
+			keyIDs = append(keyIDs, id)
+			keyApps[app] = struct{}{}
 		}
 		if len(ids) == 0 || createdAt.Before(minCreated) {
 			minCreated = createdAt
@@ -73,6 +152,9 @@ func (p *DispatchJobProjection) step(ctx context.Context, batchSize int) (int, e
 		ids = append(ids, id)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("claim: %w", err)
+	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -125,6 +207,21 @@ func (p *DispatchJobProjection) step(ctx context.Context, batchSize int) (int, e
 		     updated_at = EXCLUDED.updated_at,
 		     projected_at = NOW()`, ids, minCreated, maxCreated); err != nil {
 		return 0, fmt.Errorf("insert read: %w", err)
+	}
+
+	// Record the batch's value combinations in msg_dispatch_job_values_seen,
+	// the lookup the filter options read (migration 182).
+	if _, err := tx.Exec(ctx, jobValuesSeenSQL, ids, minCreated, maxCreated); err != nil {
+		return 0, fmt.Errorf("record job values seen: %w", err)
+	}
+
+	// Index the declared searchable keys (migration 180) of the jobs that
+	// qualify, in one statement; none runs when no qualifying job's
+	// application declares a key.
+	if keyAppNames, keyNames := declaredFor(p.keys.Declared(), keyApps); len(keyNames) > 0 {
+		if _, err := tx.Exec(ctx, jobKeysSQL, keyIDs, keyAppNames, keyNames, minCreated, maxCreated); err != nil {
+			return 0, fmt.Errorf("index job keys: %w", err)
+		}
 	}
 
 	if _, err := tx.Exec(ctx,

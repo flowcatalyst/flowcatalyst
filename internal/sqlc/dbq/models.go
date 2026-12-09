@@ -1360,6 +1360,14 @@ type MsgDispatchJobProjectionFeed struct {
 	ErrorMessage  *string         `db:"error_message"`
 }
 
+type MsgDispatchJobSearchKey struct {
+	ClientID  string    `db:"client_id"`
+	Key       string    `db:"key"`
+	Value     string    `db:"value"`
+	CreatedAt time.Time `db:"created_at"`
+	JobID     string    `db:"job_id"`
+}
+
 type MsgDispatchJobsRead struct {
 	ID               string          `db:"id"`
 	ExternalID       *string         `db:"external_id"`
@@ -1449,6 +1457,14 @@ type MsgEventProjectionFeed struct {
 	ErrorMessage *string         `db:"error_message"`
 }
 
+type MsgEventSearchKey struct {
+	ClientID  string    `db:"client_id"`
+	Key       string    `db:"key"`
+	Value     string    `db:"value"`
+	CreatedAt time.Time `db:"created_at"`
+	EventID   string    `db:"event_id"`
+}
+
 type MsgEventType struct {
 	ID           string    `db:"id"`
 	Code         string    `db:"code"`
@@ -1476,6 +1492,12 @@ type MsgEventTypeSpecVersion struct {
 	Status        string          `db:"status"`
 	CreatedAt     time.Time       `db:"created_at"`
 	UpdatedAt     time.Time       `db:"updated_at"`
+}
+
+type MsgEventTypesSeen struct {
+	Type       string      `db:"type"`
+	ClientID   string      `db:"client_id"`
+	LastSeenOn pgtype.Date `db:"last_seen_on"`
 }
 
 type MsgEventsRead struct {
@@ -1588,6 +1610,14 @@ type MsgScheduledJobTick struct {
 	CreatedAt      time.Time `db:"created_at"`
 }
 
+type MsgSearchableKey struct {
+	ApplicationCode string    `db:"application_code"`
+	Key             string    `db:"key"`
+	CreatedAt       time.Time `db:"created_at"`
+	CreatedBy       *string   `db:"created_by"`
+	Source          string    `db:"source"`
+}
+
 type MsgSubscription struct {
 	ID               string        `db:"id"`
 	Code             string        `db:"code"`
@@ -1641,6 +1671,31 @@ type MsgSubscriptionEventTypesArchive struct {
 	SpecVersion    *string   `db:"spec_version"`
 	ArchivedReason string    `db:"archived_reason"`
 	ArchivedAt     time.Time `db:"archived_at"`
+}
+
+type MsgSubscriptionReplay struct {
+	ID                ids.SubscriptionReplayID `db:"id"`
+	SubscriptionID    string                   `db:"subscription_id"`
+	ClientID          *string                  `db:"client_id"`
+	FromAt            time.Time                `db:"from_at"`
+	ToAt              time.Time                `db:"to_at"`
+	Status            string                   `db:"status"`
+	EventTypes        []string                 `db:"event_types"`
+	ExpiredBefore     *time.Time               `db:"expired_before"`
+	PositionType      *string                  `db:"position_type"`
+	PositionCreatedAt *time.Time               `db:"position_created_at"`
+	PositionID        *string                  `db:"position_id"`
+	EventsRead        int64                    `db:"events_read"`
+	JobsCreated       int64                    `db:"jobs_created"`
+	SkippedExisting   int64                    `db:"skipped_existing"`
+	SkippedExpired    int64                    `db:"skipped_expired"`
+	Failures          int32                    `db:"failures"`
+	RequestedBy       *string                  `db:"requested_by"`
+	CreatedAt         time.Time                `db:"created_at"`
+	StartedAt         *time.Time               `db:"started_at"`
+	FinishedAt        *time.Time               `db:"finished_at"`
+	UpdatedAt         time.Time                `db:"updated_at"`
+	LastError         *string                  `db:"last_error"`
 }
 
 type OauthClient struct {

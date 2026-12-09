@@ -340,7 +340,9 @@ What the platform does today, from its source:
   `msg_dispatch_jobs_read`, `msg_dispatch_job_attempts`, `msg_payloads`) are in monthly partitions
   dropped once a partition's whole month is older than `FC_STREAM_PARTITION_RETENTION_DAYS` (default
   90): a row lives between 90 and about 121 days (`internal/stream/partition_manager.go`). A file payload
-  store is cleaned 35 days after that; an S3 store by its bucket's lifecycle rule.
+  store is cleaned 35 days after that; an S3 store by its bucket's lifecycle rule. The names of a
+  client's event types (`msg_event_types_seen`, one row per event type and client) leave in the same
+  pass, once the client's last event of that type has been dropped.
 - **Audit rows** (`aud_logs`) are not partitioned and nothing deletes them: they are kept for ever.
 
 ## 9. What is built

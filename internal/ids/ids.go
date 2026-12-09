@@ -36,6 +36,9 @@ type FeatureFlagID string
 // FeatureFlagOverrideID identifies a per-client feature flag override ("ffo_").
 type FeatureFlagOverrideID string
 
+// SubscriptionReplayID identifies a subscription replay ("srp_").
+type SubscriptionReplayID string
+
 // OAuthClientID is the client_id of an OAuth client. Unlike the entity IDs
 // above it is not necessarily a generated TSID: an OAuth client's identifier
 // is chosen by whoever registers it, so it carries no prefix guarantee and
@@ -47,6 +50,7 @@ func (id PrincipalID) String() string           { return string(id) }
 func (id ApplicationID) String() string         { return string(id) }
 func (id FeatureFlagID) String() string         { return string(id) }
 func (id FeatureFlagOverrideID) String() string { return string(id) }
+func (id SubscriptionReplayID) String() string  { return string(id) }
 func (id OAuthClientID) String() string         { return string(id) }
 
 // ParseClientID checks s has the client prefix and returns it as a ClientID.
@@ -87,6 +91,14 @@ func ParseFeatureFlagOverrideID(s string) (FeatureFlagOverrideID, error) {
 		return "", err
 	}
 	return FeatureFlagOverrideID(s), nil
+}
+
+// ParseSubscriptionReplayID checks s has the subscription replay prefix ("srp_").
+func ParseSubscriptionReplayID(s string) (SubscriptionReplayID, error) {
+	if err := checkPrefix(s, tsid.SubscriptionReplay); err != nil {
+		return "", err
+	}
+	return SubscriptionReplayID(s), nil
 }
 
 func checkPrefix(s string, e tsid.EntityType) error {
@@ -141,6 +153,11 @@ func NewFeatureFlagID() FeatureFlagID { return FeatureFlagID(tsid.Generate(tsid.
 // NewFeatureFlagOverrideID mints a fresh feature flag override id.
 func NewFeatureFlagOverrideID() FeatureFlagOverrideID {
 	return FeatureFlagOverrideID(tsid.Generate(tsid.FeatureFlagOverride))
+}
+
+// NewSubscriptionReplayID mints a fresh subscription replay id.
+func NewSubscriptionReplayID() SubscriptionReplayID {
+	return SubscriptionReplayID(tsid.Generate(tsid.SubscriptionReplay))
 }
 
 // Typed converts plain strings to typed IDs. The inverse of Strings.

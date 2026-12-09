@@ -307,7 +307,7 @@ func TestDispatchJobsList(t *testing.T) {
 		`title="Filter by group order-42"`, "tenant=acme-long-ten…", "tenant: acme-long-tenant-name\nregion: eu",
 		`datetime="2026-10-05T11:59:00Z"`, "Showing 3 dispatch jobs (newest first)", `name="size"`, `<option value="200" selected>`,
 		`href="/ui/dispatch-jobs/requeue-by-filter"`, `href="/ui/dispatch-jobs/requeue-errors"`, `form="dj-selection"`,
-		`data-action="/ui/dispatch-jobs/djb_1/requeue"`, `id="dj-filter-applications-field"`, `value="orders"`, `value="crm"`, `id="dj-created-from"`)
+		`data-action="/ui/dispatch-jobs/djb_1/requeue"`, `id="dj-filter-applications-field"`, `value="orders"`, `value="crm"`, `id="dj-window-from"`)
 	// Group link: the first page narrowed to the group, re-rendering the toolbar.
 	mustContain(t, body, `href="/ui/dispatch-jobs?group=order-42"`)
 
@@ -606,9 +606,16 @@ func TestDispatchJobsListIsWindowed(t *testing.T) {
 	}
 
 	n := len(h.store.params)
-	rec := h.rec(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?from=2020-01-01"})
+	rec := h.rec(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?from=2020-01-01&to=2020-03-01"})
 	if rec.Code != http.StatusBadRequest || len(h.store.params) != n {
 		t.Errorf("a window beyond the maximum: %d (%d reads)", rec.Code, len(h.store.params)-n)
+	}
+
+	// A from alone, far back, is the week from it (weekFrom), not a refusal.
+	h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs?from=2020-01-01"})
+	p = h.store.params[len(h.store.params)-1]
+	if p.Since == nil || *p.Since != time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC) || p.Until == nil || *p.Until != time.Date(2020, 1, 8, 0, 0, 0, 0, time.UTC) {
+		t.Errorf("a from alone, far back: since %v until %v, want the week from it", p.Since, p.Until)
 	}
 
 	// The requeue-by-filter preview and run carry the same window.

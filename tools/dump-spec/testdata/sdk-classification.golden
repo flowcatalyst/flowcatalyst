@@ -429,6 +429,7 @@ app	POST /api/applications/{appCode}/push/sync	syncPush
 app	POST /api/applications/{appCode}/resources/sync	syncResources
 app	POST /api/applications/{appCode}/roles/sync	syncRoles
 app	POST /api/applications/{appCode}/scheduled-jobs/sync	syncScheduledJobs
+app	POST /api/applications/{appCode}/searchable-keys/sync	syncSearchableKeys
 app	POST /api/applications/{appCode}/subscriptions/sync	syncSubscriptions
 app	POST /api/applications/{appCode}/users	inviteApplicationUser
 app	POST /api/audit-logs/batch	batchIngestAuditLogs

@@ -294,6 +294,14 @@ func platformEventSchemas() map[string]json.RawMessage {
 	m["platform:admin:dispatch-job-descriptor:updated"] = obj(reqStr("descriptorId"), reqStr("code"), reqStr("name"))
 	m["platform:admin:dispatch-job-descriptor:deleted"] = obj(reqStr("descriptorId"), reqStr("code"))
 
+	// ── platform:admin:searchable-key ───────────────────────────────────
+	m["platform:admin:searchable-key:declared"] = obj(reqStr("applicationCode"), reqStr("key"))
+	m["platform:admin:searchable-key:removed"] = obj(reqStr("applicationCode"), reqStr("key"))
+	m["platform:admin:searchable-key:synced"] = obj(
+		reqStr("applicationCode"),
+		reqU32("created"), reqU32("removed"), reqU32("unchanged"),
+	)
+
 	// ── platform:admin:subscription ─────────────────────────────────────
 	m["platform:admin:subscription:created"] = obj(
 		reqStr("subscriptionId"), reqStr("code"), reqStr("name"),
@@ -302,6 +310,10 @@ func platformEventSchemas() map[string]json.RawMessage {
 	m["platform:admin:subscription:paused"] = obj(reqStr("subscriptionId"))
 	m["platform:admin:subscription:resumed"] = obj(reqStr("subscriptionId"))
 	m["platform:admin:subscription:deleted"] = obj(reqStr("subscriptionId"), reqStr("code"))
+	m["platform:admin:subscription:replay-requested"] = obj(
+		reqStr("subscriptionId"), reqStr("replayId"), reqDateTime("from"),
+	)
+	m["platform:admin:subscription:replay-cancelled"] = obj(reqStr("subscriptionId"), reqStr("replayId"))
 	m["platform:admin:subscription:synced"] = obj(
 		reqStr("applicationCode"), optStr("clientId"),
 		reqU32("created"), reqU32("updated"), reqU32("deleted"),

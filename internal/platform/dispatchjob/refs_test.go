@@ -29,11 +29,16 @@ func TestUnresolvedReferenceFailsClosed(t *testing.T) {
 func TestFilterParamsRenderTheNewFilters(t *testing.T) {
 	q, args := ListSQL(FilterParams{
 		EventTypes:      []string{"a:b:c:d", "a:b:c:e"},
-		SubscriptionIDs: []string{"sub_1"},
+		SubscriptionIDs: []string{"sub_1", "sub_2"},
 		refs:            &resolvedRefs{hasC: true, connIDs: []string{"con_1"}},
 	})
 	assert.Contains(t, q, "code = ANY($1)")
 	assert.Contains(t, q, "subscription_id = ANY($2)")
 	assert.Contains(t, q, "(connection_id = ANY($3) OR subscription_id = ANY($4))")
-	assert.Equal(t, []any{[]string{"a:b:c:d", "a:b:c:e"}, []string{"sub_1"}, []string{"con_1"}, []string{}, 100}, args)
+	assert.Equal(t, []any{[]string{"a:b:c:d", "a:b:c:e"}, []string{"sub_1", "sub_2"}, []string{"con_1"}, []string{}, 100}, args)
+
+	// One subscription is the plain equality (repocommon.Filter.Any).
+	q, args = ListSQL(FilterParams{SubscriptionIDs: []string{"sub_1"}})
+	assert.Contains(t, q, "subscription_id = $1")
+	assert.Equal(t, []any{"sub_1", 100}, args)
 }

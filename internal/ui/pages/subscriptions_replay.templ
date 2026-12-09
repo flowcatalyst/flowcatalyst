@@ -1,0 +1,211 @@
+package pages
+
+import "github.com/flowcatalyst/framework/go/ui/kit"
+
+templ subReplaySection(v *subReplayView) {
+	if v != nil {
+		@kit.FormSection(kit.FormSectionProps{Title: "Replay events"}) {
+			@subReplayBody(*v)
+		}
+	}
+}
+
+// subReplayBody is what every replay response patches. The refresh timer lives
+// in the live panel, so a finished replay patches it away and the refresh stops.
+templ subReplayBody(v subReplayView) {
+	<div id={ subReplayID } class="flex flex-col gap-4">
+		if v.Unavailable != "" {
+			@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Unavailable})
+		}
+		if v.Error != "" && !v.Form {
+			@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Role: "alert", Icon: "circle-alert", Description: v.Error})
+		}
+		if v.Live != nil {
+			<span hidden data-on-interval__duration.3s={ v.tick() }></span>
+			@subReplayLive(v)
+		} else if v.Form {
+			@subReplayForm(v)
+		} else if v.CanReplay {
+			<div class="flex flex-wrap items-center gap-3">
+				@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "history", Disabled: !v.Active, Attrs: subReplayOpenAttrs(v)}) {
+					Replay events
+				}
+				if !v.Active {
+					<span class="text-sm text-muted-foreground">Resume the subscription to replay its events</span>
+				}
+			</div>
+		}
+		@subReplayHistory(v)
+	</div>
+}
+
+func subReplayOpenAttrs(v subReplayView) templ.Attributes {
+	if !v.Active {
+		return templ.Attributes{"aria-disabled": "true"}
+	}
+	return templ.Attributes{"data-on:click": v.openExpr()}
+}
+
+templ subReplayLive(v subReplayView) {
+	<div class="flex flex-col gap-3" data-testid="replay-live">
+		<div class="fc-detail-grid">
+			@kit.DetailField(kit.DetailFieldProps{Label: "Status"}) {
+				@poolStatusBadge(v.Live.StatusLabel, v.Live.StatusVariant)
+			}
+			@kit.DetailField(kit.DetailFieldProps{Label: "Range", Value: "From " + v.Live.From + " to " + v.Live.To})
+			@kit.DetailField(kit.DetailFieldProps{Label: "Deliveries held", Value: "Yes, until the replay finishes"})
+			@kit.DetailField(kit.DetailFieldProps{Label: "Events read", Value: v.Live.EventsRead})
+			@kit.DetailField(kit.DetailFieldProps{Label: "Jobs created", Value: v.Live.JobsCreated})
+			@kit.DetailField(kit.DetailFieldProps{Label: "Skipped: already had a job", Value: v.Live.SkippedExisting})
+			@kit.DetailField(kit.DetailFieldProps{Label: "Skipped: past max age", Value: v.Live.SkippedExpired})
+		</div>
+		if v.CanReplay {
+			<div>
+				@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyWarnOutline, Icon: "x", Attrs: v.cancelAttrs()}) {
+					Cancel replay
+				}
+			</div>
+		}
+	</div>
+}
+
+templ subReplayForm(v subReplayView) {
+	<form
+		id="sub-replay-form"
+		class="flex flex-col gap-3"
+		data-on:submit__prevent={ v.previewExpr() }
+	>
+		<div class="flex flex-wrap items-center gap-2">
+			<label class="fc-field-label" for="sub-replay-from">From (UTC)</label>
+			<input
+				type="datetime-local"
+				id="sub-replay-from"
+				name="from"
+				class="fc-input w-64"
+				required
+				min={ v.Min }
+				max={ v.Max }
+				aria-describedby="sub-replay-help"
+				if v.From != "" {
+					value={ v.From }
+				}
+				data-on:input={ v.previewClear() }
+			/>
+			<span class="text-muted-foreground">UTC</span>
+		</div>
+		<p id="sub-replay-help" class="text-sm text-muted-foreground">
+			Replays the events this subscription has no dispatch job for, from this time until now. At most { plural(v.MaxDays, "day") } back.
+		</p>
+		<div class="flex gap-2">
+			@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Type: "button", Attrs: templ.Attributes{"data-on:click": v.previewExpr()}}) {
+				Check
+			}
+			@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyText, Type: "button", Attrs: templ.Attributes{"data-on:click": v.closeExpr()}}) {
+				Close
+			}
+		</div>
+		<div id={ subReplayPreviewID } aria-live="polite">
+			@subReplayPreview(v)
+		</div>
+	</form>
+}
+
+// subReplayPreview is the preview or the refusal under the form's Check.
+templ subReplayPreview(v subReplayView) {
+	if v.Error != "" {
+		@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Role: "alert", Icon: "circle-alert", Description: v.Error})
+	}
+	if v.Preview != nil {
+		<div class="flex flex-col gap-3" data-testid="replay-preview">
+			if v.Preview.TooMany {
+				@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Role: "alert", Icon: "circle-alert", Description: "There are more than " + v.Preview.Limit + " events since that time, which is more than one replay may cover. Choose a later start."})
+			} else if v.Preview.CouldNotCount {
+				@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Role: "status", Icon: "triangle-alert", Description: "The events could not be counted in time, so the size of this replay is not known. You can still start it."})
+			} else {
+				<p>
+					Up to <strong>{ v.Preview.Events } events</strong> will be replayed.
+					if v.Preview.Skipped != "0" {
+						{ v.Preview.Skipped } more are skipped because they are older than the subscription's max age.
+					}
+				</p>
+			}
+			if len(v.Preview.EventTypes) > 0 {
+				<p class="flex flex-wrap items-center gap-1">
+					<span class="text-muted-foreground">Event types covered:</span>
+					for _, c := range v.Preview.EventTypes {
+						<code class="fc-mono-chip">{ c }</code>
+					}
+				</p>
+			} else {
+				<p class="text-muted-foreground">None of the subscription's event types match a current event type.</p>
+			}
+			<ul class="list-disc pl-5 text-sm text-muted-foreground">
+				<li>Events that already have a dispatch job are skipped. Use requeue on the dispatch job to deliver one again.</li>
+				<li>Deliveries for this subscription are held until the replay finishes, so older events arrive before newer ones.</li>
+			</ul>
+			if v.Preview.canStart() {
+				<div>
+					@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimary, Type: "button", Attrs: templ.Attributes{"data-on:click": v.startExpr()}}) {
+						Start replay
+					}
+				</div>
+			}
+		</div>
+	}
+}
+
+templ subReplayHistory(v subReplayView) {
+	if len(v.History) > 0 {
+		<div data-testid="replay-history">
+			<h4 class="mb-1 text-sm font-medium">Recent replays</h4>
+			@kit.Table(kit.TableProps{Dense: true}) {
+				@kit.THead(kit.THeadProps{Caps: true}) {
+					@kit.TR(kit.TRProps{Static: true}) {
+						@kit.TH(kit.THProps{}) {
+							Requested
+						}
+						@kit.TH(kit.THProps{}) {
+							From
+						}
+						@kit.TH(kit.THProps{}) {
+							Status
+						}
+						@kit.TH(kit.THProps{}) {
+							Jobs created
+						}
+						@kit.TH(kit.THProps{}) {
+							Skipped
+						}
+						@kit.TH(kit.THProps{}) {
+							Note
+						}
+					}
+				}
+				@kit.TBody(kit.TBodyProps{Striped: true}) {
+					for _, r := range v.History {
+						@kit.TR(kit.TRProps{Static: true}) {
+							@kit.TD(kit.TDProps{}) {
+								{ r.Requested }
+							}
+							@kit.TD(kit.TDProps{}) {
+								{ r.From }
+							}
+							@kit.TD(kit.TDProps{}) {
+								@poolStatusBadge(r.StatusLabel, r.StatusVariant)
+							}
+							@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+								{ r.JobsCreated }
+							}
+							@kit.TD(kit.TDProps{Class: "tabular-nums"}) {
+								{ r.Skipped }
+							}
+							@kit.TD(kit.TDProps{Class: "text-[13px]"}) {
+								{ r.Note }
+							}
+						}
+					}
+				}
+			}
+		</div>
+	}
+}

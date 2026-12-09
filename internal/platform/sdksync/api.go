@@ -52,6 +52,7 @@ import (
 	roleops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/role/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
 	scheduledjobops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob/operations"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
@@ -93,6 +94,8 @@ type State struct {
 	// MailTypes backs mail-types/sync (docs/mail-spec.md section 2.2). Optional: nil disables the
 	// endpoint (fail closed).
 	MailTypes *mailtype.Repository
+	// SearchableKeys backs searchable-keys/sync. Optional: nil disables the endpoint (fail closed).
+	SearchableKeys *searchkey.Repository
 	// Resources backs resources/sync and the operator's list (docs/mcp-auth-spec.md section
 	// 2). Optional: nil disables both (fail closed). IssuerOrigin is the canonical origin of the
 	// platform's issuer, which no application may declare a resource on.
@@ -132,6 +135,7 @@ func Register(api huma.API, s *State) {
 	apiroute.Post(g, "syncAppDocs", "/api/applications/{appCode}/docs/sync", "Sync an application's documentation pages (SDK self-registration; declarative full replace)", http.StatusOK, s.syncAppDocs)
 	apiroute.Post(g, "syncMeters", "/api/applications/{appCode}/meters/sync", "Sync an application's meters (SDK self-registration; the payload is the set: an unlisted meter is retired, never deleted)", http.StatusOK, s.syncMeters)
 	apiroute.Post(g, "syncMailTypes", "/api/applications/{appCode}/mail-types/sync", "Sync an application's mail types (SDK self-registration; an unlisted type is kept; the operator's repeat window and essential mark are never changed)", http.StatusOK, s.syncMailTypes)
+	apiroute.Post(g, "syncSearchableKeys", "/api/applications/{appCode}/searchable-keys/sync", "Sync an application's searchable keys (SDK self-registration; with removeUnlisted the keys a sync created are removed when unlisted, keys declared in the console never)", http.StatusOK, s.syncSearchableKeys)
 	apiroute.Post(g, "syncResources", "/api/applications/{appCode}/resources/sync", "Sync an application's protected resources, such as its MCP endpoint (SDK self-registration; the payload is the set: an unlisted resource is deleted)", http.StatusOK, s.syncResources)
 	rg := apiroute.New(api, "oauth-clients")
 	apiroute.Get(rg, "listOAuthResources", "/api/oauth/resources", "List the protected resources applications declared (anchor-only)", s.listResources)

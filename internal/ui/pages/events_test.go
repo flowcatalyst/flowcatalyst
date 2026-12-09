@@ -128,6 +128,12 @@ func TestEventsList(t *testing.T) {
 	if p := store.params[len(store.params)-1]; p.Limit != 50 || strings.Join(p.Applications, ",") != "crm" {
 		t.Errorf("params %+v", p)
 	}
+	// The table shows no data, so no list read asks for any.
+	for _, p := range store.params {
+		if !p.WithoutData {
+			t.Errorf("a list read asked for the events' data: %+v", p)
+		}
+	}
 }
 
 func TestEventsQueryAndPaging(t *testing.T) {

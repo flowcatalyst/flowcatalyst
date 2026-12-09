@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/dispatchjobtest"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
@@ -171,6 +172,8 @@ func TestWindow_FilterOptionsAreWindowed(t *testing.T) {
 	s := newState(pool)
 	seedJobs(t, pool, "wgfo1", "wgfilt:recent:job:x", "FAILED", nil, 1)
 	seedJobsAt(t, pool, "wgfo2", "wgfilt:old:job:x", "FAILED", nil, 1, time.Now().UTC().Add(-72*time.Hour))
+
+	dispatchjobtest.SyncValuesSeen(t, pool)
 
 	out, err := s.filterOptions(callerWith(viewPerm), &filterOptionsInput{})
 	require.NoError(t, err)

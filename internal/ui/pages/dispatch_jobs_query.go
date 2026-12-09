@@ -17,16 +17,15 @@ import (
 // ── URL state ──────────────────────────────────────────────────────────
 
 // djQuery is one view of the list: the facets, the source search (q), the
-// message group, the created-at day range, the sort, the result size and
+// message group, the created-at range, the sort, the result size and
 // the keyset position. Everything but the size, sort and position is the
 // filter a requeue-by-filter acts on.
 type djQuery struct {
 	listQuery
-	Group    string
-	From, To string // YYYY-MM-DD, UTC days
-	// Window is a preset key (djWindowPresets); empty is the default window.
-	// Dates, when chosen, win over it.
-	Window string
+	// windowQuery is the created-at range: a preset (empty: the default
+	// window) or chosen dates, which win over it.
+	windowQuery
+	Group string
 	// Lens is "stuck" while the view is the Stuck quick view (PENDING and
 	// QUEUED jobs older than five minutes); the statuses alone cannot say.
 	Lens string
@@ -39,6 +38,9 @@ type djQuery struct {
 	// After is the page's keyset position: rows after this one in the
 	// list's order ("Older"). Nil is the first page.
 	After *dispatchjob.ListCursor
+	// Key is the Find by key view (Key.On); there the clients facet, the window
+	// preset, the quick views and the keyset position do not apply.
+	Key keySearch
 }
 
 func parseDJQuery(v url.Values) djQuery {
@@ -47,10 +49,7 @@ func parseDJQuery(v url.Values) djQuery {
 	if len(q.Group) > maxQueryLen {
 		q.Group = q.Group[:maxQueryLen]
 	}
-	q.From, q.To = validDay(v.Get("from")), validDay(v.Get("to"))
-	if _, ok := djWindowPresets[v.Get("window")]; ok {
-		q.Window = v.Get("window")
-	}
+	q.windowQuery = parseWindowQuery(v)
 	q.EventTypes = parseEventTypes(v["eventTypes"])
 	// Picking other statuses by hand leaves the Stuck cap behind.
 	if v.Get("lens") == djLensStuck && sameSet(q.facet(djFacetStatuses), djStuckStatuses) {
@@ -62,6 +61,10 @@ func parseDJQuery(v url.Values) djQuery {
 	}
 	if at, id, ok := parseCursor(v.Get("after")); ok {
 		q.After = &dispatchjob.ListCursor{CreatedAt: at, ID: id}
+	}
+	if ks := parseKeySearch(v); ks.On {
+		q.Key, q.After, q.Window, q.Lens, q.Size = ks, nil, "", "", djDefaultSize
+		q.listQuery = q.withFacet(djFacetClients, nil)
 	}
 	return q
 }
@@ -112,15 +115,7 @@ func (q djQuery) filterValues() url.Values {
 	if q.Group != "" {
 		v.Set("group", q.Group)
 	}
-	if q.From != "" {
-		v.Set("from", q.From)
-	}
-	if q.To != "" {
-		v.Set("to", q.To)
-	}
-	if q.Window != "" {
-		v.Set("window", q.Window)
-	}
+	maps.Copy(v, q.windowQuery.values())
 	if q.Lens != "" {
 		v.Set("lens", q.Lens)
 	}
@@ -145,7 +140,23 @@ func (q djQuery) values() url.Values {
 	if q.After != nil {
 		v.Set("after", formatCursor(q.After.CreatedAt, q.After.ID))
 	}
+	maps.Copy(v, q.Key.values())
 	return v
+}
+
+// keyNarrowed reports whether the Find by key view carries narrowing filters
+// (everything but the client, key, value and dates).
+func (q djQuery) keyNarrowed() bool {
+	return q.listQuery.filtered() || q.Group != "" || len(q.EventTypes) > 0 || q.Subscription != "" || q.Connection != ""
+}
+
+// keyClearURL is the Find by key view without its narrowing filters: the
+// client, key, value and dates stay.
+func (q djQuery) keyClearURL() string {
+	clear := djQuery{Size: q.Size, Key: q.Key}
+	clear.From, clear.To = q.From, q.To
+	clear.spec, clear.Sort, clear.Dir = djList, q.Sort, q.Dir
+	return clear.URL()
 }
 
 func encodeURL(path string, v url.Values) string {
@@ -270,9 +281,8 @@ func (q djQuery) activeFilters() int {
 	return n
 }
 
-// filterParams converts the filter: since is the start of the "from" day,
-// until the start of the day after "to" (the SPA's whole-day bounds, here
-// in UTC).
+// filterParams converts the filter; the chosen dates become since and until
+// (customBounds). A preset is applied by scoped.
 func (q djQuery) filterParams() dispatchjob.FilterParams {
 	p := dispatchjob.FilterParams{
 		ClientIDs: q.facet(djFacetClients), Statuses: q.facet(djFacetStatuses),
@@ -287,7 +297,7 @@ func (q djQuery) filterParams() dispatchjob.FilterParams {
 		group := q.Group
 		p.MessageGroup = &group
 	}
-	p.Since, p.Until = dayBounds(q.From, q.To)
+	p.Since, p.Until = q.customBounds()
 	p.EventTypes = q.EventTypes
 	if q.Subscription != "" {
 		name := q.Subscription

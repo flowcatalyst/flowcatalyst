@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
 
 func TestMain(m *testing.M) { testpg.RunMain(m) }
@@ -249,4 +251,77 @@ func TestInsertBatch_DedupAcrossRequests(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT id FROM msg_events WHERE deduplication_id = 'xreq-2'`).Scan(&kept))
 	assert.Equal(t, "evtxreq3", kept, "first occurrence wins")
+}
+
+// DistinctValues answers from msg_event_types_seen, scoped as the list is: a
+// client viewer gets the values of its own clients' events and of client-less
+// events of ordinary applications, never another tenant's nor those of the
+// platform's client-less events; an anchor gets every value. The events read
+// table is not read.
+func TestDistinctValues_FromTypesSeen_TenantScoped(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	repo := event.NewRepository(pool)
+	sfx := strings.ToLower(tsid.GenerateUntyped())
+	mine, other := "clt_dvm"+sfx[:10], "clt_dvo"+sfx[:10]
+	appMine, appOther, appShared := "dvm"+sfx, "dvo"+sfx, "dvs"+sfx
+	for _, row := range []struct{ typ, client string }{
+		{appMine + ":sales:order:created", mine},
+		{appMine + ":billing:invoice:raised", mine},
+		{appOther + ":sales:order:created", other},
+		{appShared + ":ops:batch:closed", ""},
+		{appShared + ":ops:batch:closed", other},
+		{"platform:dv" + sfx + ":client:created", mine},
+		{"platform:dv" + sfx + ":role:updated", ""},
+		{"dvshort" + sfx, mine}, // a type of one segment: no subdomain, no aggregate
+	} {
+		_, err := pool.Exec(ctx, `INSERT INTO msg_event_types_seen (type, client_id, last_seen_on) VALUES ($1, $2, CURRENT_DATE)`, row.typ, row.client)
+		require.NoError(t, err)
+	}
+	values := func(column string, scope *[]string) []string {
+		t.Helper()
+		out, err := repo.DistinctValues(ctx, column, 1000, scope)
+		require.NoError(t, err)
+		var own []string // the shared database holds other tests' pairs too
+		for _, v := range out {
+			if strings.Contains(v, sfx[:10]) || v == "platform" {
+				own = append(own, v)
+			}
+		}
+		return own
+	}
+	scoped := &[]string{mine}
+
+	assert.Equal(t, []string{
+		appMine + ":billing:invoice:raised", appMine + ":sales:order:created",
+		appShared + ":ops:batch:closed", "dvshort" + sfx,
+		"platform:dv" + sfx + ":client:created",
+	}, values("type", scoped), "own clients' types and client-less ones of ordinary applications")
+	assert.Equal(t, []string{appMine, appShared, "dvshort" + sfx, "platform"}, values("application", scoped))
+	assert.Equal(t, []string{"dv" + sfx}, values("subdomain", scoped), "only the values that name this run (the platform event's)")
+	assert.Equal(t, []string{mine}, values("client_id", scoped))
+
+	all := values("type", nil)
+	assert.Contains(t, all, appOther+":sales:order:created")
+	assert.Contains(t, all, "platform:dv"+sfx+":role:updated")
+	assert.Len(t, all, 7, "an anchor sees every type, each once")
+	assert.Subset(t, values("client_id", nil), []string{mine, other})
+
+	limited, err := repo.DistinctValues(ctx, "type", 2, nil)
+	require.NoError(t, err)
+	assert.Len(t, limited, 2)
+
+	for _, column := range []string{"source", "subject", "correlation_id", "type; DROP TABLE msg_events"} {
+		_, err := repo.DistinctValues(ctx, column, 10, nil)
+		assert.Error(t, err, column)
+	}
+
+	// The read is of the lookup alone.
+	for _, scope := range []*[]string{nil, scoped} {
+		q, args := event.DistinctSQL("type", 200, scope)
+		var raw []byte
+		require.NoError(t, pool.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+q, args...).Scan(&raw))
+		assert.Contains(t, string(raw), "msg_event_types_seen")
+		assert.NotContains(t, string(raw), "msg_events_read", "%s", raw)
+	}
 }

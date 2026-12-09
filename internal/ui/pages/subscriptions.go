@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -50,7 +51,13 @@ type Subscriptions struct {
 	EventTypes      EventTypeStore
 	Apps            EventTypeApps
 	Clients         ClientDirectory
-	Shell           *shell.Shell
+	// Replays and ReplayOps back the replay section of the detail; the
+	// section is absent while either is nil.
+	Replays   SubscriptionReplays
+	ReplayOps ReplayCommands
+	// Now is the clock; nil means time.Now.
+	Now   func() time.Time
+	Shell *shell.Shell
 }
 
 const (
@@ -95,6 +102,7 @@ func (h *Subscriptions) Mount(r chi.Router) {
 	post.Post("/subscriptions/{id}/pause", h.pause)
 	post.Post("/subscriptions/{id}/resume", h.resume)
 	post.Post("/subscriptions/{id}/delete", h.delete)
+	h.mountReplay(r, post)
 }
 
 // ── list ───────────────────────────────────────────────────────────────
@@ -378,6 +386,8 @@ type subDetail struct {
 	Bindings               []subBinding
 	EditHref, ActionBase   string
 	Perms                  subPerms
+	// Replay is the replay section, nil when replays are not wired.
+	Replay *subReplayView
 }
 
 func seconds(n int32) string { return strconv.Itoa(int(n)) + " seconds" }
@@ -405,6 +415,7 @@ func toSubDetail(s *subscription.Subscription, perms subPerms) subDetail {
 // show.
 func (h *Subscriptions) subDetail(ctx context.Context, ac *auth.AuthContext, s *subscription.Subscription) subDetail {
 	d := toSubDetail(s, subPermsFor(ac))
+	d.Replay = h.replayView(ctx, ac, s, replayOpts{})
 	var conn *connection.Connection
 	if s.ConnectionID != nil && h.Connections != nil && auth.CanReadConnections(ac) == nil {
 		c, err := h.Connections.FindByID(ctx, *s.ConnectionID)

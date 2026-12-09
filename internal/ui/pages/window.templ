@@ -1,0 +1,73 @@
+package pages
+
+import "github.com/flowcatalyst/framework/go/ui/kit"
+
+// windowBar is the window picker of a list page: presets that set the
+// created_at window (the default is the last 24 hours), the window the list
+// applied, and a custom UTC range. The custom inputs belong to the toolbar's
+// form, so a change re-reads the list with its other filters. The page's own
+// controls (quick views) are the children.
+templ windowBar(p windowBarProps) {
+	<div id={ kit.ID(p.ID) }>
+		<div class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-sm">
+			<span class="fc-field-label">Window</span>
+			<div class="flex flex-wrap items-center gap-1" role="group" aria-label="Time window">
+				for _, c := range p.Choices {
+					<a
+						href={ c.Href }
+						class={ "fc-btn fc-btn-sm", templ.KV("fc-btn-secondary", c.Active), templ.KV("fc-btn-outline", !c.Active) }
+						if c.Active {
+							aria-current="true"
+						}
+						data-on:click__prevent={ p.Nav }
+					>{ c.Label }</a>
+				}
+			</div>
+			<div class="flex flex-wrap items-center gap-1" role="group" aria-label="Custom range (UTC)">
+				<input
+					type="datetime-local"
+					id={ kit.ID(p.ID) + "-from" }
+					name="from"
+					form={ kit.ID(p.FormID) }
+					class="fc-input w-64"
+					aria-label="From (UTC)"
+					title="From (UTC)"
+					if p.From != "" {
+						value={ p.From }
+					}
+					if p.To != "" {
+						max={ p.To }
+					}
+					data-on:change={ p.Live }
+				/>
+				<span class="text-muted-foreground" aria-hidden="true">–</span>
+				<input
+					type="datetime-local"
+					id={ kit.ID(p.ID) + "-to" }
+					name="to"
+					form={ kit.ID(p.FormID) }
+					class="fc-input w-64"
+					aria-label="To (UTC)"
+					title="To (UTC)"
+					if p.To != "" {
+						value={ p.To }
+					}
+					if p.From != "" {
+						min={ p.From }
+					}
+					data-on:change={ p.Live }
+				/>
+				<span class="text-muted-foreground">UTC</span>
+			</div>
+			<span data-testid="window-label">{ p.Text }</span>
+			if p.Defaulted {
+				@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: "default window"})
+			}
+			<span class="flex-1"></span>
+			{ children... }
+		</div>
+		if p.Note != "" {
+			<p class="px-3 pb-2 text-sm text-muted-foreground" data-testid={ p.NoteTestID }>{ p.Note }</p>
+		}
+	</div>
+}

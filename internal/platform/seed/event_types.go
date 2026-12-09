@@ -118,8 +118,11 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 
 	groupAs("platform:admin:dispatch-job-descriptor", "Dispatch Job Descriptor", "created", "updated", "deleted")
 
+	groupAs("platform:admin:searchable-key", "Searchable Key", "declared", "removed", "synced")
+
 	group("platform:admin:subscription",
-		"created", "updated", "paused", "resumed", "deleted", "synced")
+		"created", "updated", "paused", "resumed", "deleted", "synced",
+		"replay-requested", "replay-cancelled")
 
 	// Identity and access administration (the auth, identity-provider,
 	// email-domain-mapping, role and webauthn use cases emit these under

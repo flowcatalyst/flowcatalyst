@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/dispatchjobtest"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
 )
 
@@ -22,6 +23,8 @@ func TestFilterOptions_ScopedToTheCallersClients(t *testing.T) {
 	seedJobs(t, pool, "fomin", "fomine:orders:order:created", "COMPLETED", &mine, 1)
 	seedJobs(t, pool, "footh", "foother:orders:order:created", "FAILED", &other, 1)
 	seedJobs(t, pool, "fopla", "foplatform:orders:order:created", "PENDING", nil, 1)
+
+	dispatchjobtest.SyncValuesSeen(t, pool)
 
 	out, err := s.filterOptions(clientCaller(mine), &filterOptionsInput{})
 	require.NoError(t, err)

@@ -390,7 +390,7 @@ exported the facet-filtered list, ignoring the search box).
 ### Subscriptions (`/ui/subscriptions`)
 
 Mirrors `SubscriptionListPage`, `SubscriptionCreateDrawer` and `SubscriptionDetailDrawer`. Same routes
-as connections (`/new`, `/{id}`, `/{id}/edit`, `/{id}/{pause,resume,delete}`), plus
+as connections (`/new`, `/{id}`, `/{id}/edit`, `/{id}/{pause,resume,delete}`, `/{id}/replay...`), plus
 `/ui/subscriptions/event-type-options?clientScoped=` (the event type list for the Client Scoped switch).
 
 - Reads: `GET /api/subscriptions`'s checks (`CanReadSubscriptions`, client scoping). Actions check the
@@ -404,6 +404,23 @@ as connections (`/new`, `/{id}`, `/{id}/edit`, `/{id}/{pause,resume,delete}`), p
   choice, as the SPA does; the client field shows only for a client-scoped subscription). The bindings
   (id, code, current version) are built from the event types offered. Connection, dispatch pool and the
   event types are offered only to users who may read them (disabled with the reason otherwise).
+- **Replay events** (`subscriptions_replay.go`/`.templ`), a section of the detail drawer for a caller with
+  `CanUpdateSubscriptions` (the permission that pauses and resumes; a view-only caller sees the live
+  panel and the history, no buttons). The routes, under `/ui/subscriptions/{id}/replay`, are `GET` (the
+  form: one UTC `datetime-local`, `min` = now minus `FC_SUBSCRIPTION_REPLAY_MAX_DAYS`, `max` = now),
+  `GET /preview` (Check: `ReplayPlanner.Preview`; events to replay, skipped past max age, event types;
+  "too many" offers no Start, "could not count" keeps it with a warning), `GET /status` (the section
+  as it is now), `POST` (Start: `RequestSubscriptionReplay`) and `POST /{replayId}/cancel`
+  (`CancelSubscriptionReplay`, behind the shared confirm dialog; a replay of another subscription is
+  404). Every route makes the subscription's client check (`loadSubscription`; 403 for another
+  client's). A refusal (400, 409, 422) shows in the form, other failures in the flash stack. The
+  button is disabled with a reason while the subscription is not ACTIVE. A live replay (PENDING or
+  RUNNING) shows its status, range, "Deliveries held" and the counters, and refreshes itself every 3
+  seconds with a `data-on-interval__duration.3s` timer inside the patched region (as Push, Live does), guarded so it
+  only asks while that subscription's drawer is open; the finished panel carries no timer, so the
+  refresh stops. The last 5 replays are listed below it. Wired by `ui.Config.SubscriptionReplays` and
+  `SubscriptionReplayOps` (`pages.ReplayOps`, limits from `EnvCfg.SubscriptionReplayMaxDays` and
+  `SubscriptionReplayMaxEvents`). Operator text: `docs/published/20-messaging-and-delivery.md`, "Replaying events".
 - The pool code is looked up by id when a subscription has none stored (rows created before bug 11's
   fix; create and update store it now), so the Pool column and the drawer are not empty.
 
@@ -440,6 +457,20 @@ connections (`activate`/`deactivate`/`delete`), plus `/{id}/provision-service-ac
 - The drawer's Documentation section lists the pages the application synced (`appdocs`, when the user
   may read platform documentation, as the SPA's `GET /api/docs`), linking to the SPA's documentation
   pages (not ported).
+- The drawer's **Searchable keys** section (`applications_keys.go`, shown when the keys are wired) lists the
+  keys the application declared searchable (migration 180, `internal/platform/searchkey`) under this
+  advice, verbatim: "Events and dispatch jobs can be found by these keys. Only declare keys whose values
+  identify one record or a handful, such as an order number or a shipment id. Do not declare short codes
+  that repeat (a daily counter, a status): look up the full id first. A key is searchable from the moment
+  it is declared; earlier records are not indexed." An **Add key** input (`POST /{id}/search-keys`, field
+  `key`) and a **Remove** button per key (`POST /{id}/search-keys/{keyHex}/remove`, the key hex-encoded in
+  the path; behind the page's confirm dialog) run the use cases `DeclareSearchableKey` and
+  `RemoveSearchableKey`, which need an anchor caller holding `event-type:create` and `event-type:delete`
+  respectively. A caller without them sees the list and no controls, and a POST is refused (403). The use
+  case's refusals (`KEY_EXISTS`, `TOO_MANY_KEYS` at 20 keys, `INVALID_KEY`) show under the input, with the
+  typed value kept. A key an application's sync created (`POST /api/applications/{appCode}/searchable-keys/sync`,
+source `API`) shows a small **from code** tag (`data-testid="app-key-from-code"`) beside it; a key declared
+here has none. The section is patched alone (`#app-keys`).
 
 Differences from the SPA: dialogs for create/edit; the type is a kit toggle group (the SPA's
 SelectButton); **redirect URIs are a textarea, one per line** (the SPA adds and removes chips; blank
@@ -499,7 +530,7 @@ Differences from the SPA: dialogs for create/edit; **cron expressions are a text
 Mirrors `DispatchJobListPage`, `DispatchJobDetailDrawer`, `RequeueByFilterDialog` and `RequeueSelectedDialog`.
 Routes: the list (`?clients&applications&subdomains&aggregates&codes&statuses` (repeated), `q` (source), `group`,
 `eventTypes` (comma list, at most 10), `subscription`, `connection` (exact, or ending in `*`), `window`
-(`1h|3d|7d|31d`; none is the last 24 hours), `from`/`to` (YYYY-MM-DD), `lens=stuck`, `dir=asc`, `size`, `after`
+(`1h|7d`; none is the last 24 hours), `from`/`to` (a UTC day `YYYY-MM-DD` or a UTC minute `YYYY-MM-DDTHH:MM`), `lens=stuck`, `dir=asc`, `size`, `after`
 (keyset position)), `/{id}` (drawer), `/{id}/sign`, `/{id}/requeue`, `/{id}/redrive`, `/{id}/cancel`,
 `/{id}/complete`, `/{id}/payload`, `/{id}/audit` (GET, fills the drawer's Audit section), `/requeue` (ticked ids;
 `step=plain|confirm|redrive`), `/requeue-by-filter` (GET: the confirm step, `step=redrive` for the second step;
@@ -508,11 +539,11 @@ POST: the run; the filter is the URL's query), `/requeue-errors` (the error pres
 - Every route makes the API's checks (`internal/platform/dispatchjob/api`): `dispatch-job:view`, SQL
   tenant scoping (`operations.VisibleTo`), per-job client scope on the drawer; **Sign needs
   `dispatch-job:view-raw`** and is omitted without it (as the SPA now does, bug 20). Requeue (row, drawer, selection, by filter) runs `ResendDispatchJobs` / `ResendByFilter` as the
-  API does, with the API's gate (`dispatch-job:requeue`; Edit payload needs `dispatch-job:edit-payload`, Cancel job `dispatch-job:cancel`, Mark completed `dispatch-job:complete`, Redrive `dispatch-job:redrive-completed` on top of requeue; each control is hidden without its permission and the server stays the guard). A row or the drawer offers Requeue only for a status the API resets (PENDING, FAILED, ERROR, CANCELLED, EXPIRED, as `jobActions` in the SPA) and Redrive only on a COMPLETED job. The list, the filter dialog and its run carry the API's time window: no dates means the last 24 hours, at most `FC_DISPATCH_JOB_MAX_WINDOW_DAYS` (31); QUEUED and PROCESSING jobs are never reset, COMPLETED ones only by a confirmed redrive. The outcome flash says what the guard left alone ("2 jobs in flight (QUEUED or PROCESSING) left alone").
+  API does, with the API's gate (`dispatch-job:requeue`; Edit payload needs `dispatch-job:edit-payload`, Cancel job `dispatch-job:cancel`, Mark completed `dispatch-job:complete`, Redrive `dispatch-job:redrive-completed` on top of requeue; each control is hidden without its permission and the server stays the guard). A row or the drawer offers Requeue only for a status the API resets (PENDING, FAILED, ERROR, CANCELLED, EXPIRED, as `jobActions` in the SPA) and Redrive only on a COMPLETED job. The list, the filter dialog and its run carry the API's time window: no dates means the last 24 hours, at most `FC_DISPATCH_JOB_MAX_WINDOW_DAYS` (31) over the API, and at most 7 days at once on this page (the smaller of the two; see "Time range" below); QUEUED and PROCESSING jobs are never reset, COMPLETED ones only by a confirmed redrive. The outcome flash says what the guard left alone ("2 jobs in flight (QUEUED or PROCESSING) left alone").
 - **Window bar** (preset buttons, "Showing the last 24 hours", a "default window" tag when the server chose it) and two **quick views**: Failed (FAILED and ERROR) and Stuck (PENDING and QUEUED created more than five minutes ago: `lens=stuck` caps the window's end at now minus 5 minutes, only ever lowering a chosen end date; picking other statuses by hand drops the lens). A requeue by filter acts on the lens too.
 - **Redrive** (re-delivering COMPLETED jobs) is the SPA's double confirmation, server-driven. Ticked rows that include COMPLETED ones, and a row's or the drawer's Redrive, open a dialog for a holder of `redrive-completed` (anyone else requeues at once and is told the COMPLETED ones were left alone): step 1 offers "Requeue N other jobs" or "Also redrive N COMPLETED jobs…"; step 2 asks for the word `REDRIVE` and the number of jobs the run resets, and a wrong entry runs nothing and says why on the field. The by-filter dialog does the same from its review step (`step=redrive`; the number is the eligible plus the COMPLETED count, sent as `confirmCount` with `redrive=1`; a changed match goes back to the review).
 - **Edit payload** is in the drawer for a PENDING or FAILED job (the CodeMirror island, JSON when the content type is). **Audit** (audit-log view permission) loads when the drawer's section is opened; the **subscription and connection** lines link to their pages when the caller may read them (the bare id otherwise, as the SPA does best effort).
-- **Created from/to stay UTC days** (wave 1 ruling, 2026-10-24: conservative). The SPA uses the browser's zone; a server-rendered page does not know it, and sending it would make the 31-day window depend on DST and on a hidden form field. A UTC day is always 24 hours, so a 31-day range is never refused by a day the user cannot see. The label says "UTC days", times in the table stay in the viewer's zone.
+- **Created from/to are UTC** (wave 1 ruling, 2026-10-24: conservative). The SPA uses the browser's zone; a server-rendered page does not know it, and sending it would make the window depend on DST and on a hidden form field. The inputs of the window bar are labelled UTC; times in the table stay in the viewer's zone. See "Time range" below.
 
 - **The filtered view's URL is what "Requeue all matching" acts on**: its link carries the view's
   filter (not size, sort or position) to `/requeue-by-filter?…`; the confirm step previews that filter
@@ -539,7 +570,12 @@ POST: the run; the filter is the URL's query), `/requeue-errors` (the error pres
   longer needed for that; it is kept, as it is harmless.
 - The distinct statuses and codes (the API's filter-options, scoped to the caller's tenants since bug
   18's fix) are cached for 30 s per process and tenant scope: the SPA reads them once per visit, the
-  live list on every request, and the two `DISTINCT`s cost ~10 ms each over 100k jobs.
+  live list on every request. The statuses are the fixed set of canonical statuses
+  (PENDING, QUEUED, PROCESSING, COMPLETED, FAILED, CANCELLED, EXPIRED), with no query. The codes (and, over
+  the API, clients, pools, subscriptions and kinds) come from `msg_dispatch_job_values_seen`, the
+  combinations the dispatch job projection records as it writes `msg_dispatch_jobs_read` (migration 182);
+  the jobs table is never scanned for them, so the cost follows the number of combinations, not of jobs.
+  The window is by UTC day: a value last seen on or after the window's first day is listed.
 
 Differences from the SPA:
 - The application, subdomain and aggregate filters have options (the segments of the distinct codes,
@@ -553,15 +589,67 @@ Differences from the SPA:
 - "Requeue everything in error" is a button beside "Requeue all matching" (the SPA's split-button menu).
 - URL arrays are repeated parameters (`statuses=FAILED&statuses=ERROR`), not the SPA's comma list.
 
+### Time range (events and dispatch jobs)
+
+Both lists share one range control (`pages/window.go`, `window.templ`): presets **Last hour** (`window=1h`),
+**Last 24 hours** (the default, no key) and **Last week** (`window=7d`), and a custom range, `from` and `to`,
+each a UTC day (`YYYY-MM-DD`: from is the start of that day, to the start of the next) or a UTC minute
+(`YYYY-MM-DDTHH:MM`, exact), entered in two `datetime-local` inputs labelled UTC. Dates win over a preset; a
+value that is neither form is no bound; an old `3d` or `31d` preset falls back to the default window. A range is
+at most 7 days wide (`uiMaxWindowDays`; on dispatch jobs the smaller of that and
+`FC_DISPATCH_JOB_MAX_WINDOW_DAYS`) but may sit anywhere in the retention. A `from` with no `to`, further back
+than that, shows the week from it (`weekFrom`). A wider range with both ends is not run: the page
+answers `WINDOW_TOO_LARGE` (a flash on a live patch, so the form stays) and does not read the table. The rule is
+`internal/platform/shared/timewindow`; the API's limits are separate.
+
+A table read on either list, Browse or Find by key, runs for at most 10 seconds (`listReadLimit`,
+`boundedRead` in `pages/window.go`). Past that the statement is cancelled in Postgres and the page answers
+`QUERY_TOO_BROAD`: "This search took longer than 10 seconds and was stopped. Narrow the time range, choose a
+client or add a filter."
+
+### Find by key (events and dispatch jobs)
+
+Both pages have two tabs at the top, **Browse** (the list above) and **Find by key** (two links; the tab is
+`view=key` in the URL, so a search can be linked: `?view=key&client=..&key=..&value=..`). They are offered
+only when the declared keys are wired (`Keys` and `KeyDefs` on the page; `internal/server/wire_ui.go`).
+
+A key is a name an application declared searchable on its page (see Applications); an event is found by the
+`context_data` entry of that name and a dispatch job by its metadata entry (and the jobs raised from an
+event found that way). The tab:
+
+- **needs a client**: the form has a Client select (the page's own client choices) and no read runs until a
+  client, a key and a value are chosen. A caller with one client sees it chosen. A client outside the caller's
+  scope is refused (403), never shown as empty. The select also offers **(no client)**
+  (`client=none`, `searchkey.NoClient`) for records that have none, such as the platform's own events; what a
+  scoped caller finds there is the list's own scope rule, applied when the matches are read.
+- Key is a select of the declared keys of the caller's applications (read through the `searchkey` repository,
+  not the stream processor's cache); when none is declared the tab says so and links to Applications, with no
+  form. Value is an exact match, at most 200 characters.
+- From and To are the same UTC `datetime-local` inputs as the range bar and are optional: empty means the
+  whole retention (`from`/`to` bound the key match; the 24-hour default window and the 7-day cap do not apply).
+- The page's narrowing filters apply to the matches (events: application, subdomain, aggregate, event type and
+  the source search; dispatch jobs: those, status, message group, event type, subscription and connection).
+  The Clients facet is replaced by the Client select.
+- Results use the Browse table and drawer; there is no "Older" pager. At most 1,000 matches are returned, the
+  newest; past that the page says "Showing the newest 1,000 matches. Narrow the date range or add a filter."
+  The dispatch jobs table keeps its row actions and ticked-row requeue/ignore, but not "Requeue all matching".
+
+Nothing is indexed before a key is declared; earlier records are not found.
+
 ### Events (`/ui/events`)
 
 Mirrors `EventListPage` and `EventDetailDrawer` (read-only). Routes: the list
-(`?clients&applications&subdomains&aggregates&types` (repeated), `q` (source), `size`, `after`) and
+(`?clients&applications&subdomains&aggregates&types` (repeated), `q` (source), `window`, `from`/`to`, `size`, `after`) and
 `/{id}` (drawer). The API's checks (`internal/platform/event/api`): `event:view`, SQL tenant scoping
 (platform events plus the caller's clients), per-event client access on the drawer (403 otherwise).
 Event ids are untyped TSIDs and may start with a digit, so the path parameter is checked against its
 own pattern (`[A-Za-z0-9_-]{1,64}`) and never enters an expression. The whole row opens the drawer
 (one delegated handler on the `<tbody>` clicks the row's Event ID link).
+
+Time range: the list reads `msg_events_read` through a created_at window, as dispatch jobs do. No range is
+the last 24 hours; see "Time range" below. The drawer is a by-id read with no window.
+
+Find by key: see "Find by key (events and dispatch jobs)" below.
 
 Shared with dispatch jobs (`pages/firehose.go`): result size, keyset paging (Older/Newest;
 `event.FilterParams.Cursor` added, `id` tie-breaker in the order), facets derived from the distinct

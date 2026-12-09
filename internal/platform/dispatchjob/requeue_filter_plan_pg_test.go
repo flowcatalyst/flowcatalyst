@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,4 +171,77 @@ func TestRequeueByFilterPlans(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The list's status reads use the partial indexes of migration 181 (the jobs
+// that are not COMPLETED), under a generic plan too: the statuses are then
+// parameters, and only the literal the filter adds lets the planner prove the
+// indexes' predicate. A COMPLETED filter gets no literal and no such index.
+func TestListUsesTheOpenStatusIndexes(t *testing.T) {
+	p := seedPlanProjection(t)
+	ctx := context.Background()
+
+	var defs []string
+	rows, err := p.Query(ctx, `SELECT indexname FROM pg_indexes WHERE tablename = 'msg_dispatch_jobs_read' ORDER BY 1`)
+	require.NoError(t, err)
+	defs, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.Contains(t, defs, "idx_msg_dispatch_jobs_read_open_status_created")
+	assert.Contains(t, defs, "idx_msg_dispatch_jobs_read_open_status_client_created")
+	assert.NotContains(t, defs, "idx_msg_dispatch_jobs_read_status_created", "the index of every job's status is gone")
+
+	// A partition's index has a generated name: the partial status indexes are
+	// the ones attached to the two parents.
+	rows, err = p.Query(ctx, `SELECT c.relname FROM pg_inherits h JOIN pg_class c ON c.oid = h.inhrelid
+	                           WHERE h.inhparent IN ('idx_msg_dispatch_jobs_read_open_status_created'::regclass,
+	                                                 'idx_msg_dispatch_jobs_read_open_status_client_created'::regclass)`)
+	require.NoError(t, err)
+	openIndexes, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	require.NotEmpty(t, openIndexes)
+	usesOpen := func(n planNode) (open, other []string) {
+		n.walk(func(c planNode) {
+			switch {
+			case slices.Contains(openIndexes, c.Index):
+				open = append(open, c.Index)
+			case c.Index != "":
+				other = append(other, c.Index)
+			}
+		})
+		return open, other
+	}
+	accessible := []string{"clt_plan00000007", "clt_plan00000008"}
+	failed := "FAILED"
+	cases := []struct {
+		name string
+		f    dispatchjob.FilterParams
+	}{
+		{"failed and error, every client", dispatchjob.FilterParams{Statuses: []string{"FAILED", "ERROR"}, Limit: 50}},
+		{"one status", dispatchjob.FilterParams{Status: &failed, Limit: 50}},
+		{"one client, failed", dispatchjob.FilterParams{ClientIDs: []string{"clt_plan00000007"}, Statuses: []string{"FAILED"}, Limit: 50}},
+		{"a caller confined to two clients, failed", dispatchjob.FilterParams{Statuses: []string{"FAILED"}, AccessibleClientIDs: &accessible, Limit: 50}},
+		{"rare status", dispatchjob.FilterParams{Statuses: []string{"EXPIRED"}, Limit: 50}},
+	}
+	for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+		for _, c := range cases {
+			t.Run(mode+"/"+c.name, func(t *testing.T) {
+				q, args := dispatchjob.ListSQL(c.f)
+				require.Contains(t, q, "status <> 'COMPLETED'")
+				plan, ms := explain(t, p, mode, q, args)
+				t.Logf("PLAN %-18s %-42s %7.2f ms  %s", mode, c.name, ms, plan.shape())
+				open, other := usesOpen(plan)
+				assert.NotEmpty(t, open, "read through a partial status index")
+				assert.Empty(t, other, "and no other index")
+				assert.Empty(t, plan.seqScansWithData())
+			})
+		}
+	}
+
+	q, _ := dispatchjob.ListSQL(dispatchjob.FilterParams{Statuses: []string{"COMPLETED", "FAILED"}})
+	assert.NotContains(t, q, "status <> 'COMPLETED'", "a filter that can match COMPLETED keeps every row")
+	q, _ = dispatchjob.ListSQL(dispatchjob.FilterParams{})
+	assert.NotContains(t, q, "status <> 'COMPLETED'")
+	// The status filters are ANDed: one that excludes COMPLETED is enough.
+	q, _ = dispatchjob.ListSQL(dispatchjob.FilterParams{Statuses: []string{"COMPLETED", "FAILED"}, StatusIn: []string{"FAILED"}})
+	assert.Contains(t, q, "status <> 'COMPLETED'")
 }

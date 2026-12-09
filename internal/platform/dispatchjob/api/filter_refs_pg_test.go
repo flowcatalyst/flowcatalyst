@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/dispatchjobtest"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
 	"github.com/flowcatalyst/go-sdk/usecase"
@@ -243,12 +244,14 @@ func TestFilterOptions_CachedAndCarriesEventTypes(t *testing.T) {
 	pool := testpg.Pool(t)
 	s := newState(pool)
 	seedRefRows(t, pool, refRow{id: "rffo0000001", code: "rffo:first:agg:one"})
+	dispatchjobtest.SyncValuesSeen(t, pool)
 	first, err := s.filterOptions(anchor(), &filterOptionsInput{})
 	require.NoError(t, err)
 	assert.Contains(t, first.Body.EventTypes, "rffo:first:agg:one")
 	assert.Equal(t, first.Body.Codes, first.Body.EventTypes)
 
 	seedRefRows(t, pool, refRow{id: "rffo0000002", code: "rffo:second:agg:two"})
+	dispatchjobtest.SyncValuesSeen(t, pool)
 	again, err := s.filterOptions(anchor(), &filterOptionsInput{})
 	require.NoError(t, err)
 	assert.NotContains(t, again.Body.EventTypes, "rffo:second:agg:two", "served from the cache inside the TTL")

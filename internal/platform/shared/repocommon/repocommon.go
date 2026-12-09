@@ -72,9 +72,21 @@ func (f *Filter) EqPtr(col string, v *string) {
 	f.Eq(col, *v)
 }
 
-// Any appends `col = ANY($n)` when vs is non-empty.
+// Any appends `col = ANY($n)` when vs is non-empty, and the plain equality
+// `col = $n` when vs is a single value.
+//
+// The two mean the same, but the planner reads them differently: an equality
+// on the leading column of an index that ends in the list's sort (type, then
+// created_at) lets it read that value's rows already in order and stop at the
+// LIMIT, where `= ANY` of one value makes it walk the table in sort order and
+// filter, which is the whole table for a rare or absent value (measured on
+// msg_events_read: 84,473 blocks against 20).
 func (f *Filter) Any(col string, vs []string) {
 	if len(vs) == 0 {
+		return
+	}
+	if len(vs) == 1 {
+		f.Eq(col, vs[0])
 		return
 	}
 	f.args = append(f.args, vs)

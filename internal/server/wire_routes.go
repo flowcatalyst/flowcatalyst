@@ -77,6 +77,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
 	scheduledjobapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/sdksync"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	serviceaccountapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount/api"
 	serviceaccountops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount/operations"
@@ -523,25 +524,26 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		// /api/applications/{appCode}.
 		appDocsRepo := appdocs.NewRepository(pool)
 		sdksync.Register(humaAPI, &sdksync.State{
-			Apps:          repos.applicationRepo,
-			EventTypes:    repos.eventTypeRepo,
-			Roles:         repos.roleRepo,
-			Subscriptions: repos.subscriptionRepo,
-			Connections:   repos.connectionRepo,
-			Clients:       repos.clientRepo,
-			Processes:     repos.processRepo,
-			DispatchPools: repos.dispatchPoolRepo,
-			Principals:    repos.principalRepo,
-			ScheduledJobs: repos.scheduledJobRepo,
-			Specs:         openapispecs.NewRepository(pool),
-			AppDocs:       appDocsRepo,
-			Push:          pushgw.NewConfigRepo(pool),
-			Audit:         repos.auditRepo,
-			Meters:        meter.NewRepository(pool),
-			MailTypes:     mailtype.NewRepository(pool),
-			Resources:     oauthresource.NewRepository(pool),
-			IssuerOrigin:  issuerOrigin(cfg.JWTIssuer),
-			UoW:           uow,
+			Apps:           repos.applicationRepo,
+			EventTypes:     repos.eventTypeRepo,
+			Roles:          repos.roleRepo,
+			Subscriptions:  repos.subscriptionRepo,
+			Connections:    repos.connectionRepo,
+			Clients:        repos.clientRepo,
+			Processes:      repos.processRepo,
+			DispatchPools:  repos.dispatchPoolRepo,
+			Principals:     repos.principalRepo,
+			ScheduledJobs:  repos.scheduledJobRepo,
+			Specs:          openapispecs.NewRepository(pool),
+			AppDocs:        appDocsRepo,
+			Push:           pushgw.NewConfigRepo(pool),
+			Audit:          repos.auditRepo,
+			Meters:         meter.NewRepository(pool),
+			MailTypes:      mailtype.NewRepository(pool),
+			SearchableKeys: searchkey.NewRepository(pool),
+			Resources:      oauthresource.NewRepository(pool),
+			IssuerOrigin:   issuerOrigin(cfg.JWTIssuer),
+			UoW:            uow,
 		})
 
 		// Metering (docs/metering-spec.md): ingest of USAGE rows, the quota check, the reads.

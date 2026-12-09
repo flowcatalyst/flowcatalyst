@@ -104,3 +104,29 @@ func TestRetentionFor_UsageTables(t *testing.T) {
 		t.Errorf("msg_events retention = %d, want 30", got)
 	}
 }
+
+// EventTypesSeenFloor is the first day of the month the retention cutoff
+// falls in: the oldest partition the drop pass keeps.
+func TestEventTypesSeenFloor(t *testing.T) {
+	day := func(s string) time.Time {
+		d, err := time.Parse(time.DateOnly, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for _, c := range []struct {
+		now  string
+		days int
+		want string
+	}{
+		{"2026-12-09", 90, "2026-09-01"}, // cutoff 2026-09-10
+		{"2026-12-30", 90, "2026-10-01"}, // cutoff 2026-10-01: September ends on the cutoff, so it is dropped
+		{"2026-12-29", 90, "2026-09-01"}, // cutoff 2026-09-30
+		{"2026-03-01", 90, "2025-12-01"}, // cutoff 2025-12-01, across the year
+	} {
+		if got := EventTypesSeenFloor(day(c.now), c.days); !got.Equal(day(c.want)) {
+			t.Errorf("now %s, %d days: floor %s, want %s", c.now, c.days, got.Format(time.DateOnly), c.want)
+		}
+	}
+}

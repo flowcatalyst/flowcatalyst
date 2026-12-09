@@ -61,3 +61,21 @@ func TestFilter(t *testing.T) {
 		t.Errorf("Args() = %v, want %v", f.Args(), wantArgs)
 	}
 }
+
+// Any of one value is the plain equality, bound as the value itself, so the
+// planner can read an index that leads with the column in the list's order.
+func TestFilter_AnyOfOneValueIsAnEquality(t *testing.T) {
+	t.Parallel()
+
+	var f Filter
+	f.Any("type", []string{"crm:sales:order:created"})
+	f.Any("client_id", []string{"c1", "c2"})
+	f.Any("status", []string{})
+	if want := " WHERE type = $1 AND client_id = ANY($2)"; f.Where() != want {
+		t.Errorf("Where() = %q, want %q", f.Where(), want)
+	}
+	wantArgs := []any{"crm:sales:order:created", []string{"c1", "c2"}}
+	if !reflect.DeepEqual(f.Args(), wantArgs) {
+		t.Errorf("Args() = %#v, want %#v", f.Args(), wantArgs)
+	}
+}

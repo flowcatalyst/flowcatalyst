@@ -19,7 +19,10 @@ import (
 //   - drops partitions whose entire date range ends before the retention
 //     cutoff (now - RetentionDays);
 //   - with a file payload store (PayloadStore), removes what it stored before
-//     the retention cutoff plus PayloadExpirySlackDays.
+//     the retention cutoff plus PayloadExpirySlackDays;
+//   - prunes msg_event_types_seen of the pairs whose events have all been
+//     dropped (pruneEventTypesSeen), and msg_dispatch_job_values_seen of the
+//     combinations whose jobs have (pruneDispatchJobValuesSeen).
 //
 // Partition naming (migrations 019/022): `<parent>_YYYY_MM`. The drop pass
 // parses the `YYYY_MM` suffix to compute each partition's age.
@@ -105,7 +108,10 @@ func DefaultPartitionManagerConfig() PartitionManagerConfig {
 }
 
 // PartitionedTables is the canonical list of partitioned parents
-// (migrations 019/020/022, and 123 for msg_payloads). msg_payloads keeps the
+// (migrations 019/020/022, 123 for msg_payloads, 180 for the key tables). The
+// key tables msg_event_search_keys and msg_dispatch_job_search_keys keep the global
+// RetentionDays, the retention of msg_events_read and msg_dispatch_jobs_read
+// whose records they index. msg_payloads keeps the
 // global RetentionDays: a payload row is stored under the created_at of the
 // event or job that points at it, so it is dropped in the same month as that
 // row (docs/payload-offload-design.md, section 7).
@@ -118,6 +124,8 @@ var PartitionedTables = []string{
 	"msg_scheduled_job_instances",
 	"msg_scheduled_job_instance_logs",
 	"msg_payloads",
+	"msg_event_search_keys",
+	"msg_dispatch_job_search_keys",
 	"usage_entries",
 	"usage_counters",
 	"mail_messages",
@@ -271,7 +279,62 @@ func (m *PartitionManager) pass(ctx context.Context) (created, dropped int, err 
 		dropped += d
 	}
 	m.expirePayloads(ctx, now, cfg.retentionFor("msg_payloads"))
+	m.pruneEventTypesSeen(ctx, now, cfg.retentionFor("msg_events_read"))
+	m.pruneDispatchJobValuesSeen(ctx, now, cfg.retentionFor("msg_dispatch_jobs_read"))
 	return created, dropped, nil
+}
+
+// pruneEventTypesSeen removes the (type, client) pairs of msg_event_types_seen
+// (migration 177) whose last event has left with its partition: those last
+// seen before the oldest month dropOld keeps of msg_events_read, the month the
+// retention cutoff falls in. A pair seen since stays. Nothing is pruned when
+// msg_events_read is not partitioned (nothing is ever dropped from it). A
+// failure is logged, not returned: the partitions are what the pass is for.
+func (m *PartitionManager) pruneEventTypesSeen(ctx context.Context, now time.Time, retentionDays int) {
+	ok, err := m.isPartitioned(ctx, "msg_events_read")
+	if err != nil || !ok {
+		return
+	}
+	oldestKept := EventTypesSeenFloor(now, retentionDays)
+	tag, err := m.pool.Exec(ctx, `DELETE FROM msg_event_types_seen WHERE last_seen_on < $1`, oldestKept)
+	if err != nil {
+		slog.Warn("partition manager: pruning event types seen failed", "before", oldestKept.Format(time.DateOnly), "err", err)
+		return
+	}
+	if n := tag.RowsAffected(); n > 0 {
+		slog.Info("partition manager: pruned event types seen", "pairs", n, "before", oldestKept.Format(time.DateOnly))
+	}
+}
+
+// pruneDispatchJobValuesSeen removes the combinations of
+// msg_dispatch_job_values_seen (migration 182) whose last job has left with its
+// partition: those last seen before the oldest month dropOld keeps of
+// msg_dispatch_jobs_read (the same floor as EventTypesSeenFloor). A combination
+// seen since stays. Nothing is pruned when msg_dispatch_jobs_read is not
+// partitioned. A failure is logged, not returned.
+func (m *PartitionManager) pruneDispatchJobValuesSeen(ctx context.Context, now time.Time, retentionDays int) {
+	ok, err := m.isPartitioned(ctx, "msg_dispatch_jobs_read")
+	if err != nil || !ok {
+		return
+	}
+	oldestKept := EventTypesSeenFloor(now, retentionDays)
+	tag, err := m.pool.Exec(ctx, `DELETE FROM msg_dispatch_job_values_seen WHERE last_seen_on < $1`, oldestKept)
+	if err != nil {
+		slog.Warn("partition manager: pruning dispatch job values seen failed", "before", oldestKept.Format(time.DateOnly), "err", err)
+		return
+	}
+	if n := tag.RowsAffected(); n > 0 {
+		slog.Info("partition manager: pruned dispatch job values seen", "combinations", n, "before", oldestKept.Format(time.DateOnly))
+	}
+}
+
+// EventTypesSeenFloor is the first day of the oldest monthly partition the
+// drop pass keeps at now: the month the retention cutoff (now - retentionDays)
+// falls in. A partition is dropped when its end is on or before the cutoff, so
+// every earlier month is gone and this one is not.
+func EventTypesSeenFloor(now time.Time, retentionDays int) time.Time {
+	cutoff := now.UTC().AddDate(0, 0, -retentionDays)
+	return time.Date(cutoff.Year(), cutoff.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
 // expirePayloads removes the stored payloads of a file payload store older

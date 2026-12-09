@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event/eventtest"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
@@ -30,6 +31,7 @@ func TestEventFilterOptions_ScopedToTheCallersClients(t *testing.T) {
 			"efo"+string(rune('a'+i)), row.typ, row.client)
 		require.NoError(t, err)
 	}
+	eventtest.SyncTypesSeen(t, pool)
 	s := &State{Repo: event.NewRepository(pool)}
 	caller := auth.WithContext(ctx, &auth.AuthContext{
 		PrincipalID: "prn_efo", Scope: auth.ScopeClient, Clients: []string{mine},

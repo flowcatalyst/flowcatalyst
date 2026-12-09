@@ -306,6 +306,59 @@ func TestEventList_JoinIsAPrimaryKeyProbeAboveTheLimit(t *testing.T) {
 	assert.True(t, probe != nil || empty != nil, "the payload row is read by its primary key: %s", raw)
 }
 
+// A list that shows no data reads none: the rows come back without Data,
+// DataSize or StoredData whichever way the data is held, the payload table is
+// not in the plan, and the store is never read.
+func TestEventList_WithoutDataReadsNoData(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	store := payloadtest.NewCountingStore()
+	svc := payloadtest.Service(t, store)
+	repo := event.NewRepository(pool).UsePayloads(svc)
+	s := newSeed(t, pool)
+
+	legacy, held, offloaded := tsid.GenerateUntyped(), tsid.GenerateUntyped(), tsid.GenerateUntyped()
+	legacyText := `{"legacy":true}`
+	s.put(t, legacy, &legacyText, nil)
+	heldRow := payloadtest.Store(t, svc, pool, "", s.createdAt, []byte(oddJSON))
+	require.False(t, heldRow.Offloaded())
+	s.put(t, held, nil, &heldRow.ID)
+	offRow := payloadtest.Store(t, svc, pool, "", s.createdAt, []byte(largeOddJSON()))
+	require.True(t, offRow.Offloaded())
+	s.put(t, offloaded, nil, &offRow.ID)
+
+	rows, err := repo.FindWithFilters(ctx, event.FilterParams{Types: []string{s.typ}, WithoutData: true})
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	for _, e := range rows {
+		assert.Equal(t, s.typ, e.Type, e.ID)
+		assert.Nil(t, e.Data, e.ID)
+		assert.Zero(t, e.DataSize, e.ID)
+		assert.Nil(t, e.StoredData, e.ID)
+		assert.False(t, e.DataOffloaded, e.ID)
+		assert.False(t, e.DataUnavailable, e.ID)
+	}
+	assert.NotNil(t, byID(rows, legacy))
+	assert.NotNil(t, byID(rows, held))
+	assert.NotNil(t, byID(rows, offloaded))
+	assert.Zero(t, store.Gets(), "a list without data never touches the store")
+
+	// The same rows, in the same order, as the list with data.
+	withData, err := repo.FindWithFilters(ctx, event.FilterParams{Types: []string{s.typ}})
+	require.NoError(t, err)
+	require.Len(t, withData, 3)
+	for i := range rows {
+		assert.Equal(t, withData[i].ID, rows[i].ID)
+		assert.Equal(t, withData[i].CreatedAt, rows[i].CreatedAt)
+	}
+
+	q, args := event.ListSQL(event.FilterParams{Types: []string{s.typ}, Limit: 50, WithoutData: true})
+	assert.NotContains(t, q, "msg_payloads")
+	var raw []byte
+	require.NoError(t, pool.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+q, args...).Scan(&raw))
+	assert.NotContains(t, string(raw), "msg_payloads", "no payload row is read: %s", raw)
+}
+
 func findNode(n map[string]any, match func(map[string]any) bool) map[string]any {
 	if n == nil {
 		return nil

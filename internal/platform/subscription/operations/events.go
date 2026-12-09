@@ -17,6 +17,11 @@ const (
 	Source                  = "platform:admin"
 )
 
+const (
+	SubscriptionReplayRequestedType = "platform:admin:subscription:replay-requested"
+	SubscriptionReplayCancelledType = "platform:admin:subscription:replay-cancelled"
+)
+
 func subjectFor(id string) string { return "platform.subscription." + id }
 func groupFor(id string) string   { return "platform:subscription:" + id }
 
@@ -188,4 +193,58 @@ func (e SubscriptionsSynced) ToDataJSON() ([]byte, error) {
 		Deleted         uint32   `json:"deleted"`
 		SyncedCodes     []string `json:"syncedCodes"`
 	}{e.ApplicationCode, e.ClientID, e.Created, e.Updated, e.Deleted, e.SyncedCodes})
+}
+
+// SubscriptionReplayRequested is emitted when an operator requests a replay of
+// the events a subscription missed since From.
+type SubscriptionReplayRequested struct {
+	Metadata       usecase.EventMetadata
+	SubscriptionID string
+	ReplayID       string
+	From           time.Time
+}
+
+func (e SubscriptionReplayRequested) EventID() string       { return e.Metadata.EventID }
+func (e SubscriptionReplayRequested) EventType() string     { return SubscriptionReplayRequestedType }
+func (e SubscriptionReplayRequested) SpecVersion() string   { return "1.0" }
+func (e SubscriptionReplayRequested) Source() string        { return Source }
+func (e SubscriptionReplayRequested) Subject() string       { return subjectFor(e.SubscriptionID) }
+func (e SubscriptionReplayRequested) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e SubscriptionReplayRequested) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e SubscriptionReplayRequested) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e SubscriptionReplayRequested) CausationID() string   { return e.Metadata.CausationID }
+func (e SubscriptionReplayRequested) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e SubscriptionReplayRequested) MessageGroup() string  { return groupFor(e.SubscriptionID) }
+func (e SubscriptionReplayRequested) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		SubscriptionID string    `json:"subscriptionId"`
+		ReplayID       string    `json:"replayId"`
+		From           time.Time `json:"from"`
+	}{e.SubscriptionID, e.ReplayID, e.From})
+}
+
+// SubscriptionReplayCancelled is emitted when an operator cancels a pending or
+// running replay.
+type SubscriptionReplayCancelled struct {
+	Metadata       usecase.EventMetadata
+	SubscriptionID string
+	ReplayID       string
+}
+
+func (e SubscriptionReplayCancelled) EventID() string       { return e.Metadata.EventID }
+func (e SubscriptionReplayCancelled) EventType() string     { return SubscriptionReplayCancelledType }
+func (e SubscriptionReplayCancelled) SpecVersion() string   { return "1.0" }
+func (e SubscriptionReplayCancelled) Source() string        { return Source }
+func (e SubscriptionReplayCancelled) Subject() string       { return subjectFor(e.SubscriptionID) }
+func (e SubscriptionReplayCancelled) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e SubscriptionReplayCancelled) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e SubscriptionReplayCancelled) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e SubscriptionReplayCancelled) CausationID() string   { return e.Metadata.CausationID }
+func (e SubscriptionReplayCancelled) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e SubscriptionReplayCancelled) MessageGroup() string  { return groupFor(e.SubscriptionID) }
+func (e SubscriptionReplayCancelled) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		SubscriptionID string `json:"subscriptionId"`
+		ReplayID       string `json:"replayId"`
+	}{e.SubscriptionID, e.ReplayID})
 }

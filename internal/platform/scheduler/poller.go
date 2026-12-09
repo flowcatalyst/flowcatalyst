@@ -36,13 +36,15 @@ type pausedSnapshot struct {
 	refreshed   time.Time
 }
 
-// PausedConnectionCache caches what the claim holds back for PAUSED
-// connections: the ids of the subscriptions whose connection is paused, and the
-// ids of the paused connections themselves (a job that names its own
-// connection, as a function's fn.dispatch does, has no subscription). The
-// poller filters jobs matching either; those jobs sit in PENDING until the
-// connection is reactivated. Both sets come from one refresh, so a claim never
-// sees one new and the other stale.
+// PausedConnectionCache caches what the claim holds back: the ids of the
+// subscriptions whose deliveries are held, and the ids of the paused connections
+// (a job that names its own connection, as a function's fn.dispatch does, has no
+// subscription). The poller filters jobs matching either; those jobs sit in
+// PENDING until the hold ends. A subscription is held for one of two reasons:
+// its connection is PAUSED, or it has a replay PENDING or RUNNING
+// (msg_subscription_replays), so the replayed older events are delivered before
+// newer ones. Both sets come from one refresh, so a claim never sees one new
+// and the other stale.
 type PausedConnectionCache struct {
 	pool *pgxpool.Pool
 	ttl  time.Duration
@@ -64,7 +66,8 @@ func NewPausedConnectionCache(pool *pgxpool.Pool, ttl time.Duration) *PausedConn
 	return c
 }
 
-// PausedSubscriptionIDs returns the cached set, refreshing if stale.
+// PausedSubscriptionIDs returns the cached set of held subscriptions (paused
+// connection or live replay), refreshing if stale.
 func (c *PausedConnectionCache) PausedSubscriptionIDs(ctx context.Context) (map[string]struct{}, error) {
 	s, err := c.current(ctx)
 	if err != nil {
@@ -83,8 +86,9 @@ func (c *PausedConnectionCache) PausedConnectionIDs(ctx context.Context) (map[st
 	return cloneIDSet(s.conns), nil
 }
 
-// PausedSlices returns immutable, non-nil slices of the paused subscription
-// and connection ids from one snapshot, avoiding per-claim map clones.
+// PausedSlices returns immutable, non-nil slices of the held subscription
+// (paused connection or live replay) and paused connection ids from one
+// snapshot, avoiding per-claim map clones.
 func (c *PausedConnectionCache) PausedSlices(ctx context.Context) (subs, conns []string, err error) {
 	s, err := c.current(ctx)
 	if err != nil {
@@ -113,7 +117,10 @@ func (c *PausedConnectionCache) current(ctx context.Context) (*pausedSnapshot, e
 	paused, pausedSlice, err := scanIDSet(ctx, c.pool,
 		`SELECT s.id FROM msg_subscriptions s
 		   JOIN msg_connections c ON c.id = s.connection_id
-		  WHERE c.status = 'PAUSED'`)
+		  WHERE c.status = 'PAUSED'
+		 UNION
+		 SELECT subscription_id FROM msg_subscription_replays
+		  WHERE status IN ('PENDING', 'RUNNING')`)
 	if err != nil {
 		return nil, err
 	}

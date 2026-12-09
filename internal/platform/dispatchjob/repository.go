@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/repocommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/sqlc/dbq"
@@ -157,6 +159,17 @@ type FilterParams struct {
 	// list (the /ui dispatch-jobs page's "Older"). Not part of the match
 	// count or the requeue-by-filter walk, which ignore paging.
 	Cursor *ListCursor
+
+	// byKey restricts the list to the jobs of a key search (FindByKey): jobs
+	// raised from these events, and these jobs by primary key. Unexported so
+	// only a key search sets it.
+	byKey *keyMatch
+}
+
+// keyMatch is the record set a key search found.
+type keyMatch struct {
+	eventIDs []string
+	jobs     []searchkey.Hit
 }
 
 // ListCursor is a position in the list's (created_at, id) order: the last
@@ -181,6 +194,16 @@ func (p FilterParams) cursorCond(f *repocommon.Filter) {
 	f.Cond(fmt.Sprintf("created_at <= $%d AND (created_at < $%d OR id < $%d)", at, at, id))
 }
 
+// excludesCompleted reports that one of the status filters is set and cannot
+// match COMPLETED, so no COMPLETED job can match the filter as a whole (the
+// status filters are ANDed).
+func (p FilterParams) excludesCompleted() bool {
+	const completed = string(common.DispatchCompleted)
+	return (p.Status != nil && *p.Status != completed) ||
+		(len(p.Statuses) > 0 && !slices.Contains(p.Statuses, completed)) ||
+		(len(p.StatusIn) > 0 && !slices.Contains(p.StatusIn, completed))
+}
+
 // where renders the filter's conditions. The list, the match count and the
 // id walk all build their WHERE here, so they cannot select different rows.
 func (p FilterParams) where() repocommon.Filter {
@@ -188,6 +211,13 @@ func (p FilterParams) where() repocommon.Filter {
 	f.EqPtr("status", p.Status)
 	f.Any("status", p.Statuses)
 	f.Any("status", p.StatusIn)
+	if p.excludesCompleted() {
+		// The status indexes hold only the jobs that are not COMPLETED
+		// (migration 181). The literal lets the planner prove that predicate
+		// when the statuses above are parameters (a generic plan); it removes
+		// no row the filters above keep.
+		f.Cond("status <> 'COMPLETED'")
+	}
 	f.EqPtr("client_id", p.ClientID)
 	f.Any("client_id", p.ClientIDs)
 	if p.AccessibleClientIDs != nil {
@@ -224,6 +254,9 @@ func (p FilterParams) where() repocommon.Filter {
 	}
 	if p.AfterID != nil {
 		f.Clause("id > $%d", *p.AfterID)
+	}
+	if p.byKey != nil {
+		p.byKey.where(&f)
 	}
 	return f
 }
@@ -465,44 +498,48 @@ const (
 	payloadJoinColumns = `p.data AS payload_data, p.ref AS payload_ref, p.size AS payload_size`
 )
 
-// DistinctValues lists distinct non-null values for a whitelisted column, of
-// the jobs a caller with accessibleClientIDs can see (nil: every job, for an
-// anchor) created within [since, until] (either may be nil for an open end;
-// the callers always pass a since, so the read prunes to the window's
-// partitions). Powers GET /api/dispatch-jobs/filter-options. Dynamic column
-// name — stays hand-rolled (sqlc can't parameterise identifiers).
+// distinctStatuses are the statuses DistinctValues lists for "status": the
+// canonical set, in the order the old SELECT DISTINCT ... ORDER BY 1 gave. The
+// legacy aliases ERROR and IN_PROGRESS are not listed.
+var distinctStatuses = []string{
+	string(common.DispatchCancelled), string(common.DispatchCompleted), string(common.DispatchExpired),
+	string(common.DispatchFailed), string(common.DispatchPending), string(common.DispatchProcessing),
+	string(common.DispatchQueued),
+}
+
+// distinctColumns are the lookup columns DistinctValues answers for besides
+// status.
+var distinctColumns = map[string]bool{
+	"code": true, "client_id": true, "dispatch_pool_id": true, "subscription_id": true, "kind": true,
+}
+
+// DistinctValues lists up to `limit` distinct values for a whitelisted column,
+// of the jobs a caller with accessibleClientIDs can see (nil: every job, for an
+// anchor) seen since `since`. Powers GET /api/dispatch-jobs/filter-options and
+// the /ui dispatch jobs page's facets. The column is whitelisted, never
+// untrusted SQL.
+//
+// "status" is the fixed set of canonical statuses and sends no statement. The
+// other columns are read from msg_dispatch_job_values_seen, the combinations
+// the projection records as it writes msg_dispatch_jobs_read (migration 182):
+// a few rows per event type and client, whatever the job volume.
+// msg_dispatch_jobs_read is never read for this; a DISTINCT over it read every
+// job in the window.
+//
+// The window is by day: since keeps the values last seen on or after its UTC
+// date. until is not applied: a value last seen after until may also have
+// occurred inside the window and the table cannot tell, so it is listed;
+// choosing it then finds nothing, which is harmless. Tenant scope is the
+// list's: a non-nil set keeps the no-client rows plus the caller's own clients.
 func (r *Repository) DistinctValues(ctx context.Context, column string, limit int, accessibleClientIDs *[]string, since, until *time.Time) ([]string, error) {
-	allowed := map[string]bool{
-		"status": true, "code": true, "client_id": true,
-		"dispatch_pool_id": true, "subscription_id": true, "kind": true,
+	if column == "status" {
+		return slices.Clone(distinctStatuses), nil
 	}
-	if !allowed[column] {
+	if !distinctColumns[column] {
 		return nil, fmt.Errorf("dispatch_job repo: column %q not allowed", column)
 	}
-	limit = min(limit, 1000)
-	if limit <= 0 {
-		limit = 200
-	}
-	// SECURITY: tenant scoping as the list's (FilterParams.AccessibleClientIDs):
-	// a non-nil set keeps platform-scoped rows plus the caller's own tenants,
-	// so a client user never sees another tenant's values.
-	scope, args := "", []any{limit}
-	if accessibleClientIDs != nil {
-		args = append(args, *accessibleClientIDs)
-		scope += fmt.Sprintf(" AND (client_id IS NULL OR client_id = ANY($%d))", len(args))
-	}
-	if since != nil {
-		args = append(args, *since)
-		scope += fmt.Sprintf(" AND created_at >= $%d", len(args))
-	}
-	if until != nil {
-		args = append(args, *until)
-		scope += fmt.Sprintf(" AND created_at <= $%d", len(args))
-	}
-	rows, err := r.pool.Query(ctx,
-		fmt.Sprintf(`SELECT DISTINCT %s FROM msg_dispatch_jobs_read
-		              WHERE %s IS NOT NULL%s ORDER BY 1 LIMIT $1`, column, column, scope),
-		args...)
+	q, args := DistinctSQL(column, limit, accessibleClientIDs, since)
+	rows, err := r.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -516,6 +553,29 @@ func (r *Repository) DistinctValues(ctx context.Context, column string, limit in
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+// DistinctSQL renders DistinctValues' statement for one of the lookup columns
+// (not status). Exported for plan and statement tests.
+func DistinctSQL(column string, limit int, accessibleClientIDs *[]string, since *time.Time) (string, []any) {
+	limit = min(limit, 1000)
+	if limit <= 0 {
+		limit = 200
+	}
+	// SECURITY: tenant scoping as the list's (FilterParams.AccessibleClientIDs):
+	// a non-nil set keeps the no-client rows ('' in the lookup) plus the
+	// caller's own tenants, so a client user never sees another tenant's values.
+	scope, args := "", []any{limit}
+	if accessibleClientIDs != nil {
+		args = append(args, *accessibleClientIDs)
+		scope += fmt.Sprintf(" AND (client_id = '' OR client_id = ANY($%d))", len(args))
+	}
+	if since != nil {
+		args = append(args, *since)
+		scope += fmt.Sprintf(" AND last_seen_on >= ($%d::timestamptz AT TIME ZONE 'UTC')::date", len(args))
+	}
+	return fmt.Sprintf(`SELECT DISTINCT %s FROM msg_dispatch_job_values_seen
+	                     WHERE %s <> ''%s ORDER BY 1 LIMIT $1`, column, column, scope), args
 }
 
 // ResolvePayload makes j.Payload the job's payload when the read left it out:

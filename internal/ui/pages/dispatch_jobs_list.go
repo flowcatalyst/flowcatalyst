@@ -68,6 +68,8 @@ type djView struct {
 	Window dispatchjob.Window
 	// WindowText is the line above the table ("Showing the last 24 hours").
 	WindowText string
+	// MaxDays is the widest range the page reads at once.
+	MaxDays int
 	// ByID is set when the search box held a job id and the list is that one
 	// job (searchedJob): the window and the filters were not applied.
 	ByID bool
@@ -76,7 +78,13 @@ type djView struct {
 	EventTypeOptions []kit.Option
 	Dialog           templ.Component
 	Drawer           *djDetail
+	// Tabs is set when the Find by key tab is offered; Key when it is the
+	// view shown.
+	Tabs *keyTabs
+	Key  *keyPanel
 }
+
+func (v djView) inKey() bool { return v.Key != nil }
 
 func (h *DispatchJobs) list(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -108,6 +116,9 @@ func (h *DispatchJobs) renderPage(w http.ResponseWriter, r *http.Request, status
 // toolbar's live parts (or, with full, the whole toolbar), resets the
 // selection and replaces the address.
 func (v djView) patchList(sse *ds.SSE, full bool) error {
+	if v.Key != nil {
+		return v.patchKey(sse)
+	}
 	errs := []error{
 		patchDjTable(sse, v), sse.Patch(kit.CursorPager(v.pager())), sse.Patch(djBulkBar(v)), sse.Patch(djWindowBar(v)),
 		sse.PatchSignals(map[string]any{djSelSig: 0}),
@@ -129,7 +140,12 @@ func (v djView) patchList(sse *ds.SSE, full bool) error {
 	return errors.Join(errs...)
 }
 
+func (h *DispatchJobs) keysOn() bool { return h.Keys != nil && h.KeyDefs != nil }
+
 func (h *DispatchJobs) listView(ctx context.Context, ac *auth.AuthContext, q djQuery) (djView, error) {
+	if !h.keysOn() {
+		q.Key = keySearch{}
+	}
 	v := djView{
 		Query: q, CanSign: auth.CanWritePermission(ac, djRawPerm) == nil && ac.IsAnchor(),
 		CanRequeue: auth.CanWritePermission(ac, djRequeuePerm) == nil,
@@ -141,12 +157,18 @@ func (h *DispatchJobs) listView(ctx context.Context, ac *auth.AuthContext, q djQ
 		return djView{}, err
 	}
 	v.Facets, v.ClientNames = facets, names
+	if h.keysOn() {
+		v.Tabs = &keyTabs{BrowseHref: djPath, KeyHref: encodeURL(djPath, keySearch{On: true}.values()), OnKey: q.Key.On}
+	}
+	if q.Key.On {
+		return h.keyView(ctx, ac, v)
+	}
 	p, win, err := h.scoped(ctx, ac, q)
 	if err != nil {
 		return djView{}, err
 	}
 	v.Window, v.EventTypeOptions = win, facets["eventTypes"]
-	v.WindowText = windowText(win, h.now())
+	v.WindowText, v.MaxDays = windowText(win, h.now()), h.windowDays()
 	p.Limit, p.SortAscending, p.Cursor = q.Size, q.Dir == kit.SortAsc, q.After
 	var jobs []dispatchjob.DispatchJob
 	if j, err := h.searchedJob(ctx, ac, q); err != nil {
@@ -154,8 +176,10 @@ func (h *DispatchJobs) listView(ctx context.Context, ac *auth.AuthContext, q djQ
 	} else if j != nil {
 		jobs, v.ByID = []dispatchjob.DispatchJob{*j}, true
 		v.WindowText = "Showing the job with this ID"
-	} else if jobs, err = h.Jobs.FindWithFilters(ctx, p); err != nil {
-		return djView{}, usecase.Internal("REPO", "find_with_filters failed", err)
+	} else if jobs, err = boundedRead(ctx, h.ReadLimit, func(ctx context.Context) ([]dispatchjob.DispatchJob, error) {
+		return h.Jobs.FindWithFilters(ctx, p)
+	}); err != nil {
+		return djView{}, readFailed(err, "find_with_filters failed")
 	}
 	labels := h.Labels.Names(ctx, djLabelRefs(jobs))
 	for i := range jobs {
@@ -223,7 +247,7 @@ func (h *DispatchJobs) filterOptions(ctx context.Context, ac *auth.AuthContext, 
 	// The values are read from the widest window a view may ask for, so every
 	// date range the page allows finds its options; the cache keeps the read to
 	// one per scope per TTL.
-	since := time.Now().Add(-dispatchjob.MaxWindow(h.MaxWindowDays))
+	since := time.Now().Add(-dispatchjob.MaxWindow(h.windowDays()))
 	recent := func(ctx context.Context, column string, limit int, scope *[]string) ([]string, error) {
 		return h.Jobs.DistinctValues(ctx, column, limit, scope, &since, nil)
 	}
@@ -320,51 +344,27 @@ func (h *DispatchJobs) toRow(ctx context.Context, q djQuery, j *dispatchjob.Disp
 	return row
 }
 
-// windowText is the line above the table: "Showing the last 24 hours" when
-// the window ends about now, the dates otherwise (jobWindow.ts describeWindow).
-func windowText(w dispatchjob.Window, now time.Time) string {
-	span := w.To.Sub(w.From)
-	if d := now.Sub(w.To); d < -5*time.Minute || d > 5*time.Minute {
-		return "Showing " + w.From.UTC().Format("2006-01-02 15:04") + " to " + w.To.UTC().Format("2006-01-02 15:04") + " UTC"
+// windowBarProps is the window bar of this view.
+func (v djView) windowBarProps() windowBarProps {
+	p := windowBarProps{
+		ID: djWindowID, FormID: djFormID, Live: djWindowGet, Nav: djNavLink,
+		Choices: windowChoices(v.Query.windowQuery, v.Query.windowURL),
+		Text:    v.WindowText, Defaulted: v.Window.Defaulted && !v.ByID,
+		From: v.Query.fromInput(), To: v.Query.toInput(),
 	}
-	switch hours := int(span.Round(time.Hour) / time.Hour); {
-	case span < 90*time.Minute && span >= 30*time.Minute:
-		return "Showing the last hour"
-	case span < 90*time.Minute:
-		return "Showing the last " + strconv.Itoa(max(1, int(span.Round(time.Minute)/time.Minute))) + " minutes"
-	case hours >= 72 && hours%24 == 0:
-		return "Showing the last " + strconv.Itoa(hours/24) + " days"
-	default:
-		return "Showing the last " + strconv.Itoa(hours) + " hours"
+	switch {
+	case v.ByID:
+		p.Note, p.NoteTestID = "The search is a job ID, so the list shows that job whatever its age: the window and the filters are not applied.", "by-id-note"
+	case v.Window.Defaulted:
+		p.Note = "No dates were chosen, so only the last 24 hours are shown. Pick a longer window to look further back (up to " + strconv.Itoa(v.MaxDays) + " days at once)."
 	}
-}
-
-// djWindowChoice is one preset button of the window bar.
-type djWindowChoice struct {
-	Label, Href string
-	Active      bool
-}
-
-func (v djView) windowChoices() []djWindowChoice {
-	custom := v.Query.From != "" || v.Query.To != ""
-	out := make([]djWindowChoice, 0, len(djWindowOrder))
-	for _, key := range djWindowOrder {
-		label := "Last 24 hours"
-		if p, ok := djWindowPresets[key]; ok {
-			label = p.label
-		}
-		out = append(out, djWindowChoice{Label: label, Href: v.Query.windowURL(key), Active: !custom && v.Query.Window == key})
-	}
-	return out
+	return p
 }
 
 // hidden is the toolbar form's hidden state: the sort, and the window preset
 // and quick view (typing in the toolbar must not drop them).
 func (v djView) hidden() []kit.HiddenField {
-	h := v.Query.hidden()
-	if v.Query.Window != "" {
-		h = append(h, kit.HiddenField{Name: "window", Value: v.Query.Window})
-	}
+	h := append(v.Query.hidden(), v.Query.hiddenFields()...)
 	if v.Query.Lens != "" {
 		h = append(h, kit.HiddenField{Name: "lens", Value: v.Query.Lens})
 	}

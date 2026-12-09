@@ -33,6 +33,9 @@ const (
 	flashSubResumed = "subscription-resumed"
 	flashSubDeleted = "subscription-deleted"
 
+	flashReplayRequested = "subscription-replay-requested"
+	flashReplayCancelled = "subscription-replay-cancelled"
+
 	flashAppCreated     = "application-created"
 	flashAppUpdated     = "application-updated"
 	flashAppActivated   = "application-activated"
@@ -270,6 +273,9 @@ var FlashMessages = map[string]kit.FlashMessageProps{
 	flashSubPaused:  success("Subscription paused"),
 	flashSubResumed: success("Subscription resumed"),
 	flashSubDeleted: success("Subscription deleted"),
+
+	flashReplayRequested: success("Replay requested"),
+	flashReplayCancelled: success("Replay cancelled"),
 
 	flashAppCreated:     success("Application created"),
 	flashAppUpdated:     success("Application updated"),

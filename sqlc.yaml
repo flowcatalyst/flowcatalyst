@@ -319,6 +319,10 @@ sql:
             go_type:
               import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
               type: "ClientID"
+          - column: "msg_subscription_replays.id"
+            go_type:
+              import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+              type: "SubscriptionReplayID"
           - column: "ffg_app_revisions.application_id"
             go_type:
               import: "github.com/flowcatalyst/flowcatalyst-go/internal/ids"

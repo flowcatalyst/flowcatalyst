@@ -251,6 +251,9 @@ templ appDrawerBody(d appDetail) {
 			}
 		}
 	}
+	if d.SearchKeys != nil {
+		@appKeysSection(*d.SearchKeys)
+	}
 	@kit.FormSection(kit.FormSectionProps{Title: "Login Client"}) {
 		if d.HasLoginClient {
 			<div class="fc-detail-grid">
@@ -308,6 +311,66 @@ templ appDrawerBody(d appDetail) {
 	}
 }
 
+// appKeysSection is the Searchable keys section of the application drawer;
+// its id is what a declare or remove patches.
+templ appKeysSection(v appKeysView) {
+	<div id={ appKeysID }>
+		@kit.FormSection(kit.FormSectionProps{Title: "Searchable keys"}) {
+			<p class="mb-3 text-sm text-muted-foreground" data-testid="app-keys-advice">{ v.Advice }</p>
+			if len(v.Keys) == 0 {
+				<p class="text-sm text-muted-foreground" data-testid="app-keys-none">No keys are declared.</p>
+			} else {
+				<ul class="flex flex-col gap-2 text-sm" data-testid="app-keys-list">
+					for _, k := range v.Keys {
+						<li class="flex flex-wrap items-center gap-2">
+							<code>{ k }</code>
+							if v.FromCode[k] {
+								@kit.Badge(kit.BadgeProps{Variant: kit.BadgeSecondary, Attrs: templ.Attributes{"data-testid": "app-key-from-code"}}) {
+									from code
+								}
+							}
+							if v.CanRemove {
+								@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyDangerOutline, Icon: "trash-2", Attrs: templ.Attributes{"data-on:click": kit.OpenConfirm(appKeyRemoveDlg), "data-action": v.removeAction(k), "aria-haspopup": "dialog", "aria-label": "Remove key " + k}}) {
+									Remove
+								}
+							}
+						</li>
+					}
+				</ul>
+			}
+			if v.CanAdd {
+				<form method="post" action={ v.Base + "/search-keys" } class="mt-3 flex flex-wrap items-end gap-2" data-on:submit={ kit.SubmitForm }>
+					<input type="hidden" name="drawer" data-attr:value={ "$" + appDrawerSig }/>
+					@kit.FormField(kit.FormFieldProps{Label: "Add key", For: "app-key-input", Error: v.Error}) {
+						<input
+							type="text"
+							id="app-key-input"
+							name="key"
+							class="fc-input w-64"
+							placeholder="orderNumber"
+							autocomplete="off"
+							maxlength="100"
+							required
+							if v.Value != "" {
+								value={ v.Value }
+							}
+							if v.Error != "" {
+								aria-invalid="true"
+								aria-describedby="app-key-input-msg"
+							}
+						/>
+					}
+					@kit.LegacyButton(kit.LegacyButtonProps{Type: "submit", Icon: "plus"}) {
+						Add key
+					}
+				</form>
+			} else if v.Error != "" {
+				<p class="mt-2 text-sm text-destructive">{ v.Error }</p>
+			}
+		}
+	</div>
+}
+
 templ appEditButton(d appDetail) {
 	<div class="flex items-center gap-1">
 		@defExportButton(d.ActionBase + "/export")
@@ -336,6 +399,9 @@ templ appConfirmDialogs(perms appPerms) {
 	if perms.Update {
 		@kit.ConfirmDialog(appConfirm(appActivateDialog, "Activate Application", "Activate this application?", "Activate", kit.ToneDefault))
 		@kit.ConfirmDialog(appConfirm(appDeactivateDialog, "Deactivate Application", "Deactivate this application? It will no longer be available for new event types.", "Deactivate", kit.ToneWarn))
+	}
+	if perms.KeyRemove {
+		@kit.ConfirmDialog(appConfirm(appKeyRemoveDlg, "Remove Searchable Key", "Stop indexing this key? New events and dispatch jobs will no longer be found by it. Records already indexed stay findable until they age out.", "Remove", kit.ToneDanger))
 	}
 	if perms.Delete {
 		@kit.ConfirmDialog(appConfirm(appDeleteDialog, "Delete Application", "Delete this application? This cannot be undone.", "Delete", kit.ToneDanger))

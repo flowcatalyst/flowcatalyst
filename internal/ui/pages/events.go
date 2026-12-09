@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -19,6 +20,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/timewindow"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/schemacodegen"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/shell"
 	"github.com/flowcatalyst/framework/go/ui/ds"
@@ -37,6 +39,12 @@ type EventStore interface {
 	ContextByID(ctx context.Context, id string) ([]event.ContextEntry, error)
 }
 
+// EventKeySearch is the slice of the event repository the Find by key tab
+// reads (event.Repository.FindByKey).
+type EventKeySearch interface {
+	FindByKey(ctx context.Context, q event.KeyQuery, accessibleClientIDs *[]string, filters event.FilterParams) (event.KeyResult, error)
+}
+
 // Events is the events page (/ui/events), mirroring the SPA's EventListPage
 // and EventDetailDrawer: a read-only firehose list with the API's checks
 // (event:view, SQL tenant scoping, per-event client access on the drawer).
@@ -44,6 +52,17 @@ type Events struct {
 	Events  EventStore
 	Clients ClientStore
 	Shell   *shell.Shell
+	// Now is the clock the time window is cut from (nil: time.Now).
+	Now func() time.Time
+	// ReadLimit is how long a table read may run before it is stopped and
+	// refused as too broad (boundedRead); zero is listReadLimit.
+	ReadLimit time.Duration
+	// Keys and KeyDefs give the Find by key tab (the declared keys are read
+	// through KeyDefs; KeyApps confines a caller bound to some applications to
+	// their keys). The tab is offered only when both Keys and KeyDefs are set.
+	Keys    EventKeySearch
+	KeyDefs KeyDirectory
+	KeyApps ApplicationStore
 
 	// facetCache holds the distinct event types (firehose.go).
 	facetCache distinctCache
@@ -59,6 +78,12 @@ const (
 	evViewPerm = "platform:messaging:event:view"
 
 	evLiveGet = "@get('/ui/events', {contentType: 'form'})"
+	// evWindowID is the window bar; evWindowGet reads the toolbar form from the
+	// bar, whose inputs sit outside it.
+	evWindowID  = "ev-window"
+	evWindowGet = "@get('/ui/events', {contentType: 'form', selector: '#" + evFormID + "'})"
+	// evKeyID is the Find by key form's element id prefix.
+	evKeyID = "ev-key"
 
 	// Facets: the SPA's URL keys.
 	evFacetClients = "clients"
@@ -93,37 +118,56 @@ func (h *Events) Mount(r chi.Router) {
 // ── URL state ──────────────────────────────────────────────────────────
 
 // evQuery is one view of the list: the facets, the source search (q), the
-// result size and the keyset position.
+// created-at range, the result size and the keyset position.
 type evQuery struct {
 	listQuery
+	windowQuery
 	Size  int
 	After *event.ListCursor
+	// Key is the Find by key view (Key.On); there the clients facet, the window
+	// preset, the size and the keyset position do not apply.
+	Key keySearch
 }
 
 func parseEvQuery(v url.Values) evQuery {
-	q := evQuery{listQuery: parseListQuery(v, evList), Size: evDefaultSize}
+	q := evQuery{listQuery: parseListQuery(v, evList), windowQuery: parseWindowQuery(v), Size: evDefaultSize}
 	if n, err := strconv.Atoi(v.Get("size")); err == nil && slices.Contains(evSizes, n) {
 		q.Size = n
 	}
 	if at, id, ok := parseCursor(v.Get("after")); ok {
 		q.After = &event.ListCursor{CreatedAt: at, ID: id}
 	}
+	if ks := parseKeySearch(v); ks.On {
+		q.Key, q.After, q.Window, q.Size = ks, nil, "", evDefaultSize
+		q.listQuery = q.withFacet(evFacetClients, nil)
+	}
 	return q
 }
 
 func (q evQuery) values() url.Values {
 	v := q.listQuery.values()
+	maps.Copy(v, q.windowQuery.values())
 	if q.Size != evDefaultSize {
 		v.Set("size", strconv.Itoa(q.Size))
 	}
 	if q.After != nil {
 		v.Set("after", formatCursor(q.After.CreatedAt, q.After.ID))
 	}
+	maps.Copy(v, q.Key.values())
 	return v
 }
 
 // URL is the canonical URL of this view.
 func (q evQuery) URL() string { return encodeURL(evPath, q.values()) }
+
+// keyClearURL is the Find by key view without its narrowing filters: the
+// client, key, value and dates stay.
+func (q evQuery) keyClearURL() string {
+	clear := evQuery{Size: q.Size, Key: q.Key}
+	clear.From, clear.To = q.From, q.To
+	clear.spec, clear.Sort, clear.Dir = evList, q.Sort, q.Dir
+	return clear.URL()
+}
 
 func (q evQuery) first() evQuery {
 	q.After = nil
@@ -131,11 +175,24 @@ func (q evQuery) first() evQuery {
 }
 
 // clearURL keeps the size (table-toolbar.md: Clear All clears what the user
-// typed and picked).
+// typed and picked, the range included, as on the dispatch jobs page).
 func (q evQuery) clearURL() string {
 	clear := evQuery{Size: q.Size}
 	clear.spec, clear.Sort, clear.Dir = evList, q.Sort, q.Dir
 	return clear.URL()
+}
+
+// filtered reports whether search, a filter or a chosen range narrows the list.
+func (q evQuery) filtered() bool {
+	return q.listQuery.filtered() || q.Window != "" || q.custom()
+}
+
+// windowURL is this view with a window preset ("" is the default) and no
+// chosen dates, from the first page.
+func (q evQuery) windowURL(key string) string {
+	next := q.first()
+	next.Window, next.From, next.To = key, "", ""
+	return next.URL()
 }
 
 func (q evQuery) filterParams() event.FilterParams {
@@ -178,6 +235,16 @@ type evView struct {
 	ClientNames map[string]string
 	OlderHref   string
 	Drawer      *evDetail
+	// Window is the created_at window the list covers (the one the query
+	// applied, defaulted or not); WindowText is the line shown for it.
+	Window     timewindow.Window
+	WindowText string
+	// MaxDays is the widest range the page reads at once.
+	MaxDays int
+	// Tabs is set when the Find by key tab is offered; Key when it is the
+	// view shown.
+	Tabs *keyTabs
+	Key  *keyPanel
 }
 
 func (h *Events) list(w http.ResponseWriter, r *http.Request) {
@@ -201,15 +268,25 @@ func (h *Events) list(w http.ResponseWriter, r *http.Request) {
 	h.renderPage(w, r, view)
 }
 
+func (h *Events) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
+}
+
 func (h *Events) renderPage(w http.ResponseWriter, r *http.Request, view evView) {
 	h.Shell.Render(w, r, shell.Page{Title: "Events", Path: evPath}, evPage(view))
 }
 
 // patchList replaces the table (local times, see patchDjTable), patches
-// the pager, the toolbar's live parts and the summaries, and the address.
+// the pager, the window bar, the toolbar's live parts and the summaries, and the address.
 func (v evView) patchList(sse *ds.SSE) error {
+	if v.Key != nil {
+		return v.patchKey(sse)
+	}
 	errs := []error{
-		sse.Patch(evTable(v), ds.WithMode(ds.ModeReplace)), sse.Patch(kit.CursorPager(v.pager())),
+		sse.Patch(evTable(v), ds.WithMode(ds.ModeReplace)), sse.Patch(kit.CursorPager(v.pager())), sse.Patch(evWindowBar(v)),
 		sse.Patch(kit.TableToolbarState(v.toolbar().State())),
 	}
 	for _, f := range evFacets {
@@ -223,8 +300,16 @@ func (v evView) patchList(sse *ds.SSE) error {
 	return errors.Join(errs...)
 }
 
+func (h *Events) keysOn() bool { return h.Keys != nil && h.KeyDefs != nil }
+
 func (h *Events) listView(ctx context.Context, ac *auth.AuthContext, q evQuery) (evView, error) {
+	if !h.keysOn() {
+		q.Key = keySearch{}
+	}
 	v := evView{Query: q}
+	if h.keysOn() {
+		v.Tabs = &keyTabs{BrowseHref: evPath, KeyHref: encodeURL(evPath, keySearch{On: true}.values()), OnKey: q.Key.On}
+	}
 	cs, err := allClients(ctx, h.Clients)
 	if err != nil {
 		return evView{}, err
@@ -246,11 +331,30 @@ func (h *Events) listView(ctx context.Context, ac *auth.AuthContext, q evQuery) 
 	for _, f := range evFacets {
 		v.Facets[f] = withChosen(v.Facets[f], q.facet(f), v.ClientNames)
 	}
+	if q.Key.On {
+		return h.keyView(ctx, ac, v, cs)
+	}
 	p := evScope(ac, q.filterParams())
-	p.Limit, p.Cursor = q.Size, q.After
-	events, err := h.Events.FindWithFilters(ctx, p)
+	// One reading of the clock: a preset's since and the window's "now" must
+	// agree, or a 7-day preset would read a moment over the 7-day maximum.
+	now := h.now()
+	p.Since, p.Until = q.bounds(now)
+	p.Until = weekFrom(p.Since, p.Until, now, uiMaxWindowDays)
+	// The read is held to a window: 24 hours unless a range is chosen, at most
+	// the UI's week (the table is partitioned by created_at).
+	p, win, err := event.EnforceWindow(p, now, uiMaxWindowDays)
 	if err != nil {
-		return evView{}, usecase.Internal("REPO", "find_with_filters failed", err)
+		return evView{}, tooWide(err, uiMaxWindowDays)
+	}
+	v.Window, v.MaxDays, v.WindowText = win, uiMaxWindowDays, windowText(win, now)
+	p.Limit, p.Cursor = q.Size, q.After
+	// The table shows no data (the drawer reads its own event).
+	p.WithoutData = true
+	events, err := boundedRead(ctx, h.ReadLimit, func(ctx context.Context) ([]event.Event, error) {
+		return h.Events.FindWithFilters(ctx, p)
+	})
+	if err != nil {
+		return evView{}, readFailed(err, "find_with_filters failed")
 	}
 	for i := range events {
 		v.Rows = append(v.Rows, toEvRow(&events[i]))

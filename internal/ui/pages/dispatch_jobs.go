@@ -43,6 +43,12 @@ type DispatchJobAudit interface {
 	FindWithFilters(ctx context.Context, p audit.FilterParams) ([]audit.Log, error)
 }
 
+// DispatchJobKeySearch is the slice of the dispatch-job repository the Find by
+// key tab reads (dispatchjob.Repository.FindByKey).
+type DispatchJobKeySearch interface {
+	FindByKey(ctx context.Context, q dispatchjob.KeyQuery, accessibleClientIDs *[]string, filters dispatchjob.FilterParams) (dispatchjob.KeyResult, error)
+}
+
 // DispatchJobs is the dispatch jobs page (/ui/dispatch-jobs), mirroring the
 // SPA's DispatchJobListPage, DispatchJobDetailDrawer and
 // RequeueByFilterDialog. Every route makes the API's checks: the
@@ -71,12 +77,22 @@ type DispatchJobs struct {
 	// identifier for the grid (the API's cached resolver); nil shows ids.
 	ClientIdentifier func(ctx context.Context, clientID string) (string, bool)
 	Shell            *shell.Shell
-	// MaxWindowDays is the widest created_at window a list or a requeue may
-	// cover (FC_DISPATCH_JOB_MAX_WINDOW_DAYS; < 1: the default, 31). A view with
+	// MaxWindowDays is the widest created_at window the API's list or a requeue
+	// may cover (FC_DISPATCH_JOB_MAX_WINDOW_DAYS; < 1: the default, 31). The
+	// page reads at most the smaller of that and uiMaxWindowDays. A view with
 	// no dates is held to the last 24 hours, as the API's list is.
 	MaxWindowDays int
 	// Now is the clock the time window is cut from (nil: time.Now).
 	Now func() time.Time
+	// ReadLimit is how long a table read may run before it is stopped and
+	// refused as too broad (boundedRead); zero is listReadLimit.
+	ReadLimit time.Duration
+	// Keys and KeyDefs give the Find by key tab (the declared keys are read
+	// through KeyDefs; KeyApps confines a caller bound to some applications to
+	// their keys). The tab is offered only when both Keys and KeyDefs are set.
+	Keys    DispatchJobKeySearch
+	KeyDefs KeyDirectory
+	KeyApps ApplicationStore
 	// PayloadFormBytes caps the payload edit's form, which carries one
 	// payload up to the largest the deployment accepts: the API edit's
 	// request cap (payloadstore.Service.PayloadRequestMaxBytes). < 1: the cap
@@ -89,11 +105,16 @@ type DispatchJobs struct {
 	facetCache distinctCache
 }
 
+// windowDays is the widest range the page reads at once: MaxWindowDays, but
+// never more than the UI's week.
+func (h *DispatchJobs) windowDays() int { return cappedWindowDays(h.MaxWindowDays) }
+
 // window holds p to the created_at window every list-shaped read carries (the
 // API's rule: the last 24 hours when the view names no dates, at most
-// MaxWindowDays).
-func (h *DispatchJobs) window(p dispatchjob.FilterParams) (dispatchjob.FilterParams, dispatchjob.Window, error) {
-	return dispatchjob.EnforceWindow(p, h.now(), h.MaxWindowDays)
+// windowDays).
+func (h *DispatchJobs) window(p dispatchjob.FilterParams, now time.Time) (dispatchjob.FilterParams, dispatchjob.Window, error) {
+	p, win, err := dispatchjob.EnforceWindow(p, now, h.windowDays())
+	return p, win, tooWide(err, h.windowDays())
 }
 
 func (h *DispatchJobs) now() time.Time {
@@ -111,18 +132,22 @@ func (h *DispatchJobs) scoped(ctx context.Context, ac *auth.AuthContext, q djQue
 	if err := q.validate(); err != nil {
 		return dispatchjob.FilterParams{}, dispatchjob.Window{}, err
 	}
+	// One reading of the clock: a preset's since and the window's "now" must
+	// agree, or a 7-day preset would read a moment over the 7-day maximum.
+	now := h.now()
 	p := q.filterParams()
-	if preset, ok := djWindowPresets[q.Window]; ok && p.Since == nil && p.Until == nil {
-		since := h.now().Add(-preset.d)
+	if preset, ok := windowPresets[q.Window]; ok && p.Since == nil && p.Until == nil {
+		since := now.Add(-preset.d)
 		p.Since = &since
 	}
+	p.Until = weekFrom(p.Since, p.Until, now, h.windowDays())
 	if q.stuckLens() {
 		// Nothing newer than five minutes; the cap only ever lowers the bound.
-		if cap := h.now().Add(-djStuckAfter); p.Until == nil || cap.Before(*p.Until) {
+		if cap := now.Add(-djStuckAfter); p.Until == nil || cap.Before(*p.Until) {
 			p.Until = &cap
 		}
 	}
-	p, win, err := h.window(djops.VisibleTo(ac, p))
+	p, win, err := h.window(djops.VisibleTo(ac, p), now)
 	if err != nil {
 		return p, win, err
 	}
@@ -133,6 +158,12 @@ func (h *DispatchJobs) scoped(ctx context.Context, ac *auth.AuthContext, q djQue
 const (
 	djPath   = "/ui/dispatch-jobs"
 	djFormID = "dj-list"
+	// djWindowID is the window bar; djWindowGet reads the toolbar form from
+	// the bar, whose inputs sit outside it.
+	djWindowID  = "dj-window"
+	djWindowGet = "@get('/ui/dispatch-jobs', {contentType: 'form', selector: '#" + djFormID + "'})"
+	// djKeyID is the Find by key form's element id prefix.
+	djKeyID = "dj-key"
 
 	djDrawerID   = "dj-drawer"
 	djDrawerSig  = "selDj"
@@ -195,17 +226,6 @@ const (
 )
 
 var (
-	// djWindowPresets are the window picker's presets (jobWindow.ts). The
-	// default (24 hours) is the absence of a preset: the window then comes
-	// from the server and is shown as defaulted.
-	djWindowPresets = map[string]djWindowPreset{
-		"1h":  {"Last hour", time.Hour},
-		"3d":  {"Last 3 days", 3 * 24 * time.Hour},
-		"7d":  {"Last 7 days", 7 * 24 * time.Hour},
-		"31d": {"Last 31 days", 31 * 24 * time.Hour},
-	}
-	djWindowOrder = []string{"1h", "", "3d", "7d", "31d"}
-
 	djFacets = []string{djFacetClients, djFacetApps, djFacetSubs, djFacetAggs, djFacetCodes, djFacetStatuses}
 	djSizes  = []int{50, 100, 200, 500, 1000}
 
@@ -220,11 +240,6 @@ var (
 	// djStuckStatuses are the statuses of the Stuck quick view.
 	djStuckStatuses = []string{"PENDING", "QUEUED"}
 )
-
-type djWindowPreset struct {
-	label string
-	d     time.Duration
-}
 
 // djRedriveWord is the literal a redrive's second step asks to be typed (and
 // the API's confirmRedriveCompleted).

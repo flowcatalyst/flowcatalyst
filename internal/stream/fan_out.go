@@ -288,15 +288,38 @@ func (f *FanOut) subscriptions(ctx context.Context) ([]cachedSubscription, error
 }
 
 func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedSubscription, error) {
-	rows, err := pool.Query(ctx,
+	return queryActiveSubscriptions(ctx, pool, "")
+}
+
+// loadActiveSubscription is the ACTIVE subscription with this id, or nil when
+// there is none or it is not active. It reads on q so a caller holding a
+// transaction reads on it.
+func loadActiveSubscription(ctx context.Context, q subscriptionQuerier, id string) (*cachedSubscription, error) {
+	subs, err := queryActiveSubscriptions(ctx, q, id)
+	if err != nil || len(subs) == 0 {
+		return nil, err
+	}
+	return &subs[0], nil
+}
+
+// subscriptionQuerier is what the subscription loaders read through: a pool or
+// a transaction.
+type subscriptionQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// queryActiveSubscriptions loads the ACTIVE subscriptions, or only the one with
+// this id when onlyID is not empty.
+func queryActiveSubscriptions(ctx context.Context, q subscriptionQuerier, onlyID string) ([]cachedSubscription, error) {
+	rows, err := q.Query(ctx,
 		`SELECT s.id, s.client_id, s.application_code, s.target, s.mode, s.data_only,
 		        s.dispatch_pool_id, s.service_account_id, s.max_retries,
 		        s.timeout_seconds, s.sequence, s.queue,
 		        s.delay_seconds, s.max_age_seconds, e.event_type_code
 		   FROM msg_subscriptions s
 		   LEFT JOIN msg_subscription_event_types e ON e.subscription_id = s.id
-		  WHERE s.status = 'ACTIVE'
-		  ORDER BY s.id`)
+		  WHERE s.status = 'ACTIVE' AND ($1::text = '' OR s.id = $1::text)
+		  ORDER BY s.id`, onlyID)
 	if err != nil {
 		return nil, err
 	}

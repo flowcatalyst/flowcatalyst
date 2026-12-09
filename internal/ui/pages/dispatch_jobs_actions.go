@@ -583,7 +583,7 @@ func (q djQuery) summary(clientNames map[string]string) []djKV {
 	add("Status", q.facet(djFacetStatuses), nil)
 	add("Event type", q.EventTypes, nil)
 	windowLabel := ""
-	if p, ok := djWindowPresets[q.Window]; ok && q.From == "" && q.To == "" {
+	if p, ok := windowPresets[q.Window]; ok && q.From == "" && q.To == "" {
 		windowLabel = p.label
 	}
 	for _, kv := range []djKV{{"Source", q.Q}, {"Message group", q.Group}, {"Subscription", q.Subscription}, {"Connection", q.Connection}, {"Window", windowLabel}, {"Created from", q.From}, {"Created to", q.To}} {

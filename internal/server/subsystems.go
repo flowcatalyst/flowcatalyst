@@ -39,6 +39,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
 	sjscheduler "github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob/scheduler"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduler"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
@@ -372,14 +373,26 @@ func StartStreamProcessorWithHealth(ctx context.Context, pool *pgxpool.Pool, cfg
 		return c
 	}
 
+	// The declared searchable keys (migration 180) the two projections index
+	// into msg_event_search_keys and msg_dispatch_job_search_keys. Loaded once
+	// before they start, so their first batches see the keys; then kept fresh by
+	// a notification listener and a five-minute reload (searchkey.Cache.Run).
+	var searchKeys *searchkey.Cache
+	if cfg.StreamEventsEnabled || cfg.StreamDispatchJobsEnabled {
+		searchKeys = searchkey.NewCache(pool, slog.Default())
+		if err := searchKeys.Reload(ctx); err != nil {
+			slog.Warn("searchable keys: first load failed; the periodic reload will retry", "err", err)
+		}
+		launch("searchable_keys_cache", searchKeys.Run)
+	}
 	if cfg.StreamEventsEnabled {
 		p := registerProjector("event_projection",
-			stream.NewEventProjection(pool).Projector(projCfg("FC_STREAM_EVENTS_BATCH_SIZE", 100)))
+			stream.NewEventProjection(pool).UseSearchKeys(searchKeys).Projector(projCfg("FC_STREAM_EVENTS_BATCH_SIZE", 100)))
 		launch("event_projection", p.Run)
 	}
 	if cfg.StreamDispatchJobsEnabled {
 		p := registerProjector("dispatch_job_projection",
-			stream.NewDispatchJobProjection(pool).Projector(projCfg("FC_STREAM_DISPATCH_JOBS_BATCH_SIZE", 100)))
+			stream.NewDispatchJobProjection(pool).UseSearchKeys(searchKeys).Projector(projCfg("FC_STREAM_DISPATCH_JOBS_BATCH_SIZE", 100)))
 		launch("dispatch_job_projection", p.Run)
 	}
 	if cfg.StreamFanOutEnabled {
@@ -392,6 +405,18 @@ func StartStreamProcessorWithHealth(ctx context.Context, pool *pgxpool.Pool, cfg
 		p := registerProjector("event_fan_out",
 			stream.NewFanOutWithConfig(pool, foCfg).Projector(projCfg("FC_STREAM_FAN_OUT_BATCH_SIZE", 200)))
 		launch("event_fan_out", p.Run)
+
+		// Subscription event replay (internal/stream/replay.go) raises the jobs
+		// fan-out would have raised for older events, so it runs wherever
+		// fan-out does and on the same election.
+		rw := stream.NewReplayWorker(pool)
+		rw.IsLeader = streamLeader
+		if healths != nil {
+			h := stream.NewHealth("subscription_replay")
+			rw.Health = h
+			healths.Register(h)
+		}
+		launch("subscription_replay", rw.Run)
 	}
 	if cfg.StreamPartitionsEnabled {
 		// The whole stream processor is leader-gated on one election

@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription"
 	subscriptionops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription/operations"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -25,6 +26,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/openapispecs"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/searchkey"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
 	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
@@ -42,6 +44,8 @@ import (
 func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, uow *usecasepgx.UnitOfWork, repos *repoSet, svcs *serviceSet) error {
 	sjInstances := scheduledjob.NewInstanceRepository(pool)
 	ingestionRepo := ingestion.NewRepository(pool).WithLease(cfg.IngestionLease)
+	replayRepo := subscription.NewReplayRepository(pool)
+	searchKeys := searchkey.NewRepository(pool)
 	ingestionResolver := ingestion.NewResolver(repos.applicationRepo, repos.clientRepo,
 		repos.dispatchPoolRepo, repos.connectionRepo, repos.serviceAccountRepo, repos.eventTypeRepo, nil)
 	oauthOps := pages.OAuthClientOps{Repo: repos.authRepo.OAuthClients, PortalApps: repos.portalAppRepo, UoW: uow, CredentialPublish: cfg.CredentialPublish, SigningAlgs: cfg.SigningAlgs()}
@@ -116,7 +120,9 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 			Repo: repos.subscriptionRepo, UoW: uow,
 			Creds: subscriptionops.CredentialRepos{Accounts: repos.serviceAccountRepo, Connections: repos.connectionRepo, Apps: repos.applicationRepo},
 		},
-		ApplicationStore: repos.applicationRepo,
+		SubscriptionReplays:   replayRepo,
+		SubscriptionReplayOps: pages.ReplayOps{Subs: repos.subscriptionRepo, Replays: replayRepo, UoW: uow, Planner: subscriptionops.NewReplayPlanner(pool, repos.subscriptionRepo, subscriptionops.ReplayLimits{MaxDays: cfg.SubscriptionReplayMaxDays, MaxEvents: int64(cfg.SubscriptionReplayMaxEvents)})},
+		ApplicationStore:      repos.applicationRepo,
 		ApplicationOps: pages.ApplicationOps{
 			Repo: repos.applicationRepo, ServiceAccounts: repos.serviceAccountRepo, Principals: repos.principalRepo,
 			OAuthClients: repos.authRepo.OAuthClients, Roles: repos.roleRepo, Ingestions: ingestionRepo, UoW: uow,
@@ -124,6 +130,13 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 		},
 		LoginClients: repos.authRepo.OAuthClients,
 		AppDocs:      appdocs.NewRepository(pool),
+		// The declared searchable keys: the application page manages them and the
+		// events and dispatch jobs pages offer them (read through the repository,
+		// not the stream processor's cache, which a console node may not run).
+		SearchKeys:   searchKeys,
+		SearchKeyOps: pages.SearchKeyOps{Repo: searchKeys, UoW: uow},
+		EventKeys:    repos.eventRepo,
+		DispatchKeys: repos.dispatchJobRepo,
 		ClientStore:  repos.clientRepo,
 		ClientOps: pages.ClientOps{
 			Repo: repos.clientRepo, Apps: repos.applicationRepo, Configs: repos.applicationClientConfigRepo, UoW: uow,

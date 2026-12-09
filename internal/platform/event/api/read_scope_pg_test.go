@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event/eventtest"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
@@ -146,6 +147,7 @@ func TestEventReads_ConfinedToTheCallersTenants(t *testing.T) {
 	})
 
 	t.Run("filter options (distinct values)", func(t *testing.T) {
+		eventtest.SyncTypesSeen(t, pool)
 		apps := func(c context.Context) []string {
 			out, err := s.filterOptions(c, &apicommon.Empty{})
 			require.NoError(t, err)

@@ -14,6 +14,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob/dispatchjobtest"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
 )
 
@@ -46,6 +47,7 @@ func TestDispatchJobsPageAgainstPostgres(t *testing.T) {
 	seed("djbuipg000002", "uipg:sales:order:paid", "FAILED")
 	seed("djbuipg000003", "uipg:sales:order:paid", "COMPLETED")
 	seed("djbuipg000004", "uipgx:sales:order:paid", "FAILED")
+	dispatchjobtest.SyncValuesSeen(t, pool)
 	status := func(id string) common.DispatchStatus {
 		t.Helper()
 		j, err := repo.FindByID(ctx, id)
@@ -70,6 +72,7 @@ func TestDispatchJobsPageAgainstPostgres(t *testing.T) {
 	assert.Contains(t, list, "djbuipg000002")
 	assert.NotContains(t, list, "djbuipg000003")
 	assert.Contains(t, list, `value="uipg" checked`)
+	assert.Contains(t, list, `value="uipgx"`, "the facets list the values the lookup holds")
 
 	drawer := do(req{target: "/ui/dispatch-jobs/djbuipg000001", datastar: true})
 	assert.Contains(t, drawer, "HTTP 500")

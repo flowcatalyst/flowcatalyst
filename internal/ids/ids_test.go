@@ -38,6 +38,15 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestParseSubscriptionReplayID(t *testing.T) {
+	if id, err := ParseSubscriptionReplayID(NewSubscriptionReplayID().String()); err != nil || id == "" {
+		t.Fatalf("generated replay id rejected: %v", err)
+	}
+	if _, err := ParseSubscriptionReplayID(tsid.Generate(tsid.Subscription)); err == nil {
+		t.Fatal("subscription id accepted as replay id")
+	}
+}
+
 func TestStrings(t *testing.T) {
 	got := Strings([]ClientID{"a", "b"})
 	if len(got) != 2 || got[0] != "a" || got[1] != "b" {

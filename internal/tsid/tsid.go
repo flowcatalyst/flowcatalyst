@@ -153,6 +153,9 @@ const (
 	// ffg_client_overrides (internal/platform/featureflag).
 	FeatureFlag
 	FeatureFlagOverride
+	// SubscriptionReplay backs msg_subscription_replays: one operator-requested
+	// replay of a subscription's missed events (internal/platform/subscription).
+	SubscriptionReplay
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -327,6 +330,8 @@ func (e EntityType) Prefix() string {
 		return "ffg"
 	case FeatureFlagOverride:
 		return "ffo"
+	case SubscriptionReplay:
+		return "srp"
 	default:
 		return "unk"
 	}

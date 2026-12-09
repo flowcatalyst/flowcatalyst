@@ -47,11 +47,21 @@ func (v djView) toolbar() kit.TableToolbarProps {
 	if v.Query.filtered() {
 		clear = v.Query.clearURL()
 	}
+	size, hidden := &kit.ResultSize{Options: djSizes, Selected: v.Query.Size}, v.hidden()
+	if v.Key != nil {
+		// The Find by key view has no result size or pager; its form keeps the
+		// view, and Clear keeps the search.
+		size, clear = nil, ""
+		hidden = append(hidden, kit.HiddenField{Name: keyViewParam, Value: keyViewKey})
+		if v.Query.keyNarrowed() {
+			clear = v.Query.keyClearURL()
+		}
+	}
 	return kit.TableToolbarProps{
 		ID: djFormID, Action: djPath, SearchPlaceholder: "Search by source or job ID...", SearchValue: v.Query.Q,
-		Size:      &kit.ResultSize{Options: djSizes, Selected: v.Query.Size},
+		Size:      size,
 		ClearHref: clear, ClearAttrs: templ.Attributes{"data-on:click__prevent": kit.ClearFilters},
-		ActiveFilterCount: v.Query.activeFilters(), Hidden: v.hidden(),
+		ActiveFilterCount: v.Query.activeFilters(), Hidden: hidden,
 		SearchAttrs: templ.Attributes{"data-on:input__debounce.400ms": djLiveGet},
 		FormAttrs:   templ.Attributes{"data-on:submit": djLiveGet},
 		Filters:     djFilters(v),
@@ -98,6 +108,12 @@ func (v djView) empty() *kit.EmptyStateProps {
 	if len(v.Rows) > 0 {
 		return nil
 	}
+	if v.Key != nil {
+		if v.Key.NoKeys || !v.Query.Key.ready() {
+			return &kit.EmptyStateProps{Message: keyHintText, Status: true}
+		}
+		return &kit.EmptyStateProps{Message: "No dispatch jobs found for this key and value", Status: true}
+	}
 	e := &kit.EmptyStateProps{Message: "No dispatch jobs found", Status: true}
 	if v.Query.filtered() {
 		e.ClearHref = v.Query.clearURL()
@@ -109,12 +125,21 @@ templ djPage(v djView) {
 	<div data-signals={ v.signals() }>
 		<script defer src={ uiassets.URL("fc-code-editor.js") }></script>
 		@listHeading("Dispatch Jobs")
+		if v.Tabs != nil {
+			@keyTabsBar(*v.Tabs)
+		}
 		<div class="fc-card-flush">
-			@djWindowBar(v)
+			if v.Key != nil {
+				@keyPanelC(*v.Key)
+			} else {
+				@djWindowBar(v)
+			}
 			@kit.TableToolbar(v.toolbar())
 			@djBulkBar(v)
 			@djTable(v)
-			@kit.CursorPager(v.pager())
+			if v.Key == nil {
+				@kit.CursorPager(v.pager())
+			}
 		</div>
 		<form id="dj-row-form" method="post" hidden>
 			<input type="hidden" name="drawer" data-attr:value={ "$" + djDrawerSig }/>
@@ -133,29 +158,11 @@ templ djPage(v djView) {
 	</div>
 }
 
-// djWindowBar is the window picker: presets that set the created_at window
-// (the default is the last 24 hours), the window the list applied, and the
-// Failed quick view. Dates chosen in the Filters popover override a preset.
+// djWindowBar is the shared window bar with the page's quick views: Failed
+// (FAILED and ERROR jobs) and Stuck (PENDING and QUEUED created more than five
+// minutes ago). Dates chosen in the bar override a preset.
 templ djWindowBar(v djView) {
-	<div id="dj-window" class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-sm">
-		<span class="fc-field-label">Window</span>
-		<div class="flex flex-wrap items-center gap-1" role="group" aria-label="Time window">
-			for _, c := range v.windowChoices() {
-				<a
-					href={ c.Href }
-					class={ "fc-btn fc-btn-sm", templ.KV("fc-btn-secondary", c.Active), templ.KV("fc-btn-outline", !c.Active) }
-					if c.Active {
-						aria-current="true"
-					}
-					data-on:click__prevent={ djNavLink }
-				>{ c.Label }</a>
-			}
-		</div>
-		<span data-testid="window-label">{ v.WindowText }</span>
-		if v.Window.Defaulted && !v.ByID {
-			@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: "default window"})
-		}
-		<span class="flex-1"></span>
+	@windowBar(v.windowBarProps()) {
 		<span class="fc-field-label">Quick view</span>
 		<a
 			href={ v.Query.failedLensURL() }
@@ -181,16 +188,13 @@ templ djWindowBar(v djView) {
 			@kit.Icon(kit.IconProps{Name: "clock", Class: "size-[1rem]"})
 			Stuck
 		</a>
-	</div>
-	if v.ByID {
-		<p class="px-3 pb-2 text-sm text-muted-foreground" data-testid="by-id-note">The search is a job ID, so the list shows that job whatever its age: the window and the filters are not applied.</p>
-	} else if v.Window.Defaulted {
-		<p class="px-3 pb-2 text-sm text-muted-foreground">No dates were chosen, so only the last 24 hours are shown. Pick a longer window to look further back (up to 31 days).</p>
 	}
 }
 
 templ djFilters(v djView) {
-	@kit.MultiSelect(v.facetProps(djFacetClients))
+	if v.Key == nil {
+		@kit.MultiSelect(v.facetProps(djFacetClients))
+	}
 	@kit.MultiSelect(v.facetProps(djFacetApps))
 	@kit.MultiSelect(v.facetProps(djFacetSubs))
 	@kit.MultiSelect(v.facetProps(djFacetAggs))
@@ -261,11 +265,6 @@ templ djFilters(v djView) {
 		/>
 		<p class="mt-1 text-xs text-muted-foreground">Exact code, or end with * for a prefix: billing*</p>
 	}
-	@kit.DateRange(kit.DateRangeProps{
-		ID: "dj-created", Label: "Created (UTC days)", From: v.Query.From, To: v.Query.To,
-		FromLabel: "Created from", ToLabel: "Created to",
-		Attrs: templ.Attributes{"data-on:change": djLiveGet},
-	})
 }
 
 // djBulkBar is the SPA's toolbar actions: requeue the ticked rows, requeue
@@ -290,7 +289,7 @@ templ djBulkBar(v djView) {
 						</button>
 					}
 				</form>
-				if v.CanRequeue {
+				if v.CanRequeue && !v.inKey() {
 					<a href={ v.rbfHref() } class="fc-btn fc-btn-outline fc-btn-sm" aria-haspopup="dialog" title="Reset every job matching the current filters to PENDING — preview and confirm first" data-on:click__prevent={ liveLink }>
 						@kit.Icon(kit.IconProps{Name: "rotate-ccw", Class: "size-[1rem]"})
 						Requeue all matching
@@ -302,7 +301,7 @@ templ djBulkBar(v djView) {
 				}
 			</div>
 		}
-		if v.CanRequeue && v.fullPage() {
+		if v.CanRequeue && v.fullPage() && !v.inKey() {
 			<div class="text-sm" role="status" data-show={ "$" + djSelSig + " === " + strconv.Itoa(len(v.Rows)) } style="display: none">
 				All { thousands(int64(len(v.Rows))) } jobs on this page are selected.
 				<a href={ v.rbfHref() } class="font-medium text-primary" aria-haspopup="dialog" data-on:click__prevent={ liveLink }>Requeue all matching jobs…</a>

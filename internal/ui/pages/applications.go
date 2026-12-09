@@ -57,7 +57,11 @@ type Applications struct {
 	// Publish is credential publishing (docs/credential-publishing.md); nil or
 	// not configured hides the provisioning form's control of it.
 	Publish CredentialPublishing
-	Shell   *shell.Shell
+	// Keys and KeyOps back the Searchable keys section (applications_keys.go);
+	// the section is shown only when both are set.
+	Keys   KeyDirectory
+	KeyOps SearchKeyCommands
+	Shell  *shell.Shell
 }
 
 const (
@@ -101,6 +105,7 @@ func (h *Applications) Mount(r chi.Router) {
 	post.Post("/applications/{id}/delete", h.delete)
 	post.Post("/applications/{id}/provision-service-account", h.provisionServiceAccount)
 	post.Post("/applications/{id}/provision-login-client", h.provisionLoginClient)
+	h.mountKeys(post)
 }
 
 // ── list ───────────────────────────────────────────────────────────────
@@ -165,6 +170,8 @@ func (h *Applications) renderPage(w http.ResponseWriter, r *http.Request, status
 // and a service account CanProvisionApplicationServiceAccount, as the API.
 type appPerms struct {
 	Create, Update, Delete, Provision, ProvisionServiceAccount bool
+	// KeyRemove: the Remove control of a searchable key (and its confirm).
+	KeyRemove bool
 }
 
 func appPermsFor(ac *auth.AuthContext) appPerms {
@@ -175,6 +182,7 @@ func appPermsFor(ac *auth.AuthContext) appPerms {
 		Provision: auth.CanProvisionApplicationLoginClient(ac) == nil,
 		// The role ceiling (F8) is checked on submit; this is the gate.
 		ProvisionServiceAccount: auth.CanProvisionApplicationServiceAccount(ac) == nil,
+		KeyRemove:               keyRemove(ac),
 	}
 }
 
@@ -320,8 +328,10 @@ type appDetail struct {
 	DocsVisible                 bool
 	Flags                       []appFlagRow
 	FlagsVisible                bool
-	EditHref, ActionBase        string
-	Perms                       appPerms
+	// SearchKeys is the Searchable keys section, nil when not offered.
+	SearchKeys           *appKeysView
+	EditHref, ActionBase string
+	Perms                appPerms
 	// LoginForm is the login-client form's state (errors after a refused
 	// provisioning).
 	LoginForm appLoginForm
@@ -399,6 +409,13 @@ func (h *Applications) detailOf(ctx context.Context, ac *auth.AuthContext, a *ap
 			slog.WarnContext(ctx, "ui: application feature flags unavailable", "err", err)
 		} else {
 			d.Flags, d.FlagsVisible = flags, true
+		}
+	}
+	if h.keysOn() {
+		if v, err := h.keysView(ctx, ac, a, "", ""); err != nil {
+			slog.WarnContext(ctx, "ui: application searchable keys unavailable", "err", err)
+		} else {
+			d.SearchKeys = v
 		}
 	}
 	return d, nil

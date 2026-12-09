@@ -39,7 +39,7 @@ const (
 var appOps = idSet(
 	// Declarative definition sync (the application path for definitions).
 	"syncRoles", "syncEventTypes", "syncSubscriptions", "syncConnections", "syncDispatchPools",
-	"syncProcesses", "syncProcessesByBody", "syncPrincipals", "syncScheduledJobs", "syncAppDocs", "syncPush", "syncMeters", "syncMailTypes", "syncResources", "syncOpenapi",
+	"syncProcesses", "syncProcessesByBody", "syncPrincipals", "syncScheduledJobs", "syncAppDocs", "syncPush", "syncMeters", "syncMailTypes", "syncSearchableKeys", "syncResources", "syncOpenapi",
 	"syncUsers", // POST /api/principals/sync: user sync
 
 	// Feature flags application surface: sync declarations, snapshot (ETag/304),
