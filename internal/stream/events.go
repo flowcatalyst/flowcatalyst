@@ -46,8 +46,9 @@ func (p *EventProjection) Projector(cfg ProjectorConfig) *Projector {
 }
 
 // eventTypesSeenSQL records the (type, client) pairs of a batch of events
-// ($1: their ids) in msg_event_types_seen with the day of the pair's newest
-// event in the batch (UTC).
+// ($1: their ids; $2 and $3: their created_at range, so the partitioned table
+// prunes) in msg_event_types_seen with the day of the pair's newest event in
+// the batch (UTC).
 //
 // A pair already recorded for that day or a later one is left out of the
 // INSERT (the NOT EXISTS), so the steady state is a primary-key probe per pair
@@ -63,6 +64,7 @@ const eventTypesSeenSQL = `
 	               (max(e.created_at) AT TIME ZONE 'UTC')::date AS seen_on
 	          FROM msg_events e
 	         WHERE e.id = ANY($1)
+	           AND e.created_at >= $2 AND e.created_at <= $3
 	         GROUP BY 1, 2) b
 	 WHERE NOT EXISTS (SELECT 1 FROM msg_event_types_seen s
 	                    WHERE s.type = b.type AND s.client_id = b.client_id
@@ -122,9 +124,11 @@ func (p *EventProjection) step(ctx context.Context, batchSize int) (int, error) 
 	if err != nil {
 		return 0, fmt.Errorf("claim: %w", err)
 	}
-	// The claimed events' ids, their created_at range (the key insert prunes
-	// the partitioned table on it) and their applications (which declared keys
-	// apply to the batch).
+	// The claimed events' ids, their created_at range (every follow-up
+	// statement filters on it, so the created_at-partitioned table prunes to the
+	// partitions the batch spans instead of probing all of them on
+	// `id = ANY(...)`) and their applications (which declared keys apply to the
+	// batch).
 	var ids []string
 	var minCreated, maxCreated time.Time
 	apps := map[string]struct{}{}
@@ -180,13 +184,14 @@ func (p *EventProjection) step(ctx context.Context, batchSize int) (int, error) 
 		        e.payload_id
 		   FROM msg_events e
 		  WHERE e.id = ANY($1)
-		 ON CONFLICT (id, created_at) DO NOTHING`, ids); err != nil {
+		    AND e.created_at >= $2 AND e.created_at <= $3
+		 ON CONFLICT (id, created_at) DO NOTHING`, ids, minCreated, maxCreated); err != nil {
 		return 0, fmt.Errorf("insert read: %w", err)
 	}
 
 	// 2b) Record the batch's (type, client) pairs in msg_event_types_seen,
 	//     the lookup the event lists' filter options read (migration 177).
-	if _, err := tx.Exec(ctx, eventTypesSeenSQL, ids); err != nil {
+	if _, err := tx.Exec(ctx, eventTypesSeenSQL, ids, minCreated, maxCreated); err != nil {
 		return 0, fmt.Errorf("record types seen: %w", err)
 	}
 
@@ -201,7 +206,8 @@ func (p *EventProjection) step(ctx context.Context, batchSize int) (int, error) 
 
 	// 3) Stamp projected_at on the source rows.
 	if _, err := tx.Exec(ctx,
-		`UPDATE msg_events SET projected_at = NOW() WHERE id = ANY($1)`, ids); err != nil {
+		`UPDATE msg_events SET projected_at = NOW()
+		  WHERE id = ANY($1) AND created_at >= $2 AND created_at <= $3`, ids, minCreated, maxCreated); err != nil {
 		return 0, fmt.Errorf("update projected_at: %w", err)
 	}
 

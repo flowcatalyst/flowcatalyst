@@ -539,7 +539,7 @@ func existingJobEvents(ctx context.Context, tx pgx.Tx, subscriptionID string, lo
 	for _, sql := range []string{
 		`SELECT event_id FROM msg_dispatch_jobs
 		  WHERE subscription_id = $1 AND created_at BETWEEN $2 AND $3
-		    AND (projected_at IS NULL OR updated_at > projected_at)`,
+		    AND (` + jobDirtySQL + `)`,
 		`SELECT event_id FROM msg_dispatch_jobs_read
 		  WHERE subscription_id = $1 AND created_at BETWEEN $2 AND $3`,
 	} {

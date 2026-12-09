@@ -13,11 +13,11 @@ import (
 // DispatchJobProjection denormalizes msg_dispatch_jobs into
 // msg_dispatch_jobs_read.
 //
-// Picks up jobs that are new (`projected_at IS NULL`) or updated since
-// the last projection (`updated_at > projected_at`), upserts into the
-// read model, and stamps `projected_at`. Application/subdomain/aggregate
-// fields are derived from the dispatch job `code` (same
-// `application:subdomain:aggregate:verb` shape as event types).
+// Picks up jobs that are new or changed since they were last projected
+// (jobDirtySQL), upserts into the read model, and stamps the job's
+// `projected_at` with the `updated_at` it projected.
+// Application/subdomain/aggregate fields are derived from the dispatch job
+// `code` (same `application:subdomain:aggregate:verb` shape as event types).
 type DispatchJobProjection struct {
 	pool *pgxpool.Pool
 	// keys is the declared searchable keys the projection indexes into
@@ -46,6 +46,23 @@ func (p *DispatchJobProjection) Projector(cfg ProjectorConfig) *Projector {
 		Step: p.step,
 	}
 }
+
+// jobDirtySQL selects the jobs the read model does not yet show as they are:
+// never projected, or written since. projected_at holds the updated_at of the
+// version that was projected, so "written since" is "updated_at is no longer
+// that value": a comparison of a job's updated_at with itself, on no clock.
+//
+// It used to be `updated_at > projected_at` with projected_at stamped NOW().
+// Those are two clocks: a status change stamps updated_at from the application
+// server's clock, taken before its UPDATE is sent, and the projection stamped
+// the database's. A change that reached the row just after a projection (it
+// waits on the projection's row lock) carried the earlier time, compared as
+// older than the projection, and was never projected: the list showed
+// PROCESSING for a job the write table had COMPLETED.
+//
+// Written verbatim in the claim query: it is the predicate of the partial index
+// idx_msg_dispatch_jobs_dirty (migration 184), which holds only these jobs.
+const jobDirtySQL = `projected_at IS NULL OR updated_at <> projected_at`
 
 // jobKeysSQL indexes the declared keys of dispatch jobs into
 // msg_dispatch_job_search_keys, from their metadata (an array of {key, value}). $1: the
@@ -112,7 +129,7 @@ func (p *DispatchJobProjection) step(ctx context.Context, batchSize int) (int, e
 	rows, err := tx.Query(ctx,
 		`SELECT id, created_at, projected_at IS NULL AND event_id IS NULL, split_part(code, ':', 1)
 		 FROM msg_dispatch_jobs
-		 WHERE projected_at IS NULL OR updated_at > projected_at
+		 WHERE `+jobDirtySQL+`
 		 ORDER BY created_at
 		 LIMIT $1
 		 FOR UPDATE SKIP LOCKED`, batchSize)
@@ -224,8 +241,10 @@ func (p *DispatchJobProjection) step(ctx context.Context, batchSize int) (int, e
 		}
 	}
 
+	// The rows are locked since the claim, so updated_at is the value the read
+	// row was just written from.
 	if _, err := tx.Exec(ctx,
-		`UPDATE msg_dispatch_jobs SET projected_at = NOW()
+		`UPDATE msg_dispatch_jobs SET projected_at = updated_at
 		  WHERE id = ANY($1)
 		    AND created_at >= $2 AND created_at <= $3`,
 		ids, minCreated, maxCreated); err != nil {
