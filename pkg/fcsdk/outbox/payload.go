@@ -225,13 +225,22 @@ func auditOperationData(command any) (json.RawMessage, error) {
 	return compact(red)
 }
 
+// eventClientCode is the clientCode of an event or audit payload: the
+// event's own when it implements ClientCoded, else fallback; empty (left out)
+// for PlatformClientCode, which is no platform client's identifier (write-path
+// contract section 7: the platform's audit batch skipped such a row and its
+// events batch refused it).
 func eventClientCode(event usecase.DomainEvent, fallback string) string {
+	code := strings.TrimSpace(fallback)
 	if c, ok := event.(ClientCoded); ok {
-		if code := strings.TrimSpace(c.ClientCode()); code != "" {
-			return code
+		if own := strings.TrimSpace(c.ClientCode()); own != "" {
+			code = own
 		}
 	}
-	return strings.TrimSpace(fallback)
+	if code == PlatformClientCode {
+		return ""
+	}
+	return code
 }
 
 // normaliseData returns the event data as one compact JSON value. Empty

@@ -105,6 +105,11 @@ func TestEventPayloadMembers(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `"tenant-b"`, string(members(t, raw)["clientCode"]))
 
+	// The platform's own context names no client: _platform is left out.
+	raw, err = EventPayload(base(), " "+PlatformClientCode+" ")
+	require.NoError(t, err)
+	assert.NotContains(t, members(t, raw), "clientCode")
+
 	// <, > and & are not HTML-escaped (the other SDKs' bytes).
 	e = base()
 	e.data = `{"html":"<a & b>"}`
@@ -145,6 +150,10 @@ func TestAuditPayload(t *testing.T) {
 	assert.JSONEq(t, `{"entityType":"Order","entityId":"ord_1","operation":"plainCommand",
 		"operationData":{"orderId":"ord_1","password":"***"},"principalId":"prn_1",
 		"performedAt":"2026-10-08T10:15:31.500Z","source":"shop:sales","applicationCode":"shop","clientCode":"acme"}`, string(raw))
+
+	raw, err = AuditPayload(e, plainCommand{}, "shop", PlatformClientCode)
+	require.NoError(t, err)
+	assert.NotContains(t, members(t, raw), "clientCode", "_platform names no client")
 
 	raw, err = AuditPayload(e, &namedCommand{}, "", "")
 	require.NoError(t, err)

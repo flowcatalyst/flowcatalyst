@@ -73,8 +73,8 @@
     "case": "dispatch jobs in the platform's context: no clientCode",
     "row": 0,
     "type": "EVENT",
-    "payloadSize": 343,
-    "payloadText": "{\"specVersion\":\"1.0\",\"type\":\"shop:billing:invoice:cancelled\",\"source\":\"shop:billing\",\"subject\":\"billing.invoice.inv_10\",\"data\":{\"orderId\":\"ord_10\",\"reason\":\"sweep\"},\"correlationId\":\"corr-4\",\"deduplicationId\":\"0ABCDEFGHJKMS\",\"messageGroup\":\"billing:invoice:inv_10\",\"clientCode\":\"_platform\",\"contextData\":[{\"key\":\"principalId\",\"value\":\"svc-1\"}]}"
+    "payloadSize": 318,
+    "payloadText": "{\"specVersion\":\"1.0\",\"type\":\"shop:billing:invoice:cancelled\",\"source\":\"shop:billing\",\"subject\":\"billing.invoice.inv_10\",\"data\":{\"orderId\":\"ord_10\",\"reason\":\"sweep\"},\"correlationId\":\"corr-4\",\"deduplicationId\":\"0ABCDEFGHJKMS\",\"messageGroup\":\"billing:invoice:inv_10\",\"contextData\":[{\"key\":\"principalId\",\"value\":\"svc-1\"}]}"
   },
   {
     "case": "dispatch jobs in the platform's context: no clientCode",
@@ -87,8 +87,8 @@
     "case": "dispatch jobs in the platform's context: no clientCode",
     "row": 2,
     "type": "AUDIT_LOG",
-    "payloadSize": 206,
-    "payloadText": "{\"entityType\":\"Invoice\",\"entityId\":\"inv_10\",\"operation\":\"sweep-invoices\",\"principalId\":\"svc-1\",\"performedAt\":\"2026-10-08T10:15:32Z\",\"source\":\"shop:billing\",\"correlationId\":\"corr-4\",\"clientCode\":\"_platform\"}"
+    "payloadSize": 181,
+    "payloadText": "{\"entityType\":\"Invoice\",\"entityId\":\"inv_10\",\"operation\":\"sweep-invoices\",\"principalId\":\"svc-1\",\"performedAt\":\"2026-10-08T10:15:32Z\",\"source\":\"shop:billing\",\"correlationId\":\"corr-4\"}"
   },
   {
     "case": "pushes: grouped by topic, an explicit client, ungrouped, a group override, after the event and before the audit row",
@@ -129,8 +129,8 @@
     "case": "pushes in the platform's context: no clientCode",
     "row": 0,
     "type": "EVENT",
-    "payloadSize": 272,
-    "payloadText": "{\"specVersion\":\"1.0\",\"type\":\"shop:sales:order:cancelled\",\"source\":\"shop:sales\",\"subject\":\"sales.order.ord_3\",\"data\":{\"orderId\":\"ord_3\",\"reason\":\"sweep\"},\"correlationId\":\"corr-6\",\"deduplicationId\":\"0ABCDEFGHJKMV\",\"messageGroup\":\"sales:order:ord_3\",\"clientCode\":\"_platform\"}"
+    "payloadSize": 247,
+    "payloadText": "{\"specVersion\":\"1.0\",\"type\":\"shop:sales:order:cancelled\",\"source\":\"shop:sales\",\"subject\":\"sales.order.ord_3\",\"data\":{\"orderId\":\"ord_3\",\"reason\":\"sweep\"},\"correlationId\":\"corr-6\",\"deduplicationId\":\"0ABCDEFGHJKMV\",\"messageGroup\":\"sales:order:ord_3\"}"
   },
   {
     "case": "pushes in the platform's context: no clientCode",
@@ -143,7 +143,7 @@
     "case": "pushes in the platform's context: no clientCode",
     "row": 2,
     "type": "AUDIT_LOG",
-    "payloadSize": 177,
-    "payloadText": "{\"entityType\":\"Order\",\"entityId\":\"ord_3\",\"operation\":\"sweep-orders\",\"performedAt\":\"2026-10-08T10:15:34Z\",\"source\":\"shop:sales\",\"correlationId\":\"corr-6\",\"clientCode\":\"_platform\"}"
+    "payloadSize": 152,
+    "payloadText": "{\"entityType\":\"Order\",\"entityId\":\"ord_3\",\"operation\":\"sweep-orders\",\"performedAt\":\"2026-10-08T10:15:34Z\",\"source\":\"shop:sales\",\"correlationId\":\"corr-6\"}"
   }
 ]

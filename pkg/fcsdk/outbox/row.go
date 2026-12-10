@@ -90,8 +90,9 @@ func nullable(s string) any {
 	return s
 }
 
-// PlatformClientCode is the client code of platform-scoped writers. Events
-// and audit rows still carry it; dispatch jobs do not (no clientCode).
+// PlatformClientCode is the client code of platform-scoped writers. No row
+// written under it names a client: events, audit rows, dispatch jobs and
+// pushes leave clientCode out, and the credential decides.
 const PlatformClientCode = "_platform"
 
 // Config is what the writers need beyond the row's own data.

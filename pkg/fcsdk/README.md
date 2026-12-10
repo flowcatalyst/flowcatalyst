@@ -133,7 +133,11 @@ processor sends each row's payload unchanged:
   configuration or from an event implementing `outbox.ClientCoded`. Leave it
   empty to let the platform scope by the credential: an anchor writes
   platform-scoped events, a single-client credential writes under its client;
-  a code the credential cannot reach is refused (403, whole batch).
+  a code the credential cannot reach is refused (403, whole batch). A writer
+  configured with `_platform` (`outbox.PlatformClientCode`) leaves it out of
+  events and audit rows too (the framework's write-path contract, section 7,
+  2026-12-10): `_platform` is no client's identifier, and the platform
+  skipped or refused such rows.
 - An event without `source` gets the platform's default,
   `{application}:{subdomain}` of its type.
 
