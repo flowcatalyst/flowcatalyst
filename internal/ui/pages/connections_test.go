@@ -71,6 +71,8 @@ func (o *fakeConnOps) act(name, id string) error {
 
 func (o *fakeConnOps) Pause(_ context.Context, id string) error    { return o.act("pause", id) }
 func (o *fakeConnOps) Activate(_ context.Context, id string) error { return o.act("activate", id) }
+func (o *fakeConnOps) Disable(_ context.Context, id string) error  { return o.act("disable", id) }
+func (o *fakeConnOps) Enable(_ context.Context, id string) error   { return o.act("enable", id) }
 func (o *fakeConnOps) Delete(_ context.Context, id string) error   { return o.act("delete", id) }
 
 type fakeSAs struct{}
@@ -310,5 +312,30 @@ func TestConnectionEditAndActions(t *testing.T) {
 	rec := h.rec(t, anchorAdmin(), req{method: http.MethodPost, target: "/ui/connections/con_2/activate", form: url.Values{}})
 	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Set-Cookie"), "fc_ui_flash=connection-activated") {
 		t.Errorf("native: status %d, cookie %q", rec.Code, rec.Header().Get("Set-Cookie"))
+	}
+}
+
+// The row menu and the drawer offer the transitions each status allows
+// (owner's ruling 2026-12-10), and disable and enable run their use cases.
+func TestConnectionStatusActions(t *testing.T) {
+	h := newConnHarness()
+	h.conns.conns[2].Status = connection.StatusDisabled
+	body := h.do(t, anchorAdmin(), req{target: "/ui/connections"})
+	mustContain(t, body, `<option value="DISABLED">Disabled</option>`, `<dialog id="conn-disable"`, `<dialog id="conn-enable"`)
+	mustContain(t, menuOfConn(t, body, "con_1"), "Pause…", "Disable…")
+	mustContain(t, menuOfConn(t, body, "con_2"), "Activate…", "Disable…")
+	mustContain(t, menuOfConn(t, body, "con_3"), "Enable…", `data-action="/ui/connections/con_3/enable"`, "Pause…")
+	mustNotContain(t, menuOfConn(t, body, "con_3"), "Disable…", "Activate…")
+
+	drawer := h.do(t, anchorAdmin(), req{target: "/ui/connections/con_3", datastar: true})
+	mustContain(t, drawer, "Enable Connection", "Pause Connection")
+	mustNotContain(t, drawer, "Disable Connection", "Activate Connection")
+
+	body = h.do(t, anchorAdmin(), req{method: http.MethodPost, target: "/ui/connections/con_1/disable", datastar: true, form: url.Values{"drawer": {"con_1"}}})
+	mustContain(t, body, "Connection disabled")
+	body = h.do(t, anchorAdmin(), req{method: http.MethodPost, target: "/ui/connections/con_3/enable", datastar: true, form: url.Values{}})
+	mustContain(t, body, "Connection enabled")
+	if strings.Join(h.ops.actions, ",") != "disable:con_1,enable:con_3" {
+		t.Errorf("actions = %v", h.ops.actions)
 	}
 }

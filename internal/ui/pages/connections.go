@@ -53,6 +53,8 @@ const (
 
 	connActivateDialog = "conn-activate"
 	connPauseDialog    = "conn-pause"
+	connDisableDialog  = "conn-disable"
+	connEnableDialog   = "conn-enable"
 	connDeleteDialog   = "conn-delete"
 )
 
@@ -76,6 +78,8 @@ func (h *Connections) Mount(r chi.Router) {
 	post.Post("/connections/{id}/edit", h.update)
 	post.Post("/connections/{id}/pause", h.pause)
 	post.Post("/connections/{id}/activate", h.activate)
+	post.Post("/connections/{id}/disable", h.disable)
+	post.Post("/connections/{id}/enable", h.enable)
 	post.Post("/connections/{id}/delete", h.delete)
 }
 
@@ -129,7 +133,8 @@ func (h *Connections) renderPage(w http.ResponseWriter, r *http.Request, status 
 }
 
 // connPerms are the API handlers' checks: create needs
-// CanCreateConnections; update, pause and activate CanUpdateConnections;
+// CanCreateConnections; update, pause, activate, disable and enable
+// CanUpdateConnections;
 // delete CanDeleteConnections.
 type connPerms struct {
 	Create, Update, Delete bool
@@ -224,12 +229,14 @@ func connStatusVariant(s connection.Status) kit.BadgeVariant {
 		return kit.BadgeSuccess
 	case connection.StatusPaused:
 		return kit.BadgeWarn
+	case connection.StatusDisabled:
+		return kit.BadgeSecondary
 	}
 	return kit.BadgeSecondary
 }
 
 // rowActions: Edit inline (the SPA's pencil); View details and the
-// drawer's actions (Pause or Activate, Delete) in the menu. Left out when the
+// drawer's actions (Pause or Activate, Disable or Enable, Delete) in the menu. Left out when the
 // user has no permission.
 func (v connsView) rowActions(row connRow) kit.RowActionsProps {
 	p := kit.RowActionsProps{ID: "conn-" + row.ID + "-actions", RowLabel: row.Name}
@@ -238,11 +245,15 @@ func (v connsView) rowActions(row connRow) kit.RowActionsProps {
 	}
 	p.Menu = append(p.Menu, kit.RowAction{Icon: "eye", Label: "View details", Href: row.DetailHref, Attrs: templ.Attributes{"data-on:click__prevent": liveLink}})
 	if v.Perms.Update {
+		pause := kit.RowAction{Icon: "pause", Label: "Pause…", Attrs: confirmTrigger(connPauseDialog, row.DetailHref+"/pause")}
+		disable := kit.RowAction{Icon: "ban", Label: "Disable…", Attrs: confirmTrigger(connDisableDialog, row.DetailHref+"/disable")}
 		switch row.RawStatus {
 		case connection.StatusActive:
-			p.Menu = append(p.Menu, kit.RowAction{Icon: "pause", Label: "Pause…", Attrs: confirmTrigger(connPauseDialog, row.DetailHref+"/pause")})
+			p.Menu = append(p.Menu, pause, disable)
 		case connection.StatusPaused:
-			p.Menu = append(p.Menu, kit.RowAction{Icon: "play", Label: "Activate…", Attrs: confirmTrigger(connActivateDialog, row.DetailHref+"/activate")})
+			p.Menu = append(p.Menu, kit.RowAction{Icon: "play", Label: "Activate…", Attrs: confirmTrigger(connActivateDialog, row.DetailHref+"/activate")}, disable)
+		case connection.StatusDisabled:
+			p.Menu = append(p.Menu, kit.RowAction{Icon: "circle-check", Label: "Enable…", Attrs: confirmTrigger(connEnableDialog, row.DetailHref+"/enable")}, pause)
 		}
 	}
 	if v.Perms.Delete {
@@ -398,6 +409,8 @@ type connAction struct {
 var (
 	pauseConnAction    = connAction{check: auth.CanUpdateConnections, run: ConnectionCommands.Pause, flash: flashConnPaused}
 	activateConnAction = connAction{check: auth.CanUpdateConnections, run: ConnectionCommands.Activate, flash: flashConnActivated}
+	disableConnAction  = connAction{check: auth.CanUpdateConnections, run: ConnectionCommands.Disable, flash: flashConnDisabled}
+	enableConnAction   = connAction{check: auth.CanUpdateConnections, run: ConnectionCommands.Enable, flash: flashConnEnabled}
 	deleteConnAction   = connAction{check: auth.CanDeleteConnections, run: ConnectionCommands.Delete, flash: flashConnDeleted, deleted: true}
 )
 
@@ -407,6 +420,14 @@ func (h *Connections) pause(w http.ResponseWriter, r *http.Request) {
 
 func (h *Connections) activate(w http.ResponseWriter, r *http.Request) {
 	h.runAction(w, r, activateConnAction)
+}
+
+func (h *Connections) disable(w http.ResponseWriter, r *http.Request) {
+	h.runAction(w, r, disableConnAction)
+}
+
+func (h *Connections) enable(w http.ResponseWriter, r *http.Request) {
+	h.runAction(w, r, enableConnAction)
 }
 
 func (h *Connections) delete(w http.ResponseWriter, r *http.Request) {

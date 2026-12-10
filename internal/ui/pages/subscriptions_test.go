@@ -67,9 +67,11 @@ func (o *fakeSubOps) act(name, id string) error {
 	return o.err
 }
 
-func (o *fakeSubOps) Pause(_ context.Context, id string) error  { return o.act("pause", id) }
-func (o *fakeSubOps) Resume(_ context.Context, id string) error { return o.act("resume", id) }
-func (o *fakeSubOps) Delete(_ context.Context, id string) error { return o.act("delete", id) }
+func (o *fakeSubOps) Pause(_ context.Context, id string) error   { return o.act("pause", id) }
+func (o *fakeSubOps) Resume(_ context.Context, id string) error  { return o.act("resume", id) }
+func (o *fakeSubOps) Disable(_ context.Context, id string) error { return o.act("disable", id) }
+func (o *fakeSubOps) Enable(_ context.Context, id string) error  { return o.act("enable", id) }
+func (o *fakeSubOps) Delete(_ context.Context, id string) error  { return o.act("delete", id) }
 
 func sub(id, code, name string, status subscription.Status, app, client string) subscription.Subscription {
 	day := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
@@ -282,5 +284,31 @@ func TestSubscriptionEdit(t *testing.T) {
 	u := h.ops.updated[0]
 	if *u.Name != "Renamed" || u.Description != nil || u.ConnectionID != nil || *u.Queue != "" || *u.Mode != "IMMEDIATE" || *u.MaxAgeSeconds != 100 || u.DelaySeconds != nil {
 		t.Errorf("update = %+v", u)
+	}
+}
+
+// The drawer offers the transitions each status allows (owner's ruling
+// 2026-12-10): ACTIVE pause and disable; PAUSED resume and disable; DISABLED
+// enable and pause. Disable and enable run their use cases.
+func TestSubscriptionStatusActions(t *testing.T) {
+	h := newSubHarness()
+	active := h.do(t, anchorAdmin(), req{target: "/ui/subscriptions/sub_1", datastar: true})
+	mustContain(t, h.do(t, anchorAdmin(), req{target: "/ui/subscriptions"}), `<option value="DISABLED">Disabled</option>`, `<dialog id="sub-disable"`, `<dialog id="sub-enable"`)
+	mustContain(t, active, "Pause Subscription", "Disable Subscription")
+	mustNotContain(t, active, "Resume Subscription", "Enable Subscription")
+	paused := h.do(t, anchorAdmin(), req{target: "/ui/subscriptions/sub_2", datastar: true})
+	mustContain(t, paused, "Resume Subscription", "Disable Subscription")
+	mustNotContain(t, paused, "Pause Subscription", "Enable Subscription")
+	h.subs.subs[1].Status = subscription.StatusDisabled
+	disabled := h.do(t, anchorAdmin(), req{target: "/ui/subscriptions/sub_2", datastar: true})
+	mustContain(t, disabled, "Enable Subscription", "Pause Subscription", `data-action="/ui/subscriptions/sub_2/enable"`)
+	mustNotContain(t, disabled, "Resume Subscription", "Disable Subscription")
+
+	for _, a := range []string{"sub_1/disable", "sub_2/enable"} {
+		out := h.do(t, anchorAdmin(), req{method: http.MethodPost, target: "/ui/subscriptions/" + a, datastar: true, form: url.Values{"drawer": {"sub_1"}}})
+		mustContain(t, out, "fc-flash-success")
+	}
+	if got := strings.Join(h.ops.actions, ","); got != "disable:sub_1,enable:sub_2" {
+		t.Errorf("actions = %s", got)
 	}
 }

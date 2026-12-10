@@ -164,6 +164,7 @@ func (h *ServiceAccounts) Mount(r chi.Router) {
 	post.Post("/service-accounts/{id}/publish/rotate", h.publishRotate)
 	post.Post("/service-accounts/{id}/connections/{connectionId}/pause", h.pauseConnection)
 	post.Post("/service-accounts/{id}/connections/{connectionId}/activate", h.activateConnection)
+	post.Post("/service-accounts/{id}/connections/{connectionId}/enable", h.enableConnection)
 }
 
 // ── permissions ────────────────────────────────────────────────────────
@@ -453,9 +454,23 @@ type saRoleRow struct {
 type saAppRow struct{ Name, Code string }
 
 type saConnRow struct {
-	ID, Code, Name, Status string
-	Active                 bool
-	Href, ActionBase       string
+	ID, Code, Name   string
+	Status           connection.Status
+	Href, ActionBase string
+}
+
+// tagSeverity is the row's status tag: ACTIVE green, PAUSED amber (held),
+// DISABLED grey (off).
+func (c saConnRow) tagSeverity() kit.TagSeverity {
+	switch c.Status {
+	case connection.StatusActive:
+		return kit.TagSuccess
+	case connection.StatusPaused:
+		return kit.TagWarn
+	case connection.StatusDisabled:
+		return kit.TagSecondary
+	}
+	return kit.TagSecondary
 }
 
 type saDetail struct {
@@ -599,7 +614,7 @@ func (h *ServiceAccounts) detailOf(ctx context.Context, ac *auth.AuthContext, sa
 					continue
 				}
 				d.Conns = append(d.Conns, saConnRow{
-					ID: c.ID, Code: c.Code, Name: c.Name, Status: string(c.Status), Active: c.Status == connection.StatusActive,
+					ID: c.ID, Code: c.Code, Name: c.Name, Status: c.Status,
 					Href: connsPath + "/" + url.PathEscape(c.ID), ActionBase: d.ActionBase + "/connections/" + url.PathEscape(c.ID),
 				})
 			}
@@ -903,7 +918,12 @@ func (h *ServiceAccounts) activateConnection(w http.ResponseWriter, r *http.Requ
 	h.connectionAction(w, r, flashConnActivated, ConnectionCommands.Activate)
 }
 
-// connectionAction pauses or activates one of the account's connections: the
+func (h *ServiceAccounts) enableConnection(w http.ResponseWriter, r *http.Request) {
+	h.connectionAction(w, r, flashConnEnabled, ConnectionCommands.Enable)
+}
+
+// connectionAction pauses, activates or enables one of the account's
+// connections (disabling is the connection page's): the
 // connections API's check (connection:update), then the connection use case.
 func (h *ServiceAccounts) connectionAction(w http.ResponseWriter, r *http.Request, flash string, run func(ConnectionCommands, context.Context, string) error) {
 	ctx := r.Context()

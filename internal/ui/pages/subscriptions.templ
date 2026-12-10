@@ -9,6 +9,7 @@ import (
 var subStatusOptions = []kit.Option{
 	{Value: "ACTIVE", Label: "Active"},
 	{Value: "PAUSED", Label: "Paused"},
+	{Value: "DISABLED", Label: "Disabled"},
 }
 
 func (v subsView) appFacet() kit.MultiSelectProps {
@@ -259,17 +260,31 @@ templ subDrawerBody(d subDetail) {
 	if d.showActions() {
 		@kit.FormSection(kit.FormSectionProps{Title: "Actions"}) {
 			<div class="flex flex-col gap-4">
-				if d.Perms.Update && d.RawStatus == "ACTIVE" {
-					@poolActionItem("Pause Subscription", "Stop creating dispatch jobs for this subscription.") {
+				if d.Perms.Update && d.RawStatus == "PAUSED" {
+					@poolActionItem("Resume Subscription", "Deliver the jobs held while it was paused, and new ones as they come.") {
+						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "play", Attrs: confirmTrigger(subResumeDialog, d.ActionBase+"/resume")}) {
+							Resume
+						}
+					}
+				}
+				if d.Perms.Update && d.RawStatus == "DISABLED" {
+					@poolActionItem("Enable Subscription", "Make jobs from its events again, and deliver the jobs held while it was disabled.") {
+						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "circle-check", Attrs: confirmTrigger(subEnableDialog, d.ActionBase+"/enable")}) {
+							Enable
+						}
+					}
+				}
+				if d.Perms.Update && d.RawStatus != "PAUSED" {
+					@poolActionItem("Pause Subscription", "Hold its deliveries: jobs are still made from its events and wait until it is resumed.") {
 						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyWarnOutline, Icon: "pause", Attrs: confirmTrigger(subPauseDialog, d.ActionBase+"/pause")}) {
 							Pause
 						}
 					}
 				}
-				if d.Perms.Update && d.RawStatus == "PAUSED" {
-					@poolActionItem("Resume Subscription", "Re-enable dispatch job creation.") {
-						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "play", Attrs: confirmTrigger(subResumeDialog, d.ActionBase+"/resume")}) {
-							Resume
+				if d.Perms.Update && d.RawStatus != "DISABLED" {
+					@poolActionItem("Disable Subscription", "Turn it off: its events make no jobs until it is enabled. Jobs already made wait.") {
+						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyWarnOutline, Icon: "ban", Attrs: confirmTrigger(subDisableDialog, d.ActionBase+"/disable")}) {
+							Disable
 						}
 					}
 				}
@@ -302,8 +317,10 @@ templ subEditLink(d subDetail) {
 
 templ subConfirmDialogs(perms subPerms) {
 	if perms.Update {
-		@kit.ConfirmDialog(subConfirm(subPauseDialog, "Pause Subscription", "Pause this subscription? It will stop creating dispatch jobs.", "Pause", kit.ToneWarn))
-		@kit.ConfirmDialog(subConfirm(subResumeDialog, "Resume Subscription", "Resume this subscription?", "Resume", kit.ToneDefault))
+		@kit.ConfirmDialog(subConfirm(subPauseDialog, "Pause Subscription", "Pause this subscription? Its jobs are still made and wait until it is resumed.", "Pause", kit.ToneWarn))
+		@kit.ConfirmDialog(subConfirm(subResumeDialog, "Resume Subscription", "Resume this subscription? The jobs held while it was paused are delivered.", "Resume", kit.ToneDefault))
+		@kit.ConfirmDialog(subConfirm(subDisableDialog, "Disable Subscription", "Disable this subscription? Its events make no jobs until it is enabled; jobs already made wait.", "Disable", kit.ToneWarn))
+		@kit.ConfirmDialog(subConfirm(subEnableDialog, "Enable Subscription", "Enable this subscription? Its events make jobs again, and the jobs held while it was disabled are delivered.", "Enable", kit.ToneDefault))
 		@kit.ConfirmDialog(subConfirm(subReplayCancelDialog, "Cancel replay", "Cancel this replay? Events it has already raised stay, and the subscription's deliveries are released.", "Cancel replay", kit.ToneWarn))
 	}
 	if perms.Delete {

@@ -68,9 +68,11 @@ const (
 	subDrawerSig  = "selSub"
 	subDialogSlot = "sub-dialog-slot"
 
-	subPauseDialog  = "sub-pause"
-	subResumeDialog = "sub-resume"
-	subDeleteDialog = "sub-delete"
+	subPauseDialog   = "sub-pause"
+	subResumeDialog  = "sub-resume"
+	subDisableDialog = "sub-disable"
+	subEnableDialog  = "sub-enable"
+	subDeleteDialog  = "sub-delete"
 
 	subsLiveGet  = "@get('/ui/subscriptions', {contentType: 'form'})"
 	subFacetApp  = "app"
@@ -101,6 +103,8 @@ func (h *Subscriptions) Mount(r chi.Router) {
 	post.Post("/subscriptions/{id}/edit", h.update)
 	post.Post("/subscriptions/{id}/pause", h.pause)
 	post.Post("/subscriptions/{id}/resume", h.resume)
+	post.Post("/subscriptions/{id}/disable", h.disable)
+	post.Post("/subscriptions/{id}/enable", h.enable)
 	post.Post("/subscriptions/{id}/delete", h.delete)
 	h.mountReplay(r, post)
 }
@@ -186,8 +190,9 @@ func (h *Subscriptions) renderPage(w http.ResponseWriter, r *http.Request, statu
 }
 
 // subPerms are the actions the user may run, by the API's checks (the
-// permission for the operation): create CanCreateSubscriptions; edit, pause
-// and resume CanUpdateSubscriptions; delete CanDeleteSubscriptions.
+// permission for the operation): create CanCreateSubscriptions; edit, pause,
+// resume, disable and enable CanUpdateSubscriptions; delete
+// CanDeleteSubscriptions.
 type subPerms struct {
 	Create, Update, Delete bool
 }
@@ -335,6 +340,8 @@ func subStatusVariant(s subscription.Status) kit.BadgeVariant {
 		return kit.BadgeSuccess
 	case subscription.StatusPaused:
 		return kit.BadgeWarn
+	case subscription.StatusDisabled:
+		return kit.BadgeSecondary
 	}
 	return kit.BadgeSecondary
 }
@@ -517,9 +524,11 @@ type subAction struct {
 }
 
 var (
-	pauseSubAction  = subAction{check: auth.CanUpdateSubscriptions, run: SubscriptionCommands.Pause, flash: flashSubPaused}
-	resumeSubAction = subAction{check: auth.CanUpdateSubscriptions, run: SubscriptionCommands.Resume, flash: flashSubResumed}
-	deleteSubAction = subAction{check: auth.CanDeleteSubscriptions, run: SubscriptionCommands.Delete, flash: flashSubDeleted, deleted: true}
+	pauseSubAction   = subAction{check: auth.CanUpdateSubscriptions, run: SubscriptionCommands.Pause, flash: flashSubPaused}
+	resumeSubAction  = subAction{check: auth.CanUpdateSubscriptions, run: SubscriptionCommands.Resume, flash: flashSubResumed}
+	disableSubAction = subAction{check: auth.CanUpdateSubscriptions, run: SubscriptionCommands.Disable, flash: flashSubDisabled}
+	enableSubAction  = subAction{check: auth.CanUpdateSubscriptions, run: SubscriptionCommands.Enable, flash: flashSubEnabled}
+	deleteSubAction  = subAction{check: auth.CanDeleteSubscriptions, run: SubscriptionCommands.Delete, flash: flashSubDeleted, deleted: true}
 )
 
 func (h *Subscriptions) pause(w http.ResponseWriter, r *http.Request) {
@@ -528,6 +537,14 @@ func (h *Subscriptions) pause(w http.ResponseWriter, r *http.Request) {
 
 func (h *Subscriptions) resume(w http.ResponseWriter, r *http.Request) {
 	h.runAction(w, r, resumeSubAction)
+}
+
+func (h *Subscriptions) disable(w http.ResponseWriter, r *http.Request) {
+	h.runAction(w, r, disableSubAction)
+}
+
+func (h *Subscriptions) enable(w http.ResponseWriter, r *http.Request) {
+	h.runAction(w, r, enableSubAction)
 }
 
 func (h *Subscriptions) delete(w http.ResponseWriter, r *http.Request) {

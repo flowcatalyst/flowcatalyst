@@ -11,6 +11,7 @@ const connsLiveGet = "@get('/ui/connections', {contentType: 'form'})"
 var connStatusOptions = []kit.Option{
 	{Value: "ACTIVE", Label: "Active"},
 	{Value: "PAUSED", Label: "Paused"},
+	{Value: "DISABLED", Label: "Disabled"},
 }
 
 func (v connsView) columns() []kit.DataColumn {
@@ -192,16 +193,30 @@ templ connDrawerBody(d connDetail) {
 		@kit.FormSection(kit.FormSectionProps{Title: "Actions"}) {
 			<div class="flex flex-col gap-4">
 				if d.Perms.Update && d.RawStatus == "PAUSED" {
-					@poolActionItem("Activate Connection", "Enable this connection for event delivery.") {
-						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "circle-check", Attrs: confirmTrigger(connActivateDialog, d.ActionBase+"/activate")}) {
+					@poolActionItem("Activate Connection", "Deliver the jobs held while it was paused, and new ones as they come.") {
+						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "play", Attrs: confirmTrigger(connActivateDialog, d.ActionBase+"/activate")}) {
 							Activate
 						}
 					}
 				}
-				if d.Perms.Update && d.RawStatus == "ACTIVE" {
-					@poolActionItem("Pause Connection", "Temporarily stop event delivery through this connection.") {
+				if d.Perms.Update && d.RawStatus == "DISABLED" {
+					@poolActionItem("Enable Connection", "Take new jobs again, and deliver the jobs held while it was disabled.") {
+						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "circle-check", Attrs: confirmTrigger(connEnableDialog, d.ActionBase+"/enable")}) {
+							Enable
+						}
+					}
+				}
+				if d.Perms.Update && d.RawStatus != "PAUSED" {
+					@poolActionItem("Pause Connection", "Hold its deliveries: jobs are still made and wait until it is activated.") {
 						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyWarnOutline, Icon: "pause", Attrs: confirmTrigger(connPauseDialog, d.ActionBase+"/pause")}) {
 							Pause
+						}
+					}
+				}
+				if d.Perms.Update && d.RawStatus != "DISABLED" {
+					@poolActionItem("Disable Connection", "Turn it off: its subscriptions make no jobs and new jobs naming it are refused until it is enabled. Jobs already made wait.") {
+						@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyWarnOutline, Icon: "ban", Attrs: confirmTrigger(connDisableDialog, d.ActionBase+"/disable")}) {
+							Disable
 						}
 					}
 				}
@@ -230,8 +245,10 @@ templ connEditButton(d connDetail) {
 
 templ connConfirmDialogs(perms connPerms) {
 	if perms.Update {
-		@kit.ConfirmDialog(connConfirm(connActivateDialog, "Activate Connection", "Activate this connection?", "Activate", kit.ToneDefault))
-		@kit.ConfirmDialog(connConfirm(connPauseDialog, "Pause Connection", "Pause this connection? Subscriptions using it will stop dispatching.", "Pause", kit.ToneWarn))
+		@kit.ConfirmDialog(connConfirm(connActivateDialog, "Activate Connection", "Activate this connection? The jobs held while it was paused are delivered.", "Activate", kit.ToneDefault))
+		@kit.ConfirmDialog(connConfirm(connPauseDialog, "Pause Connection", "Pause this connection? Its jobs are still made and wait until it is activated.", "Pause", kit.ToneWarn))
+		@kit.ConfirmDialog(connConfirm(connDisableDialog, "Disable Connection", "Disable this connection? Its subscriptions make no jobs and new jobs naming it are refused until it is enabled; jobs already made wait.", "Disable", kit.ToneWarn))
+		@kit.ConfirmDialog(connConfirm(connEnableDialog, "Enable Connection", "Enable this connection? It takes new jobs again, and the jobs held while it was disabled are delivered.", "Enable", kit.ToneDefault))
 	}
 	if perms.Delete {
 		@kit.ConfirmDialog(connConfirm(connDeleteDialog, "Delete Connection", "Delete this connection? This action cannot be undone.", "Delete", kit.ToneDanger))

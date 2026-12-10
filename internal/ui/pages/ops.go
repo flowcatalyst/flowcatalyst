@@ -94,6 +94,8 @@ type ConnectionCommands interface {
 	Update(ctx context.Context, cmd connops.UpdateCommand) error
 	Pause(ctx context.Context, id string) error
 	Activate(ctx context.Context, id string) error
+	Disable(ctx context.Context, id string) error
+	Enable(ctx context.Context, id string) error
 	Delete(ctx context.Context, id string) error
 }
 
@@ -132,6 +134,18 @@ func (o ConnectionOps) Pause(ctx context.Context, id string) error {
 // Activate runs ActivateConnection.
 func (o ConnectionOps) Activate(ctx context.Context, id string) error {
 	_, err := usecaseop.Run(ctx, o.UoW, connops.ActivateConnection(o.Repo), connops.ActivateCommand{ID: id}, auth.NewExecutionContext(ctx))
+	return err
+}
+
+// Disable runs DisableConnection.
+func (o ConnectionOps) Disable(ctx context.Context, id string) error {
+	_, err := usecaseop.Run(ctx, o.UoW, connops.DisableConnection(o.Repo), connops.DisableCommand{ID: id}, auth.NewExecutionContext(ctx))
+	return err
+}
+
+// Enable runs EnableConnection.
+func (o ConnectionOps) Enable(ctx context.Context, id string) error {
+	_, err := usecaseop.Run(ctx, o.UoW, connops.EnableConnection(o.Repo), connops.EnableCommand{ID: id}, auth.NewExecutionContext(ctx))
 	return err
 }
 
@@ -241,6 +255,8 @@ type SubscriptionCommands interface {
 	Update(ctx context.Context, cmd subops.UpdateCommand) error
 	Pause(ctx context.Context, id string) error
 	Resume(ctx context.Context, id string) error
+	Disable(ctx context.Context, id string) error
+	Enable(ctx context.Context, id string) error
 	Delete(ctx context.Context, id string) error
 }
 
@@ -278,6 +294,18 @@ func (o SubscriptionOps) Pause(ctx context.Context, id string) error {
 // Resume runs ResumeSubscription.
 func (o SubscriptionOps) Resume(ctx context.Context, id string) error {
 	_, err := usecaseop.Run(ctx, o.UoW, subops.ResumeSubscription(o.Repo), subops.ResumeCommand{ID: id}, auth.NewExecutionContext(ctx))
+	return err
+}
+
+// Disable runs DisableSubscription.
+func (o SubscriptionOps) Disable(ctx context.Context, id string) error {
+	_, err := usecaseop.Run(ctx, o.UoW, subops.DisableSubscription(o.Repo), subops.DisableCommand{ID: id}, auth.NewExecutionContext(ctx))
+	return err
+}
+
+// Enable runs EnableSubscription.
+func (o SubscriptionOps) Enable(ctx context.Context, id string) error {
+	_, err := usecaseop.Run(ctx, o.UoW, subops.EnableSubscription(o.Repo), subops.EnableCommand{ID: id}, auth.NewExecutionContext(ctx))
 	return err
 }
 

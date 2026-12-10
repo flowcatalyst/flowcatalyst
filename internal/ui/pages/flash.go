@@ -15,6 +15,8 @@ const (
 	flashConnUpdated   = "connection-updated"
 	flashConnPaused    = "connection-paused"
 	flashConnActivated = "connection-activated"
+	flashConnDisabled  = "connection-disabled"
+	flashConnEnabled   = "connection-enabled"
 	flashConnDeleted   = "connection-deleted"
 
 	flashETCreated        = "event-type-created"
@@ -27,11 +29,13 @@ const (
 	flashSchemaDeprecated = "schema-deprecated"
 	flashExportEmpty      = "schema-export-empty"
 
-	flashSubCreated = "subscription-created"
-	flashSubUpdated = "subscription-updated"
-	flashSubPaused  = "subscription-paused"
-	flashSubResumed = "subscription-resumed"
-	flashSubDeleted = "subscription-deleted"
+	flashSubCreated  = "subscription-created"
+	flashSubUpdated  = "subscription-updated"
+	flashSubPaused   = "subscription-paused"
+	flashSubResumed  = "subscription-resumed"
+	flashSubDisabled = "subscription-disabled"
+	flashSubEnabled  = "subscription-enabled"
+	flashSubDeleted  = "subscription-deleted"
 
 	flashReplayRequested = "subscription-replay-requested"
 	flashReplayCancelled = "subscription-replay-cancelled"
@@ -254,8 +258,10 @@ var FlashMessages = map[string]kit.FlashMessageProps{
 
 	flashConnCreated:   success("Connection created"),
 	flashConnUpdated:   success("Connection updated"),
-	flashConnPaused:    success("Connection paused"),
+	flashConnPaused:    success("Connection paused; its jobs wait until it is activated"),
 	flashConnActivated: success("Connection activated"),
+	flashConnDisabled:  success("Connection disabled; it takes no new jobs until it is enabled"),
+	flashConnEnabled:   success("Connection enabled"),
 	flashConnDeleted:   success("Connection deleted"),
 
 	flashETCreated:        success("Event type created"),
@@ -268,11 +274,13 @@ var FlashMessages = map[string]kit.FlashMessageProps{
 	flashSchemaDeprecated: success("Schema deprecated"),
 	flashExportEmpty:      {Kind: kit.FlashWarn, Summary: "Nothing to Export", Detail: "No event types with a CURRENT schema in the current view"},
 
-	flashSubCreated: success("Subscription created"),
-	flashSubUpdated: success("Subscription updated"),
-	flashSubPaused:  success("Subscription paused"),
-	flashSubResumed: success("Subscription resumed"),
-	flashSubDeleted: success("Subscription deleted"),
+	flashSubCreated:  success("Subscription created"),
+	flashSubUpdated:  success("Subscription updated"),
+	flashSubPaused:   success("Subscription paused; its jobs wait until it is resumed"),
+	flashSubResumed:  success("Subscription resumed"),
+	flashSubDisabled: success("Subscription disabled; its events make no jobs until it is enabled"),
+	flashSubEnabled:  success("Subscription enabled"),
+	flashSubDeleted:  success("Subscription deleted"),
 
 	flashReplayRequested: success("Replay requested"),
 	flashReplayCancelled: success("Replay cancelled"),

@@ -722,6 +722,21 @@ func TestServiceAccountConnections(t *testing.T) {
 	mustNotContain(t, viewer, "/pause", "/activate", "New Connection")
 }
 
+// A DISABLED connection of the account offers Enable (owner's ruling
+// 2026-12-10), never Activate, which it would refuse.
+func TestServiceAccountDisabledConnection(t *testing.T) {
+	h := newSAHarness()
+	h.conns.conns[1].Status = connection.StatusDisabled
+	drawer := h.do(t, saAdmin(), req{target: "/ui/service-accounts/sa_1", datastar: true})
+	mustContain(t, drawer, `action="/ui/service-accounts/sa_1/connections/con_2/enable"`, "DISABLED")
+	mustNotContain(t, drawer, "con_2/activate")
+	body := h.do(t, saAdmin(), req{method: http.MethodPost, target: "/ui/service-accounts/sa_1/connections/con_2/enable", datastar: true, form: url.Values{}})
+	mustContain(t, body, "Connection enabled")
+	if strings.Join(h.connOps.actions, ",") != "enable:con_2" {
+		t.Errorf("connection actions = %v", h.connOps.actions)
+	}
+}
+
 var signalAttr = regexp.MustCompile(`data-signals="[^"]*"|data: signals [^\n]*`)
 
 // signalsOf returns the signals a Datastar response declares or patches
