@@ -67,7 +67,9 @@ func (q Query) CheckScope(accessibleClientIDs *[]string) error {
 	return nil
 }
 
-func (q Query) limit() int {
+// EffectiveLimit returns the clamped query limit: MaxMatches when Limit is
+// non-positive or exceeds MaxMatches.
+func (q Query) EffectiveLimit() int {
 	if q.Limit <= 0 || q.Limit > MaxMatches {
 		return MaxMatches
 	}
@@ -102,7 +104,7 @@ func (q Query) Hits(ctx context.Context, db Querier, table, idCol string) ([]Hit
 	if q.Until != nil {
 		f.Clause("created_at < $%d", *q.Until)
 	}
-	limit := q.limit()
+	limit := q.EffectiveLimit()
 	sql := fmt.Sprintf(`SELECT %s, created_at FROM %s`, idCol, table) + f.Where() +
 		fmt.Sprintf(` ORDER BY created_at DESC, %s DESC LIMIT $%d`, idCol, f.Arg(limit+1))
 	rows, err := db.Query(ctx, sql, f.Args()...)

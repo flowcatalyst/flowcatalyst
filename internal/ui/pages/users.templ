@@ -196,8 +196,9 @@ templ usrClientCellC(c usrCell) {
 // usrRowClick opens a user from anywhere on their row, through the name's
 // link, so the list needs no trip through the Actions menu to view one. A
 // click on a link, a button or a form control of the row (the Actions menu and
-// its items) keeps its own meaning.
-const usrRowClick = "const r = evt.target.closest('tr'); r && !evt.target.closest('a,button,input,select,label,summary,[role=menu]') && r.querySelector('a')?.click()"
+// its items), a click with modifier keys, or a drag that selected text keeps
+// its own meaning.
+const usrRowClick = "const r = evt.target.closest('tr'); r && !evt.metaKey && !evt.ctrlKey && !evt.shiftKey && !evt.altKey && !window.getSelection()?.toString() && !evt.target.closest('a,button,input,select,label,summary,[role=menu]') && r.querySelector('a')?.click()"
 
 // usrTable is the patch target for live updates.
 templ usrTable(v usrView) {

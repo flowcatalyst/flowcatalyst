@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,4 +82,40 @@ func TestPausedConnectionCache_HoldsASubscriptionWithALiveReplay(t *testing.T) {
 		assert.False(t, isHeld, "%s: the hold is released", status)
 		assert.True(t, claimed(), "%s: the claim returns the job", status)
 	}
+}
+
+// Even when PausedCacheTTL is 60s, live replay holds refresh on replayTTL so
+// the scheduler observes a newly requested replay well within ReplayWorker's
+// 10s settle window.
+func TestPausedConnectionCache_ReplayHoldRefreshesFasterThanPausedTTL(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+
+	const (
+		subID    = "sub_rplttl00001"
+		replayID = "srp_rplttl0000001"
+	)
+	_, err := pool.Exec(ctx,
+		`INSERT INTO msg_subscriptions (id, code, name, target)
+		 VALUES ($1, 'scheduler-replay-ttl-sub', 'Replay ttl sub (poller IT)', 'http://example.invalid/hook')`, subID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM msg_subscription_replays WHERE id = $1`, replayID)
+		_, _ = pool.Exec(ctx, `DELETE FROM msg_subscriptions WHERE id = $1`, subID)
+	})
+
+	cache := NewPausedConnectionCache(pool, time.Minute).WithReplayHoldTTL(20 * time.Millisecond)
+	subs, _, err := cache.PausedSlices(ctx)
+	require.NoError(t, err)
+	assert.False(t, slices.Contains(subs, subID), "no replay yet")
+
+	_, err = pool.Exec(ctx,
+		`INSERT INTO msg_subscription_replays (id, subscription_id, from_at, to_at, status)
+		 VALUES ($1, $2, NOW() - interval '1 hour', NOW(), 'PENDING')`, replayID, subID)
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		s, _, err := cache.PausedSlices(ctx)
+		return err == nil && slices.Contains(s, subID)
+	}, 2*time.Second, 10*time.Millisecond, "replay hold picked up on replayTTL without waiting 60s")
 }

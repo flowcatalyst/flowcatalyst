@@ -244,12 +244,11 @@ func (h *DispatchJobs) filterOptions(ctx context.Context, ac *auth.AuthContext, 
 	}
 	names := clientNames(cs)
 	out[djFacetClients] = clientFilterOptions(cs, ac)
-	// The values are read from the widest window a view may ask for, so every
-	// date range the page allows finds its options; the cache keeps the read to
-	// one per scope per TTL.
-	since := time.Now().Add(-dispatchjob.MaxWindow(h.windowDays()))
+	// msg_dispatch_job_values_seen is small and retention-pruned, so read all
+	// retained values (matching /ui/events) rather than restricting to the last
+	// windowDays(); the cache keeps the read to one per scope per TTL.
 	recent := func(ctx context.Context, column string, limit int, scope *[]string) ([]string, error) {
-		return h.Jobs.DistinctValues(ctx, column, limit, scope, &since, nil)
+		return h.Jobs.DistinctValues(ctx, column, limit, scope, nil, nil)
 	}
 	distinct, err := h.facetCache.get(ctx, recent, distinctScope(ac), "status", "code")
 	if err != nil {

@@ -111,7 +111,11 @@ func SyncSearchableKeys(repo *searchkey.Repository) usecaseop.Operation[SyncSear
 				Removed:         uint32(len(deletes)), //nolint:gosec // bounded by MaxKeysPerApplication
 				Unchanged:       unchanged,
 			}
-			return usecaseop.Sync(repo.ForSync(len(deletes)), saves, deletes, rollup), nil
+			deleteKeys := make([]string, len(deletes))
+			for i, d := range deletes {
+				deleteKeys[i] = d.Aggregate.Key
+			}
+			return usecaseop.Sync(repo.ForSync(deleteKeys), saves, deletes, rollup), nil
 		},
 	}
 }

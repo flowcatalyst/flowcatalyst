@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
@@ -27,6 +28,8 @@ func TestBoundedRead(t *testing.T) {
 	var uc *usecase.Error
 	require.ErrorAs(t, err, &uc)
 	assert.Equal(t, tooBroadCode, uc.Code)
+	assert.Contains(t, uc.Message, "longer than 20 ms and was stopped")
+	assert.NotContains(t, uc.Message, "0 seconds")
 	assert.Contains(t, uc.Message, "Narrow the time range, choose a client or add a filter")
 
 	got, err := boundedRead(context.Background(), time.Second, func(context.Context) (int, error) { return 7, nil })
@@ -41,6 +44,46 @@ func TestBoundedRead(t *testing.T) {
 	cancel()
 	_, err = boundedRead(gone, time.Second, slow)
 	assert.ErrorIs(t, err, context.Canceled, "the request ending is not a too-broad search")
+}
+
+func TestFormatReadLimit(t *testing.T) {
+	assert.Equal(t, "1 ms", formatReadLimit(500*time.Microsecond))
+	assert.Equal(t, "20 ms", formatReadLimit(20*time.Millisecond))
+	assert.Equal(t, "200 ms", formatReadLimit(200*time.Millisecond))
+	assert.Equal(t, "1 second", formatReadLimit(time.Second))
+	assert.Equal(t, "10 seconds", formatReadLimit(10*time.Second))
+}
+
+type failingEventKeys struct{ err error }
+
+func (f failingEventKeys) FindByKey(context.Context, event.KeyQuery, *[]string, event.FilterParams) (event.KeyResult, error) {
+	return event.KeyResult{}, f.err
+}
+
+type failingDJKeys struct{ err error }
+
+func (f failingDJKeys) FindByKey(context.Context, dispatchjob.KeyQuery, *[]string, dispatchjob.FilterParams) (dispatchjob.KeyResult, error) {
+	return dispatchjob.KeyResult{}, f.err
+}
+
+// Key-search repository failures are wrapped consistently via readFailed so
+// raw DB errors become internal REPO errors while usecase.Errors pass through.
+func TestKeySearchWrapsRepoErrorsWithReadFailed(t *testing.T) {
+	rawErr := errors.New("pq: connection reset")
+
+	evPage := &Events{Events: newEvStore(), Clients: newCliHarness().store, Shell: shellForTest(), Keys: failingEventKeys{err: rawErr}, KeyDefs: declared()}
+	_, err := evPage.listView(context.Background(), anchorAdmin(), parseEvQuery(mustQuery(t, evKeyURL)))
+	var uc *usecase.Error
+	require.ErrorAs(t, err, &uc)
+	assert.Equal(t, usecase.KindInternal, uc.Kind)
+	assert.Equal(t, "REPO", uc.Code)
+
+	h := newDJHarness()
+	djPage := &DispatchJobs{Jobs: h.store, Ops: h.ops, Clients: newCliHarness().store, Shell: shellForTest(), Keys: failingDJKeys{err: rawErr}, KeyDefs: declared()}
+	_, err = djPage.listView(context.Background(), anchorAdmin(), parseDJQuery(mustQuery(t, djKeyURL)))
+	require.ErrorAs(t, err, &uc)
+	assert.Equal(t, usecase.KindInternal, uc.Kind)
+	assert.Equal(t, "REPO", uc.Code)
 }
 
 // slowEvents is an event store whose list read never returns until it is

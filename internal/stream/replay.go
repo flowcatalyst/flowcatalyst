@@ -68,8 +68,8 @@ type ReplayWorker struct {
 	// PollInterval is the wait when there is nothing to do (default 3s).
 	PollInterval time.Duration
 	// Settle is how long after to_at a replay waits to start, so the
-	// scheduler's hold cache and in-flight ingest transactions have settled
-	// (default 10s).
+	// scheduler's replay-hold cache (scheduler.DefaultReplayHoldCacheTTL = 5s)
+	// and in-flight ingest transactions have settled (default 10s).
 	Settle time.Duration
 	// RetryBase is the first wait after a failed batch; it doubles with each
 	// consecutive failure, up to five minutes (default 5s).
@@ -398,7 +398,11 @@ func (w *ReplayWorker) batch(ctx context.Context, id string) (bool, error) {
 
 	var jobsCreated, skippedExisting, skippedExpired int64
 	if len(events) > 0 {
-		existing, err := existingJobEvents(ctx, tx, sub.ID, events[0].CreatedAt, events[len(events)-1].CreatedAt)
+		eventIDs := make([]string, len(events))
+		for i, e := range events {
+			eventIDs[i] = e.ID
+		}
+		existing, err := existingJobEvents(ctx, tx, sub.ID, events[0].CreatedAt, events[len(events)-1].CreatedAt, eventIDs)
 		if err != nil {
 			return false, fmt.Errorf("existing jobs: %w", err)
 		}
@@ -523,9 +527,11 @@ func readReplayEvents(
 	return out, rows.Err()
 }
 
-// existingJobEvents is the ids of the events in [lo, hi] (a fan-out job carries
-// its event's created_at) that already have a job for the subscription, in any
-// status.
+// existingJobEvents is the subset of eventIDs in [lo, hi] (a fan-out job
+// carries its event's created_at) that already have a job for the subscription,
+// in any status. Filtering by event_id = ANY($4) alongside the partition-pruning
+// created_at BETWEEN $2 AND $3 avoids scanning unrelated jobs of the same
+// subscription (e.g. from higher-volume event types) across a wide batch window.
 //
 // The write table's jobs the projector has not yet copied come first, then the
 // read table. The order matters: the projector upserts the read row and stamps
@@ -534,16 +540,18 @@ func readReplayEvents(
 // and one it does not see as unprojected has been projected, so the second
 // query sees it. Reading the read table first would miss a job projected
 // between the two.
-func existingJobEvents(ctx context.Context, tx pgx.Tx, subscriptionID string, lo, hi time.Time) (map[string]bool, error) {
+func existingJobEvents(ctx context.Context, tx pgx.Tx, subscriptionID string, lo, hi time.Time, eventIDs []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	for _, sql := range []string{
 		`SELECT event_id FROM msg_dispatch_jobs
 		  WHERE subscription_id = $1 AND created_at BETWEEN $2 AND $3
+		    AND event_id = ANY($4)
 		    AND (` + jobDirtySQL + `)`,
 		`SELECT event_id FROM msg_dispatch_jobs_read
-		  WHERE subscription_id = $1 AND created_at BETWEEN $2 AND $3`,
+		  WHERE subscription_id = $1 AND created_at BETWEEN $2 AND $3
+		    AND event_id = ANY($4)`,
 	} {
-		rows, err := tx.Query(ctx, sql, subscriptionID, lo, hi)
+		rows, err := tx.Query(ctx, sql, subscriptionID, lo, hi, eventIDs)
 		if err != nil {
 			return nil, err
 		}

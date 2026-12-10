@@ -120,7 +120,7 @@ templ subReplayPreview(v subReplayView) {
 			if v.Preview.TooMany {
 				@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Role: "alert", Icon: "circle-alert", Description: "There are more than " + v.Preview.Limit + " events since that time, which is more than one replay may cover. Choose a later start."})
 			} else if v.Preview.CouldNotCount {
-				@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Role: "status", Icon: "triangle-alert", Description: "The events could not be counted in time, so the size of this replay is not known. You can still start it."})
+				@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Role: "alert", Icon: "triangle-alert", Description: "The events could not be counted in time, so this replay cannot be started. Choose a later start."})
 			} else {
 				<p>
 					Up to <strong>{ v.Preview.Events } events</strong> will be replayed.

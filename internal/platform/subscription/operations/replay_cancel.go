@@ -31,8 +31,11 @@ func CancelSubscriptionReplay(
 			}
 			return nil
 		},
-		// Per-resource authz runs post-load in Execute.
-		Authorize: usecaseop.Public[CancelReplayCommand],
+		// Coarse permission runs here so direct callers cannot bypass it;
+		// per-resource client-scope authz runs post-load in Execute.
+		Authorize: func(ctx context.Context, _ CancelReplayCommand) error {
+			return auth.CanUpdateSubscriptions(auth.FromContext(ctx))
+		},
 		Execute: func(ctx context.Context, cmd CancelReplayCommand, ec usecase.ExecutionContext) (usecaseop.Plan[SubscriptionReplayCancelled], error) {
 			id, _ := ids.ParseSubscriptionReplayID(cmd.ReplayID)
 			r, err := replays.FindByID(ctx, id)

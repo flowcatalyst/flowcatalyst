@@ -29,6 +29,8 @@ type fakeDJStore struct {
 	params   []dispatchjob.FilterParams
 	// scopes records each DistinctValues tenant scope ("*" for none).
 	scopes []string
+	// sinces records each DistinctValues since bound.
+	sinces []*time.Time
 	// resolved records each ResolveRefs input.
 	resolved   []dispatchjob.FilterParams
 	resolveErr error
@@ -89,8 +91,9 @@ func (f *fakeDJStore) AttemptsByJob(_ context.Context, id string) ([]dispatchjob
 	return f.attempts[id], nil
 }
 
-func (f *fakeDJStore) DistinctValues(_ context.Context, column string, _ int, scope *[]string, _, _ *time.Time) ([]string, error) {
+func (f *fakeDJStore) DistinctValues(_ context.Context, column string, _ int, scope *[]string, since, _ *time.Time) ([]string, error) {
 	f.scopes = append(f.scopes, distinctScopeKey(scope))
+	f.sinces = append(f.sinces, since)
 	switch column {
 	case "status":
 		return []string{"COMPLETED", "FAILED", "PENDING"}, nil
@@ -746,5 +749,20 @@ func TestDispatchJobRedriveIconIsNotAWarning(t *testing.T) {
 	end := i + strings.Index(body[i:], "</button>")
 	if action := body[i:end]; !strings.Contains(action, "#i-send") || strings.Contains(action, "triangle-alert") {
 		t.Errorf("redrive row action icon: %s", action)
+	}
+}
+
+// filterOptions reads all retained values from msg_dispatch_job_values_seen
+// (since = nil, matching /ui/events) rather than restricting to the last 7 days.
+func TestDispatchJobsFilterOptionsPassesNilSince(t *testing.T) {
+	h := newDJHarness()
+	h.do(t, anchorAdmin(), req{target: "/ui/dispatch-jobs"})
+	if len(h.store.sinces) == 0 {
+		t.Fatal("expected DistinctValues to be called for filter options")
+	}
+	for i, since := range h.store.sinces {
+		if since != nil {
+			t.Errorf("DistinctValues call %d passed non-nil since = %v, want nil", i, *since)
+		}
 	}
 }

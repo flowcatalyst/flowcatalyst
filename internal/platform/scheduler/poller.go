@@ -29,11 +29,14 @@ var claimTimeout = 30 * time.Second
 var finishTimeout = 10 * time.Second
 
 type pausedSnapshot struct {
-	paused      map[string]struct{} // subscription ids
-	pausedSlice []string            // immutable, non-nil
-	conns       map[string]struct{} // connection ids
-	connsSlice  []string            // immutable, non-nil
-	refreshed   time.Time
+	paused          map[string]struct{} // subscription ids (connSubs ∪ replaySubs)
+	pausedSlice     []string            // immutable, non-nil
+	conns           map[string]struct{} // connection ids
+	connsSlice      []string            // immutable, non-nil
+	connSubs        map[string]struct{} // subscriptions of PAUSED connections
+	replaySubs      map[string]struct{} // subscriptions with PENDING/RUNNING replays
+	pausedRefreshed time.Time
+	replayRefreshed time.Time
 }
 
 // PausedConnectionCache caches what the claim holds back: the ids of the
@@ -43,26 +46,40 @@ type pausedSnapshot struct {
 // PENDING until the hold ends. A subscription is held for one of two reasons:
 // its connection is PAUSED, or it has a replay PENDING or RUNNING
 // (msg_subscription_replays), so the replayed older events are delivered before
-// newer ones. Both sets come from one refresh, so a claim never sees one new
-// and the other stale.
+// newer ones. Live replay holds refresh on replayTTL (capped at
+// DefaultReplayHoldCacheTTL = 5s) so the scheduler sees a newly requested replay
+// well within stream.ReplayWorker's 10s settle window, while slow-moving paused
+// connections stay on ttl.
 type PausedConnectionCache struct {
-	pool *pgxpool.Pool
-	ttl  time.Duration
+	pool      *pgxpool.Pool
+	ttl       time.Duration
+	replayTTL time.Duration
 
 	refreshMu sync.Mutex
 	snap      atomic.Pointer[pausedSnapshot]
 }
 
-// NewPausedConnectionCache wires the cache.
+// NewPausedConnectionCache wires the cache. Live replay holds refresh at most
+// every DefaultReplayHoldCacheTTL (or ttl when ttl is shorter, including 0 for
+// uncached reads).
 func NewPausedConnectionCache(pool *pgxpool.Pool, ttl time.Duration) *PausedConnectionCache {
-	c := &PausedConnectionCache{pool: pool, ttl: ttl}
+	replayTTL := min(ttl, DefaultReplayHoldCacheTTL)
+	c := &PausedConnectionCache{pool: pool, ttl: ttl, replayTTL: replayTTL}
 	c.snap.Store(&pausedSnapshot{
 		paused:      make(map[string]struct{}),
 		pausedSlice: []string{},
 		conns:       make(map[string]struct{}),
 		connsSlice:  []string{},
-		refreshed:   time.Now().Add(-2 * ttl), // force initial refresh
+		connSubs:    make(map[string]struct{}),
+		replaySubs:  make(map[string]struct{}),
 	})
+	return c
+}
+
+// WithReplayHoldTTL overrides the refresh interval for live subscription replay
+// holds (msg_subscription_replays).
+func (c *PausedConnectionCache) WithReplayHoldTTL(ttl time.Duration) *PausedConnectionCache {
+	c.replayTTL = ttl
 	return c
 }
 
@@ -105,39 +122,85 @@ func cloneIDSet(src map[string]struct{}) map[string]struct{} {
 	return out
 }
 
+func (c *PausedConnectionCache) stale(s *pausedSnapshot, now time.Time) (pausedStale, replayStale bool) {
+	pausedStale = c.ttl <= 0 || s.pausedRefreshed.IsZero() || now.Sub(s.pausedRefreshed) >= c.ttl
+	replayStale = c.replayTTL <= 0 || s.replayRefreshed.IsZero() || now.Sub(s.replayRefreshed) >= c.replayTTL
+	return pausedStale, replayStale
+}
+
 func (c *PausedConnectionCache) current(ctx context.Context) (*pausedSnapshot, error) {
-	if s := c.snap.Load(); c.ttl > 0 && time.Since(s.refreshed) < c.ttl {
-		return s, nil
+	now := time.Now()
+	if s := c.snap.Load(); s != nil {
+		if ps, rs := c.stale(s, now); !ps && !rs {
+			return s, nil
+		}
 	}
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
-	if s := c.snap.Load(); c.ttl > 0 && time.Since(s.refreshed) < c.ttl {
+	now = time.Now()
+	s := c.snap.Load()
+	pausedStale, replayStale := c.stale(s, now)
+	if !pausedStale && !replayStale {
 		return s, nil
 	}
-	paused, pausedSlice, err := scanIDSet(ctx, c.pool,
-		`SELECT s.id FROM msg_subscriptions s
-		   JOIN msg_connections c ON c.id = s.connection_id
-		  WHERE c.status = 'PAUSED'
-		 UNION
-		 SELECT subscription_id FROM msg_subscription_replays
-		  WHERE status IN ('PENDING', 'RUNNING')`)
-	if err != nil {
-		return nil, err
+	connSubs, conns, connsSlice, pausedRefreshed := s.connSubs, s.conns, s.connsSlice, s.pausedRefreshed
+	if pausedStale {
+		var err error
+		connSubs, _, err = scanIDSet(ctx, c.pool,
+			`SELECT s.id FROM msg_subscriptions s
+			   JOIN msg_connections c ON c.id = s.connection_id
+			  WHERE c.status = 'PAUSED'`)
+		if err != nil {
+			return nil, err
+		}
+		conns, connsSlice, err = scanIDSet(ctx, c.pool, `SELECT id FROM msg_connections WHERE status = 'PAUSED'`)
+		if err != nil {
+			return nil, err
+		}
+		pausedRefreshed = now
 	}
-	conns, connsSlice, err := scanIDSet(ctx, c.pool, `SELECT id FROM msg_connections WHERE status = 'PAUSED'`)
-	if err != nil {
-		return nil, err
+	replaySubs, replayRefreshed := s.replaySubs, s.replayRefreshed
+	if replayStale {
+		var err error
+		replaySubs, _, err = scanIDSet(ctx, c.pool,
+			`SELECT subscription_id FROM msg_subscription_replays
+			  WHERE status IN ('PENDING', 'RUNNING')`)
+		if err != nil {
+			return nil, err
+		}
+		replayRefreshed = now
 	}
+	paused, pausedSlice := unionIDSets(connSubs, replaySubs)
 	next := &pausedSnapshot{
-		paused:      paused,
-		pausedSlice: pausedSlice,
-		conns:       conns,
-		connsSlice:  connsSlice,
-		refreshed:   time.Now(),
+		paused:          paused,
+		pausedSlice:     pausedSlice,
+		conns:           conns,
+		connsSlice:      connsSlice,
+		connSubs:        connSubs,
+		replaySubs:      replaySubs,
+		pausedRefreshed: pausedRefreshed,
+		replayRefreshed: replayRefreshed,
 	}
 	c.snap.Store(next)
-	slog.Debug("paused connection cache refreshed", "paused_subscriptions", len(paused), "paused_connections", len(conns))
+	slog.Debug("paused connection cache refreshed",
+		"paused_subscriptions", len(paused), "paused_connections", len(conns), "replay_holds", len(replaySubs))
 	return next, nil
+}
+
+func unionIDSets(a, b map[string]struct{}) (map[string]struct{}, []string) {
+	out := make(map[string]struct{}, len(a)+len(b))
+	slice := make([]string, 0, len(a)+len(b))
+	for id := range a {
+		out[id] = struct{}{}
+		slice = append(slice, id)
+	}
+	for id := range b {
+		if _, dup := out[id]; !dup {
+			out[id] = struct{}{}
+			slice = append(slice, id)
+		}
+	}
+	return out, slice
 }
 
 func scanIDSet(ctx context.Context, pool *pgxpool.Pool, sql string) (map[string]struct{}, []string, error) {

@@ -44,9 +44,11 @@ func RequestSubscriptionReplay(
 			}
 			return nil
 		},
-		// Per-resource authz runs post-load in Execute; the coarse "may write
-		// subscriptions" permission is on the caller.
-		Authorize: usecaseop.Public[RequestReplayCommand],
+		// Coarse permission runs here so direct callers cannot bypass it;
+		// per-resource client-scope authz runs post-load in Execute.
+		Authorize: func(ctx context.Context, _ RequestReplayCommand) error {
+			return auth.CanUpdateSubscriptions(auth.FromContext(ctx))
+		},
 		Execute: func(ctx context.Context, cmd RequestReplayCommand, ec usecase.ExecutionContext) (usecaseop.Plan[SubscriptionReplayRequested], error) {
 			s, err := subs.FindByID(ctx, cmd.SubscriptionID)
 			if err != nil {

@@ -516,7 +516,7 @@ func subReplayPreview(v subReplayView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else if v.Preview.CouldNotCount {
-				templ_7745c5c3_Err = kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Role: "status", Icon: "triangle-alert", Description: "The events could not be counted in time, so the size of this replay is not known. You can still start it."}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Role: "alert", Icon: "triangle-alert", Description: "The events could not be counted in time, so this replay cannot be started. Choose a later start."}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

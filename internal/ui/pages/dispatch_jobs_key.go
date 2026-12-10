@@ -50,14 +50,14 @@ func (h *DispatchJobs) keyView(ctx context.Context, ac *auth.AuthContext, v djVi
 	p.Since, p.Until = nil, nil
 	p, err = h.Jobs.ResolveRefs(ctx, p)
 	if err != nil {
-		return djView{}, err
+		return djView{}, readFailed(err, "resolve_refs failed")
 	}
 	since, until := q.customBounds()
 	res, err := boundedRead(ctx, h.ReadLimit, func(ctx context.Context) (dispatchjob.KeyResult, error) {
 		return h.Keys.FindByKey(ctx, dispatchjob.KeyQuery{ClientID: q.Key.Client, Key: q.Key.Key, Value: q.Key.Value, Since: since, Until: until}, p.AccessibleClientIDs, p)
 	})
 	if err != nil {
-		return djView{}, err
+		return djView{}, readFailed(err, "find_by_key failed")
 	}
 	labels := h.Labels.Names(ctx, djLabelRefs(res.Jobs))
 	for i := range res.Jobs {

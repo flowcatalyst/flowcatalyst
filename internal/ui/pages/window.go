@@ -259,6 +259,19 @@ const listReadLimit = 10 * time.Second
 // tooBroadCode is the refusal of a list read that ran out of time.
 const tooBroadCode = "QUERY_TOO_BROAD"
 
+// formatReadLimit renders limit for the operator refusal without ever saying
+// "0 seconds" for sub-second limits.
+func formatReadLimit(limit time.Duration) string {
+	if limit < time.Second {
+		return fmt.Sprintf("%d ms", max(1, int(limit/time.Millisecond)))
+	}
+	secs := int(limit.Round(time.Second) / time.Second)
+	if secs == 1 {
+		return "1 second"
+	}
+	return fmt.Sprintf("%d seconds", secs)
+}
+
 // boundedRead runs a list read for at most limit (non-positive: listReadLimit).
 // A read stopped by that limit is a refusal in the operator's terms; a read
 // stopped because the request itself ended, and any other failure, is returned
@@ -272,8 +285,8 @@ func boundedRead[T any](ctx context.Context, limit time.Duration, read func(cont
 	out, err := read(bounded)
 	if err != nil && ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
 		return out, usecase.Validation(tooBroadCode, fmt.Sprintf(
-			"This search took longer than %d seconds and was stopped. Narrow the time range, choose a client or add a filter.",
-			int(limit.Round(time.Second)/time.Second)))
+			"This search took longer than %s and was stopped. Narrow the time range, choose a client or add a filter.",
+			formatReadLimit(limit)))
 	}
 	return out, err
 }

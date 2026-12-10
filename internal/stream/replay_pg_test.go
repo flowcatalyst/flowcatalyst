@@ -586,3 +586,34 @@ func TestReplay_CountTimesOut(t *testing.T) {
 	})
 	assert.ErrorIs(t, err, ErrReplayCountTimeout)
 }
+
+// existingJobEvents returns only jobs whose event_id is in the requested batch,
+// ignoring jobs for other events of the same subscription inside [lo, hi].
+func TestExistingJobEvents_FiltersByEventID(t *testing.T) {
+	pool := replayDB(t, "existingfilter")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	const sub, typ = "sub_rpl_exf0001", "acme:sales:order:created"
+	replaySub(t, pool, sub, typ, nil, 0)
+
+	evRead := replayEvent(t, pool, typ, nil, now.Add(-30*time.Minute))
+	evUnproj := replayEvent(t, pool, typ, nil, now.Add(-20*time.Minute))
+	evOther := replayEvent(t, pool, "acme:sales:order:other", nil, now.Add(-25*time.Minute))
+	evMissing := replayEvent(t, pool, typ, nil, now.Add(-10*time.Minute))
+	projectAll(t, pool)
+
+	// Projected jobs in read table (one in batch, one outside batch).
+	replayJob(t, pool, evRead, typ, sub, now.Add(-30*time.Minute))
+	replayJob(t, pool, evOther, "acme:sales:order:other", sub, now.Add(-25*time.Minute))
+	projectAll(t, pool)
+	// Unprojected job in write table.
+	replayJob(t, pool, evUnproj, typ, sub, now.Add(-20*time.Minute))
+
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	got, err := existingJobEvents(ctx, tx, sub, now.Add(-30*time.Minute), now.Add(-10*time.Minute), []string{evRead, evUnproj, evMissing})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{evRead: true, evUnproj: true}, got)
+}

@@ -43,7 +43,7 @@ func (h *Events) keyView(ctx context.Context, ac *auth.AuthContext, v evView, cs
 		return h.Keys.FindByKey(ctx, event.KeyQuery{ClientID: q.Key.Client, Key: q.Key.Key, Value: q.Key.Value, Since: since, Until: until}, p.AccessibleClientIDs, p)
 	})
 	if err != nil {
-		return evView{}, err
+		return evView{}, readFailed(err, "find_by_key failed")
 	}
 	for i := range res.Events {
 		v.Rows = append(v.Rows, toEvRow(&res.Events[i]))

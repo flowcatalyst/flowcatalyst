@@ -117,19 +117,21 @@ func (r *Repository) insert(ctx context.Context, q *dbq.Queries, k *SearchableKe
 // SyncRepository is the repository of one SyncSearchableKeys commit. usecasepgx
 // writes a sync's saves before its deletes, so the plain Persist's per-write
 // limit check would count keys the same sync is about to remove; this one
-// takes the application's advisory lock and checks the count the sync leaves
-// (rows now, less the Removing the sync deletes, plus this one). Postgres
-// delivers identical notifications of one transaction once, so a sync that
-// changes several keys still notifies the caches once.
+// takes the application's advisory lock and counts only the rows that will
+// survive this commit (keys outside DeleteKeys), so two concurrent syncs
+// planning to remove the same keys cannot double-count those removals and
+// push an application past MaxKeysPerApplication. Postgres delivers identical
+// notifications of one transaction once, so a sync that changes several keys
+// still notifies the caches once.
 type SyncRepository struct {
 	*Repository
-	// Removing is how many keys the same commit deletes.
-	Removing int
+	// DeleteKeys are the keys this same commit deletes.
+	DeleteKeys []string
 }
 
-// ForSync returns the repository of a sync commit that deletes removing keys.
-func (r *Repository) ForSync(removing int) *SyncRepository {
-	return &SyncRepository{Repository: r, Removing: removing}
+// ForSync returns the repository of a sync commit that deletes deleteKeys.
+func (r *Repository) ForSync(deleteKeys []string) *SyncRepository {
+	return &SyncRepository{Repository: r, DeleteKeys: deleteKeys}
 }
 
 // Persist inserts the key and notifies, in the committing transaction, refusing
@@ -140,11 +142,20 @@ func (r *SyncRepository) Persist(ctx context.Context, k *SearchableKey, tx *usec
 		return fmt.Errorf("searchable_key lock: %w", err)
 	}
 	q := r.q.WithTx(tx.Inner())
-	n, err := q.SearchableKeyCountByApplication(ctx, k.ApplicationCode)
+	var n int64
+	var err error
+	if len(r.DeleteKeys) == 0 {
+		n, err = q.SearchableKeyCountByApplication(ctx, k.ApplicationCode)
+	} else {
+		err = tx.Inner().QueryRow(ctx,
+			`SELECT count(*) FROM msg_searchable_keys
+			  WHERE application_code = $1 AND key <> ALL($2::text[])`,
+			k.ApplicationCode, r.DeleteKeys).Scan(&n)
+	}
 	if err != nil {
 		return fmt.Errorf("searchable_key count: %w", err)
 	}
-	if int(n)-r.Removing >= MaxKeysPerApplication {
+	if n >= MaxKeysPerApplication {
 		return TooManyKeys()
 	}
 	return r.insert(ctx, q, k, tx)
@@ -153,6 +164,10 @@ func (r *SyncRepository) Persist(ctx context.Context, k *SearchableKey, tx *usec
 // Delete implements usecasepgx.Delete[SearchableKey]: removes the key and
 // notifies, in the committing transaction.
 func (r *Repository) Delete(ctx context.Context, k *SearchableKey, tx *usecasepgx.DbTx) error {
+	if _, err := tx.Inner().Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtext('msg_searchable_keys:' || $1))`, k.ApplicationCode); err != nil {
+		return fmt.Errorf("searchable_key lock: %w", err)
+	}
 	if err := r.q.WithTx(tx.Inner()).SearchableKeyDelete(ctx, dbq.SearchableKeyDeleteParams{
 		ApplicationCode: k.ApplicationCode, Key: k.Key,
 	}); err != nil {

@@ -208,7 +208,7 @@ func TestReplayNotActive(t *testing.T) {
 	}
 }
 
-// 3. The preview in plain words; too many hides Start; could not count keeps it.
+// 3. The preview in plain words; too many and could not count both hide Start.
 func TestReplayPreview(t *testing.T) {
 	h := newReplayHarness()
 	get := func() string {
@@ -230,8 +230,8 @@ func TestReplayPreview(t *testing.T) {
 
 	h.rops.preview = &subops.ReplayPreview{TooManyToCount: true, EventTypes: []string{"orders:sales:order:placed"}}
 	body = get()
-	mustContain(t, body, "could not be counted in time", replayStartBtn)
-	mustNotContain(t, body, "1,204")
+	mustContain(t, body, "could not be counted in time", "Choose a later start")
+	mustNotContain(t, body, "1,204", replayStartBtn)
 }
 
 // 4. Start creates one replay; the panel shows it waiting and the hold.
@@ -371,5 +371,17 @@ func TestReplayHistoryLimit(t *testing.T) {
 	body := h.do(t, anchorAdmin(), req{target: "/ui/subscriptions/sub_1/replay/status", datastar: true})
 	if n := strings.Count(body, "Completed"); n != 5 {
 		t.Errorf("history rows = %d, want 5", n)
+	}
+}
+
+func TestReplayPreviewView_CanStartFailsClosed(t *testing.T) {
+	if !(replayPreviewView{}).canStart() {
+		t.Error("normal preview should allow start")
+	}
+	if (replayPreviewView{TooMany: true}).canStart() {
+		t.Error("TooMany preview must not allow start")
+	}
+	if (replayPreviewView{CouldNotCount: true}).canStart() {
+		t.Error("CouldNotCount preview must not allow start")
 	}
 }

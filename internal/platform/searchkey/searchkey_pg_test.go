@@ -5,6 +5,7 @@ package searchkey_test
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -145,4 +146,56 @@ func TestSync_EventsRollupAndSources(t *testing.T) {
 	assert.Equal(t, 3, count(operations.KeyDeclaredType), "invoice (console), order, shipment")
 	assert.Equal(t, 1, count(operations.KeyRemovedType))
 	assert.Equal(t, 2, count(operations.KeysSyncedType))
+}
+
+// Two concurrent RemoveUnlisted syncs that both plan to replace the same 10
+// keys with 10 distinct new keys cannot double-count those removals and push
+// the application over MaxKeysPerApplication.
+func TestSync_ConcurrentRemoveUnlistedCannotBypassKeyCap(t *testing.T) {
+	pool := testpg.Pool(t)
+	app := fmt.Sprintf("race%d", time.Now().UnixNano()%1_000_000_000)
+	repo := searchkey.NewRepository(pool)
+
+	initial := make([]string, searchkey.MaxKeysPerApplication)
+	for i := range initial {
+		initial[i] = fmt.Sprintf("k%02d", i)
+	}
+	_, err := usecaseop.Run(testpg.AnchorCtx(), testpg.NewUoW(t), operations.SyncSearchableKeys(repo),
+		operations.SyncSearchableKeysCommand{ApplicationCode: app, Keys: initial, RemoveUnlisted: true}, testpg.TestEC())
+	require.NoError(t, err)
+
+	half := searchkey.MaxKeysPerApplication / 2
+	plan := func(prefix string) []string {
+		keys := make([]string, 0, searchkey.MaxKeysPerApplication)
+		keys = append(keys, initial[:half]...)
+		for i := range half {
+			keys = append(keys, fmt.Sprintf("%s%02d", prefix, i))
+		}
+		return keys
+	}
+	plans := [][]string{plan("a"), plan("b")}
+
+	start := make(chan struct{})
+	errs := make([]error, len(plans))
+	var wg sync.WaitGroup
+	for i, keys := range plans {
+		wg.Go(func() {
+			<-start
+			_, errs[i] = usecaseop.Run(testpg.AnchorCtx(), testpg.NewUoW(t), operations.SyncSearchableKeys(repo),
+				operations.SyncSearchableKeysCommand{ApplicationCode: app, Keys: keys, RemoveUnlisted: true}, testpg.TestEC())
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	n, err := repo.CountByApplication(context.Background(), app)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, n, searchkey.MaxKeysPerApplication, "concurrent syncs must never exceed MaxKeysPerApplication")
+	succeeded := 0
+	for _, e := range errs {
+		if e == nil {
+			succeeded++
+		}
+	}
+	assert.GreaterOrEqual(t, succeeded, 1, "at least one sync succeeds")
 }

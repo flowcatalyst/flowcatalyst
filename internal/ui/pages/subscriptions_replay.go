@@ -110,11 +110,12 @@ type replayPreviewView struct {
 	// TooMany: more events than one replay may cover; no Start button.
 	TooMany bool
 	Limit   string
-	// CouldNotCount: the count did not finish in time; Start is allowed.
+	// CouldNotCount: the count did not finish in time; no Start button
+	// (matches RequestSubscriptionReplay, which refuses TooManyToCount).
 	CouldNotCount bool
 }
 
-func (p replayPreviewView) canStart() bool { return !p.TooMany }
+func (p replayPreviewView) canStart() bool { return !p.TooMany && !p.CouldNotCount }
 
 type subReplayView struct {
 	SubID, Base string

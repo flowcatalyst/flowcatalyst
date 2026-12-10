@@ -48,6 +48,12 @@ type Config struct {
 	// PausedCacheTTL is how often to refresh the paused-connections set.
 	PausedCacheTTL time.Duration
 
+	// ReplayHoldCacheTTL is how often to refresh live subscription replay holds
+	// (msg_subscription_replays). Must stay well below stream.ReplayWorker's
+	// settle window (10s) so the scheduler sees a newly requested replay's hold
+	// before the replay starts raising jobs. Defaults to DefaultReplayHoldCacheTTL.
+	ReplayHoldCacheTTL time.Duration
+
 	// StaleQueuedAfter — jobs in QUEUED for longer than this are returned to
 	// PENDING (the broker dropped the message, or the QUEUED update failed
 	// after a publish).
@@ -70,10 +76,11 @@ type Config struct {
 
 // Defaults for the poller/lane engine.
 const (
-	DefaultBufferCapacity = 1000
-	DefaultDispatchers    = 10
-	DefaultBatchSize      = 500
-	DefaultLaneBatch      = 100
+	DefaultBufferCapacity     = 1000
+	DefaultDispatchers        = 10
+	DefaultBatchSize          = 500
+	DefaultLaneBatch          = 100
+	DefaultReplayHoldCacheTTL = 5 * time.Second
 )
 
 // normalized fills the zero values the engine cannot run with.
@@ -104,12 +111,13 @@ func (c Config) normalized() Config {
 // FC_SCHEDULER_BATCH_SIZE (see docs/environment-variables.md).
 func DefaultConfig() Config {
 	return Config{
-		PollInterval:   1 * time.Second,
-		BatchSize:      DefaultBatchSize,
-		BufferCapacity: DefaultBufferCapacity,
-		Dispatchers:    DefaultDispatchers,
-		LaneBatch:      DefaultLaneBatch,
-		PausedCacheTTL: 60 * time.Second,
+		PollInterval:       1 * time.Second,
+		BatchSize:          DefaultBatchSize,
+		BufferCapacity:     DefaultBufferCapacity,
+		Dispatchers:        DefaultDispatchers,
+		LaneBatch:          DefaultLaneBatch,
+		PausedCacheTTL:     60 * time.Second,
+		ReplayHoldCacheTTL: DefaultReplayHoldCacheTTL,
 		// A QUEUED job whose message the router has parked for capacity can sit
 		// QUEUED well past 15 minutes; reverting it republishes it, and the copy is
 		// dropped by the router (original still in its pipeline) or skipped by the
@@ -152,6 +160,9 @@ type Scheduler struct {
 func New(cfg Config, pool *pgxpool.Pool, publisher DispatchPublisher, hmacSecret string) *Scheduler {
 	authSvc := NewDispatchAuthService(hmacSecret)
 	pausedCache := NewPausedConnectionCache(pool, cfg.PausedCacheTTL)
+	if cfg.ReplayHoldCacheTTL > 0 {
+		pausedCache.WithReplayHoldTTL(cfg.ReplayHoldCacheTTL)
+	}
 	dispatcher := NewMessageGroupDispatcher(pool, publisher, authSvc, cfg.ProcessingEndpoint)
 	poller := NewPendingJobPoller(cfg, pool, dispatcher, pausedCache)
 	stale := NewStaleQueuedJobPoller(pool, cfg.StaleQueuedAfter, cfg.StaleProcessingAfter, cfg.StaleScanInterval)
