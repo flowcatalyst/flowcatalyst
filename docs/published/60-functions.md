@@ -204,6 +204,29 @@ subscription without a mode keeps each message group in order and moves on
 past a failure (`NEXT_ON_ERROR`), like every other subscription; ask for
 `IMMEDIATE` if you do not need ordering.
 
+A subscription may also name, by code, the **dispatch pool** its jobs run in and the
+**connection** they go through (since 2026-12-10; in `function.json`, `"pool"` and
+`"connection"` on the subscription; in the SDKs, `fn.SubPool` and `fn.SubConnection` in Go,
+`pool` and `connection` in the TypeScript options, `SubOpts` in Rust). Without a pool the
+subscription uses the function's own pool, `fn-<address>`, which is made only when something
+needs it. A connection lets an operator **pause** the subscription's deliveries (its jobs are
+held until the connection is activated) or **disable** them (no jobs are made until it is
+enabled), and its service account signs the deliveries, so it must be the account the function
+verifies webhook deliveries with: its own (`fcdev fn set <address> --service-account`) or, when
+it has none, its application's. Publish, and each promote to `live`, check both:
+
+| Refusal | When |
+|---|---|
+| `400 SUBSCRIPTION_POOL_NOT_FOUND` | no pool of that code is visible to the function (its client's, then a global one) |
+| `409 POOL_ARCHIVED` | the pool is archived (a suspended pool is fine: it holds the jobs) |
+| `403 DISPATCH_POOL_NOT_ALLOWED` | the pool belongs to another application |
+| `400 SUBSCRIPTION_CONNECTION_NOT_FOUND` | no connection of that code is visible to the function |
+| `403 DISPATCH_SIGNER_NOT_ALLOWED` | the connection signs as an account the function may not sign as |
+| `409 SUBSCRIPTION_SIGNER_MISMATCH` | the connection signs as another account than the one the function verifies with |
+
+A promote never changes a subscription's status, so an operator's pause or disable outlives a
+new version.
+
 ## Trace logs
 
 When something goes wrong in production you want to see what the function decided, without
@@ -496,7 +519,7 @@ checks on the caller. An endpoint published before this rule is client reach: re
 
 Publishing reads this entry **without running anything** (at most 1 MiB, at most 50,000 jar
 entries; the jar itself at most 64 MiB) and checks it as it checks a Wasm function's describe,
-plus that `jvm.entrypoint` is present. A jar without it is refused.
+plus that `jvm.entrypoint` is present. A jar without it is refused. Its subscriptions may name a pool and a connection as above.
 
 ### Building and deploying
 

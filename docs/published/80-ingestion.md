@@ -122,7 +122,7 @@ sends the credential to whoever answers at the address, so turning it on needs
 | `code` | For `EVENT`, the code of an existing event type. For a job, the dispatch job's code, `application:subdomain:aggregate:action`. Its first part must be the ingestion's own application: an ingestion makes jobs of its application only |
 | `targetUrl` | Where the job is delivered. Checked at save with the platform's outbound-URL guard (no private or metadata addresses). May be left out only when the source names a config entry whose value gives it (see "Settings per environment"): exactly one of the two |
 | `pool` | A dispatch pool **code**; it must exist and be usable by the ingestion's client |
-| `connection` | Optional connection code. The connection's service account signs each delivery, and pausing the connection holds this ingestion's jobs |
+| `connection` | Optional connection code. The connection's service account signs each delivery, and pausing the connection holds this ingestion's jobs. While the connection is disabled the runtime's jobs call is refused (`409 CONNECTION_DISABLED`) and retried, so the source keeps its records |
 | `serviceAccount` | Optional service account code, to sign without a connection. Not together with `connection`. It must be one of the ingestion's application's own accounts and reach the ingestion's client (an account linked to no client reaches all of its application's clients); a platform account, or another application's, is refused |
 | `mode` | `IMMEDIATE`, `NEXT_ON_ERROR` or `BLOCK_ON_ERROR` |
 | `batchSize` | Records per job batch |

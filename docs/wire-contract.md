@@ -487,9 +487,11 @@ caller reaches:
 - with a `subscriptionId` whose connection is not this one:
   `400 CONNECTION_MISMATCH` (a subscription's job is signed through its
   subscription, so the id would otherwise be ignored);
-- status is not checked: a PAUSED connection's job is created and waits.
+- `DISABLED` (2026-12-10): the single route answers `409 CONNECTION_DISABLED`; in a batch
+  that item alone is `BAD_REQUEST` with the error `CONNECTION_DISABLED: <message>` and the
+  other items are stored. A `PAUSED` connection's job is created and waits.
 
-Any refusal rejects the whole batch.
+Any other refusal rejects the whole batch.
 
 **Dispatch-job idempotency** (`idempotencyKey` on a batch item and on
 `POST /api/dispatch-jobs`, 2026-11-05; migration 099,
@@ -1411,6 +1413,70 @@ The owner's decision of 2026-11-22 (`docs/function-runner-plan.md`, "What the pl
   DISPATCH_SIGNER_NOT_ALLOWED`, for a declared dispatch whose connection exists when the
   version is published; nothing is stored. A connection that does not exist yet is left
   to the call. Both routes' `default` response covers the code; the lock does not change.
+
+## Subscription and connection states (2026-12-10)
+
+The owner's ruling of 2026-12-10: "paused" holds work; "disabled" turns it off for a while.
+Migration 187 adds `DISABLED` to both status checks; migration 188 turns every `PAUSED`
+subscription into `DISABLED`, because until now a paused subscription made no jobs, which is
+what `DISABLED` means from today. Connections keep their status.
+
+| | Subscription | Connection |
+|---|---|---|
+| `ACTIVE` | its events make jobs, delivered | its jobs are delivered |
+| `PAUSED` | its events make jobs, held `PENDING` until it is resumed | its subscriptions' jobs and the jobs that name it are made and held `PENDING` until it is activated |
+| `DISABLED` | its events make no jobs; jobs made before stay `PENDING`, held, until it is enabled | its subscriptions make no jobs, a new job naming it is refused (`409 CONNECTION_DISABLED`), and jobs made before stay `PENDING`, held, until it is enabled |
+
+Nothing is deleted: a held job is delivered once the hold ends, subject to its own
+`expiresAt`. A subscription makes jobs when it is `ACTIVE` or `PAUSED` and its connection,
+if it has one, is not `DISABLED`; the event fan-out, the STREAM fan-out and a replay use
+that rule. A replay may be requested for a `PAUSED` subscription and is refused for a
+`DISABLED` one (`400 SUBSCRIPTION_NOT_ACTIVE`, the code kept); a running replay whose
+subscription is disabled ends `CANCELLED`.
+
+Routes (each `404` when unknown or out of the caller's scope, each needing the
+subscription's or the connection's update permission):
+
+- `POST /api/subscriptions/{id}/pause` (`204`): **changed meaning**: it now holds the
+  subscription's jobs instead of stopping them. Works from any status. A caller that wants
+  the old behaviour calls `/disable`.
+- `POST /api/subscriptions/{id}/resume` (`204`): `PAUSED` to `ACTIVE`; a `DISABLED`
+  subscription is refused `409 SUBSCRIPTION_DISABLED` (enable it).
+- `POST /api/subscriptions/{id}/disable` (`204`, new): any status to `DISABLED`.
+- `POST /api/subscriptions/{id}/enable` (`204`, new): `DISABLED` to `ACTIVE`; a `PAUSED`
+  subscription is refused `409 SUBSCRIPTION_PAUSED` (resume it).
+- `POST /api/connections/{id}/pause` and `/activate` (`200`, the connection): as before;
+  `activate` refuses a `DISABLED` connection `409 CONNECTION_DISABLED`.
+- `POST /api/connections/{id}/disable` and `/enable` (`200`, the connection, new): as the
+  subscription's; `enable` refuses a `PAUSED` connection `409 CONNECTION_PAUSED`.
+- `PUT /api/connections/{id}` `status` accepts `DISABLED` too; the four routes supersede it.
+
+A repeated transition succeeds and emits its event again. Events (catalogued, payload
+`{subscriptionId}` or `{connectionId}`): `platform:admin:subscription:disabled` and
+`:enabled` are new; `:paused` and `:resumed` keep their names with the new meaning;
+`platform:admin:connection:paused`, `:activated`, `:disabled` and `:enabled` are new, and
+the connection's pause and activate no longer emit `connection:updated`.
+
+Direct jobs on a `DISABLED` connection: `POST /api/dispatch-jobs` `409
+CONNECTION_DISABLED`; the batch's item `BAD_REQUEST` (above); a function's `fn.dispatch`
+`409 CONNECTION_DISABLED` (the guest sees `BAD_REQUEST` naming the connection); the
+ingestion runtime's jobs route `409 CONNECTION_DISABLED`, which the runtime retries, so the
+source keeps its records. Saving or publishing something that names a `DISABLED` connection
+is allowed.
+
+**A function's subscription may name its pool and connection** (`function.json`
+`subscriptions[].pool` and `.connection`, codes, both optional). Publish and promote
+resolve them as `fn.dispatch` does: an unknown pool `400 SUBSCRIPTION_POOL_NOT_FOUND`, an
+`ARCHIVED` one `409 POOL_ARCHIVED` (a `SUSPENDED` one holds), another application's `403
+DISPATCH_POOL_NOT_ALLOWED`; an unknown connection `400 SUBSCRIPTION_CONNECTION_NOT_FOUND`,
+one the function may not sign as `403 DISPATCH_SIGNER_NOT_ALLOWED`, and one whose account
+is not the account the function verifies deliveries with `409 SUBSCRIPTION_SIGNER_MISMATCH`.
+With a connection the subscription's `serviceAccountId` is empty and the connection's
+account signs; without one it is the function's verifier account (its own when set, else
+its application's oldest active account; until now always the application's). The
+function's own pool is made only when a schedule or a subscription without a pool needs
+it. A promote never changes a subscription's status. A platform older than this refuses a
+`function.json` that names them (unknown field), so nothing is quietly dropped.
 
 ## Ingestion: the HTTP listener and the runtime jobs route
 

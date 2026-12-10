@@ -259,9 +259,32 @@ on an event, `payloadUnavailable: true` on a job. The **Sign** action answers
   event of its type (a non-empty `filter` is refused).
 - A subscription created without `dataOnly` is delivered **the envelope**.
 
+## Pausing and disabling subscriptions and connections
+
+Since 2026-12-10 a subscription and a connection each have three states:
+
+| | Subscription | Connection |
+|---|---|---|
+| **Active** | Its events make dispatch jobs, which are delivered. | Its jobs are delivered. |
+| **Paused** | Its events still make jobs; they wait (`PENDING`) until it is **resumed**. | Its subscriptions' jobs, and jobs that name it, are made and wait until it is **activated**. |
+| **Disabled** | Its events make no jobs until it is **enabled**. | Its subscriptions make no jobs, and a new job that names it is refused (`409 CONNECTION_DISABLED`), until it is **enabled**. |
+
+Pause when a receiving system is down for a while and should get everything when it is
+back. Disable when a subscriber should be off completely for a while. Jobs made before a
+pause or a disable are never deleted: they wait and are delivered when the hold ends (or
+expire by their `maxAgeSeconds`). A disabled subscription's missed events can be given to it
+afterwards with a replay.
+
+The routes are `POST /api/subscriptions/{id}/pause`, `/resume`, `/disable` and `/enable`, and
+`POST /api/connections/{id}/pause`, `/activate`, `/disable` and `/enable`; the console's
+subscription and connection pages have the same actions. Resume and activate refuse a
+disabled one, and enable refuses a paused one, so each undoes only its own state. Note that
+`pause` on a subscription held its jobs back from creation until 2026-12-10; such
+subscriptions are now **Disabled**, and `pause` holds instead.
+
 ## Replaying events
 
-A subscription that missed events (it was paused, or created late) can be given them again from
+A subscription that missed events (it was disabled, or created late) can be given them again from
 its page in the console: **Subscriptions**, open the subscription, **Replay events**. Choose a
 start time (UTC), press **Check** to see how many events it covers, then **Start replay**.
 
@@ -275,8 +298,8 @@ start time (UTC), press **Check** to see how many events it covers, then **Start
   delivered late. The page says how many.
 - **Deliveries are held.** While a replay is waiting or running, the subscription's deliveries
   are held, so the older events arrive before newer ones. They resume when the replay finishes
-  or is cancelled. The subscription must be active to start a replay, and has at most one
-  replay at a time.
+  or is cancelled. A disabled subscription cannot be replayed (enable it first); a paused one
+  can, and its replayed jobs wait with the rest. A subscription has at most one replay at a time.
 - **Cancel.** **Cancel replay** stops it and releases the hold. The jobs it already created stay.
 - **Size.** One replay may cover at most 1,000,000 events (`FC_SUBSCRIPTION_REPLAY_MAX_EVENTS`).
   Beyond that, or when the events cannot be counted in time, choose a later start. A start whose

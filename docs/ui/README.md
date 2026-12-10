@@ -225,8 +225,9 @@ page must be added to its `listPages` (a list) or `headerPages` (not a list, wit
   page render maps it through `Shell.Flashes` (`pages.FlashMessages`), renders it in the flash
   stack and clears the cookie. Unknown or malformed keys are ignored; no request text is ever
   rendered (`TestPoolCreateNativeFlash`).
-- **Connections** (`/ui/connections`, same routes with `pause` instead of `suspend`): create needs
-  `CanCreateConnections`, edit/pause/activate `CanUpdateConnections`, delete
+- **Connections** (`/ui/connections`, same routes with `pause` instead of `suspend`, plus `disable` and
+  `enable` since 2026-12-10): create needs `CanCreateConnections`,
+  edit/pause/activate/disable/enable `CanUpdateConnections`, delete
   `CanDeleteConnections` (a connection with subscriptions is refused by the use case, 409
   `HAS_SUBSCRIPTIONS`, shown as an error flash). The service account is a native select of
   `serviceaccount.Repository.FindAll` (the SPA's `serviceAccountsApi.list()`, needs
@@ -390,13 +391,18 @@ exported the facet-filtered list, ignoring the search box).
 ### Subscriptions (`/ui/subscriptions`)
 
 Mirrors `SubscriptionListPage`, `SubscriptionCreateDrawer` and `SubscriptionDetailDrawer`. Same routes
-as connections (`/new`, `/{id}`, `/{id}/edit`, `/{id}/{pause,resume,delete}`, `/{id}/replay...`), plus
+as connections (`/new`, `/{id}`, `/{id}/edit`, `/{id}/{pause,resume,disable,enable,delete}`, `/{id}/replay...`), plus
 `/ui/subscriptions/event-type-options?clientScoped=` (the event type list for the Client Scoped switch).
 
 - Reads: `GET /api/subscriptions`'s checks (`CanReadSubscriptions`, client scoping). Actions check the
-  permission for the operation: create `CanCreateSubscriptions`; edit, pause, resume
+  permission for the operation: create `CanCreateSubscriptions`; edit, pause, resume, disable, enable
   `CanUpdateSubscriptions`; delete `CanDeleteSubscriptions` (the API's checks since bug 8's fix). Each
   runs the API's use case (`pages.SubscriptionOps`).
+- Status actions (2026-12-10; the same on connections, with Activate for Resume): ACTIVE offers Pause
+  and Disable, PAUSED Resume and Disable, DISABLED Enable and Pause, each behind a confirm dialog that
+  says what it does to jobs (Pause holds them; Disable makes none and holds those already made). The
+  status filter offers Disabled, shown grey. A service account's connection list offers Pause, Activate
+  or Enable by the connection's status (disabling is the connection page's).
 - List: search (code, name, connection id, application, client), Application multi-select (options from
   the subscriptions, pruned), status, sortable columns, 100-row pages.
 - Create: the SPA's sections; event types are a searchable multi-select of CURRENT event types with a
@@ -414,7 +420,8 @@ as connections (`/new`, `/{id}`, `/{id}/edit`, `/{id}/{pause,resume,delete}`, `/
   (`CancelSubscriptionReplay`, behind the shared confirm dialog; a replay of another subscription is
   404). Every route makes the subscription's client check (`loadSubscription`; 403 for another
   client's). A refusal (400, 409, 422) shows in the form, other failures in the flash stack. The
-  button is disabled with a reason while the subscription is not ACTIVE. A live replay (PENDING or
+  button is disabled with a reason while the subscription is DISABLED (a PAUSED one replays, its
+  jobs held with the rest; until 2026-12-10 it needed ACTIVE). A live replay (PENDING or
   RUNNING) shows its status, range, "Deliveries held" and the counters, and refreshes itself every 3
   seconds with a `data-on-interval__duration.3s` timer inside the patched region (as Push, Live does), guarded so it
   only asks while that subscription's drawer is open; the finished panel carries no timer, so the

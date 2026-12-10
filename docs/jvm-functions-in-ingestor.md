@@ -81,7 +81,10 @@ A jar (fat for its own dependencies, not for R4's shared ones) with
 
 This replaces javalin's `manifest.json`: its `endpoints[].methods` (a list) becomes one endpoint per
 method (`method`, empty = any); `subscriptions`, `config`, `secrets` carry over as they are; its
-`runtime`, `pool`, `warm`, `limits` are dropped (R5). The entrypoint class implements the API's
+`runtime`, `pool`, `warm`, `limits` are dropped (R5). A subscription may name its dispatch pool and connection by code
+(`"pool"`, `"connection"`, 2026-12-10), as any function's may (`docs/published/60-functions.md`,
+"Subscriptions and schedules"); the function API needs no change, because the platform reads
+subscriptions from `function.json` and the JVM host ignores them. The entrypoint class implements the API's
 `Function` (`init`, `handle`, `stop`), as in javalin.
 
 ## 2. Function API (`ingestor/function-api`, package `io.flowcatalyst.function`)
