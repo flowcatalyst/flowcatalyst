@@ -556,6 +556,46 @@ def test_every_source_kind_round_trips_through_the_wire_form() -> None:
         assert parsed.model_dump(by_alias=True, exclude_none=True, mode="json") == target
 
 
+@pytest.mark.parametrize(
+    "signature",
+    [
+        {
+            "format": "fcsig-v1",
+            "policy": "hybrid",
+            "attached": True,
+            "jwksUrl": "https://k/jwks",
+            "expectedIssuer": "acme",
+            "expectedPurpose": "orders",
+        },
+        {
+            "format": "cms",
+            "attached": False,
+            "detachedSuffix": ".p7s",
+            "trustSecret": {"name": "sap-ca"},
+            "trustAsCa": True,
+            "pinFingerprint": "ab" * 32,
+            "allowLegacySha1": True,
+        },
+        {"format": "pgp", "trustSecret": {"name": "keyring"}},
+    ],
+)
+def test_signature_verification_round_trips_through_the_wire_form(
+    signature: dict[str, Any],
+) -> None:
+    wire = {
+        "name": "N",
+        "source": HTTP_SOURCE,
+        "split": {"kind": "csv", "header": True},
+        "target": TARGET,
+        "signatureVerification": signature,
+    }
+    parsed = IngestionDefinition.model_validate(wire)
+    assert parsed.signature_verification is not None
+    assert parsed.model_dump(by_alias=True, exclude_none=True, mode="json") == wire
+    with pytest.raises(PydanticValidationError):
+        IngestionDefinition.model_validate(wire | {"signatureVerification": {"format": "x509"}})
+
+
 def test_custom_source_is_the_escape_hatch() -> None:
     source = CustomSource(type="mix", settings={"queue": "orders"})
     assert source.model_dump(by_alias=True, exclude_none=True) == {

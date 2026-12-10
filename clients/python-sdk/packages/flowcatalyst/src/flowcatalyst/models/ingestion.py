@@ -69,6 +69,9 @@ __all__ = [
     "SecretRef",
     "SetFile",
     "SftpSource",
+    "SignatureFormat",
+    "SignaturePolicy",
+    "SignatureVerification",
     "Source",
     "Split",
     "SqsSource",
@@ -394,6 +397,36 @@ class Target(_Part):
     wrap_non_json: bool | None = None
 
 
+#: A signature format: ``fcsig-v1``, ``cms`` (SAP SSF/STRUST PKCS#7) or ``pgp`` (OpenPGP).
+SignatureFormat = Literal["fcsig-v1", "cms", "pgp"]
+
+#: An fcsig-v1 algorithm policy; ``classical`` when absent.
+SignaturePolicy = Literal["classical", "hybrid", "pq"]
+
+
+class SignatureVerification(_Part):
+    """Requires each inbound payload or file to carry a valid signature before the runtime splits
+    or hands it on. ``attached`` is true for a self-contained signed bundle (a signed ZIP for
+    fcsig-v1, ``.p7m`` for cms, an inline message for pgp) and false for a detached sidecar named
+    by ``detached_suffix``. ``trust_secret`` names the secret holding the trust material (JWKS for
+    fcsig-v1, PEM for cms, an armored keyring for pgp); ``jwks_url`` is fcsig-v1's alternative.
+    ``trust_as_ca`` (cms) treats that PEM as CA roots; ``pin_fingerprint`` pins the signer;
+    ``expected_issuer`` and ``expected_purpose`` (fcsig-v1) are required manifest claims;
+    ``allow_legacy_sha1`` (cms, pgp) accepts SHA-1 digests."""
+
+    format: SignatureFormat
+    policy: SignaturePolicy | None = None
+    attached: bool | None = None
+    detached_suffix: str | None = None
+    jwks_url: str | None = None
+    trust_secret: SecretRef | None = None
+    trust_as_ca: bool | None = None
+    pin_fingerprint: str | None = None
+    expected_issuer: str | None = None
+    expected_purpose: str | None = None
+    allow_legacy_sha1: bool | None = None
+
+
 class IngestionDefinition(_Part):
     """What an ingestion does, without who owns it: the body of a new version."""
 
@@ -402,6 +435,7 @@ class IngestionDefinition(_Part):
     split: Split
     target: Target
     keep_failed_payloads: bool | None = None
+    signature_verification: SignatureVerification | None = None
 
 
 # --- responses ----------------------------------------------------------------------------------
@@ -465,6 +499,7 @@ class Ingestion(BaseModel):
     split: Split
     target: Target
     keep_failed_payloads: bool | None = None
+    signature_verification: SignatureVerification | None = None
     managed_by: str | None = None
     runtime_notice: str | None = None
     #: Undismissed notices: failures the platform refused (category ``rejected``).
@@ -485,6 +520,7 @@ class Ingestion(BaseModel):
             split=self.split,
             target=self.target,
             keep_failed_payloads=self.keep_failed_payloads,
+            signature_verification=self.signature_verification,
         )
 
 
@@ -512,6 +548,7 @@ class IngestionVersion(BaseModel):
     split: Split
     target: Target
     keep_failed_payloads: bool | None = None
+    signature_verification: SignatureVerification | None = None
     note: str | None = None
     created_by: str | None = None
     applied_from: str | None = None
@@ -650,6 +687,7 @@ class ApplyIngestionSetItem(_Part):
     target: Target
     active: bool | None = None
     keep_failed_payloads: bool | None = None
+    signature_verification: SignatureVerification | None = None
 
 
 class IngestionSet(BaseModel):

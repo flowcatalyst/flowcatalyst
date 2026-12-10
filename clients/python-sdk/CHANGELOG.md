@@ -91,6 +91,10 @@ Additive: new parameters are keyword-only with defaults, so existing calls are u
   sent.
 
 ### Ingestions
+- New `SignatureVerification` (`flowcatalyst.models.ingestion`; with the `SignatureFormat` and
+  `SignaturePolicy` literals) and `signature_verification` on `IngestionDefinition`, `Ingestion`
+  (and its `definition`), `IngestionVersion` and `ApplyIngestionSetItem`: the platform's
+  `signatureVerification` (fcsig-v1, cms or pgp), which these models refused or dropped before.
 - `Ingestion` gains `notices` (undismissed notices; 0 when an older platform omits it),
   `latest_notice`, `latest_notice_at`, `warnings` and `save` (`IngestionSaveOutcome`: `outcome`
   `SAVED | MADE_LIVE | DRAFT | DRAFT_EXISTS | UNCHANGED`, `version`, `awaiting_promote`,

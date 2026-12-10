@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -128,6 +128,9 @@ def test_ingestion_definition_models_are_subsets_of_the_lock(lock: dict[str, Any
         IngestionSecretFetch,
         IngestionTest,
         IngestionVersion,
+        SignatureFormat,
+        SignaturePolicy,
+        SignatureVerification,
         Target,
     )
 
@@ -138,6 +141,13 @@ def test_ingestion_definition_models_are_subsets_of_the_lock(lock: dict[str, Any
 
     assert fields(Target) == set(schemas["Target"]["properties"])
     assert fields(IngestionDefinition) == set(schemas["IngestionDefinition"]["properties"])
+    sig = schemas["SignatureVerification"]
+    assert fields(SignatureVerification) == set(sig["properties"])
+    assert set(sig["required"]) == {
+        f.alias or n for n, f in SignatureVerification.model_fields.items() if f.is_required()
+    }
+    assert set(sig["properties"]["format"]["enum"]) == set(get_args(SignatureFormat))
+    assert set(sig["properties"]["policy"]["enum"]) == set(get_args(SignaturePolicy))
     for model, name in (
         (Ingestion, "IngestionResponse"),
         (IngestionTest, "IngestionTestResponse"),
