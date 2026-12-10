@@ -34,6 +34,10 @@ class CreateUserRequest implements AdditionalPropertiesInterface
      */
     protected $enforcePasswordComplexity;
     /**
+     * @var bool|null
+     */
+    protected $generatePassword;
+    /**
      * @var string|null
      */
     protected $inviteRedirectUri;
@@ -57,6 +61,10 @@ class CreateUserRequest implements AdditionalPropertiesInterface
      * @var bool|null
      */
     protected $sendInvitation;
+    /**
+     * @var bool|null
+     */
+    protected $synthetic;
     /**
      * A URL to the JSON Schema for this object.
      *
@@ -131,6 +139,24 @@ class CreateUserRequest implements AdditionalPropertiesInterface
     {
         $this->initialized['enforcePasswordComplexity'] = true;
         $this->enforcePasswordComplexity = $enforcePasswordComplexity;
+        return $this;
+    }
+    /**
+     * @return bool|null
+     */
+    public function getGeneratePassword(): ?bool
+    {
+        return $this->generatePassword;
+    }
+    /**
+     * @param bool|null $generatePassword
+     *
+     * @return self
+     */
+    public function setGeneratePassword(?bool $generatePassword): self
+    {
+        $this->initialized['generatePassword'] = true;
+        $this->generatePassword = $generatePassword;
         return $this;
     }
     /**
@@ -241,8 +267,26 @@ class CreateUserRequest implements AdditionalPropertiesInterface
         $this->sendInvitation = $sendInvitation;
         return $this;
     }
+    /**
+     * @return bool|null
+     */
+    public function getSynthetic(): ?bool
+    {
+        return $this->synthetic;
+    }
+    /**
+     * @param bool|null $synthetic
+     *
+     * @return self
+     */
+    public function setSynthetic(?bool $synthetic): self
+    {
+        $this->initialized['synthetic'] = true;
+        $this->synthetic = $synthetic;
+        return $this;
+    }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'clientId' => ['clientId', 'getClientId', 'setClientId'], 'email' => ['email', 'getEmail', 'setEmail'], 'enforcePasswordComplexity' => ['enforcePasswordComplexity', 'getEnforcePasswordComplexity', 'setEnforcePasswordComplexity'], 'inviteRedirectUri' => ['inviteRedirectUri', 'getInviteRedirectUri', 'setInviteRedirectUri'], 'name' => ['name', 'getName', 'setName'], 'password' => ['password', 'getPassword', 'setPassword'], 'returnInviteLink' => ['returnInviteLink', 'getReturnInviteLink', 'setReturnInviteLink'], 'scope' => ['scope', 'getScope', 'setScope'], 'sendInvitation' => ['sendInvitation', 'getSendInvitation', 'setSendInvitation']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'clientId' => ['clientId', 'getClientId', 'setClientId'], 'email' => ['email', 'getEmail', 'setEmail'], 'enforcePasswordComplexity' => ['enforcePasswordComplexity', 'getEnforcePasswordComplexity', 'setEnforcePasswordComplexity'], 'generatePassword' => ['generatePassword', 'getGeneratePassword', 'setGeneratePassword'], 'inviteRedirectUri' => ['inviteRedirectUri', 'getInviteRedirectUri', 'setInviteRedirectUri'], 'name' => ['name', 'getName', 'setName'], 'password' => ['password', 'getPassword', 'setPassword'], 'returnInviteLink' => ['returnInviteLink', 'getReturnInviteLink', 'setReturnInviteLink'], 'scope' => ['scope', 'getScope', 'setScope'], 'sendInvitation' => ['sendInvitation', 'getSendInvitation', 'setSendInvitation'], 'synthetic' => ['synthetic', 'getSynthetic', 'setSynthetic']];
     }
 }

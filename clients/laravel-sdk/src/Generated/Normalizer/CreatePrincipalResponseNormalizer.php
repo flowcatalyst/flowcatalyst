@@ -43,6 +43,12 @@ class CreatePrincipalResponseNormalizer implements DenormalizerInterface, Normal
         elseif (\array_key_exists('$schema', $data) && $data['$schema'] === null) {
             $object->setDollarSchema(null);
         }
+        if (\array_key_exists('generatedPassword', $data) && $data['generatedPassword'] !== null) {
+            $object->setGeneratedPassword($data['generatedPassword']);
+        }
+        elseif (\array_key_exists('generatedPassword', $data) && $data['generatedPassword'] === null) {
+            $object->setGeneratedPassword(null);
+        }
         if (\array_key_exists('id', $data) && $data['id'] !== null) {
             $object->setId($data['id']);
         }
@@ -60,6 +66,9 @@ class CreatePrincipalResponseNormalizer implements DenormalizerInterface, Normal
     public function normalize(mixed $data, ?string $format = null, array $context = []): array|string|int|float|bool|\ArrayObject|null
     {
         $dataArray = [];
+        if ($data->isInitialized('generatedPassword') && null !== $data->getGeneratedPassword()) {
+            $dataArray['generatedPassword'] = $data->getGeneratedPassword();
+        }
         $dataArray['id'] = $data->getId();
         if ($data->isInitialized('inviteLink') && null !== $data->getInviteLink()) {
             $dataArray['inviteLink'] = $data->getInviteLink();

@@ -818,6 +818,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\ResetPasswordRequest::class => \FlowCatalyst\Generated\Normalizer\ResetPasswordRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\ResetPasswordResponse::class => \FlowCatalyst\Generated\Normalizer\ResetPasswordResponseNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\RoleAssignmentDTO::class => \FlowCatalyst\Generated\Normalizer\RoleAssignmentDTONormalizer::class,
         
         \FlowCatalyst\Generated\Model\RoleListResponse::class => \FlowCatalyst\Generated\Normalizer\RoleListResponseNormalizer::class,

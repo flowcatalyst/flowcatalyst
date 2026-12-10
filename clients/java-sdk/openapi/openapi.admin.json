@@ -3626,6 +3626,9 @@
           "email": {
             "type": "string"
           },
+          "generatePassword": {
+            "type": "boolean"
+          },
           "idpType": {
             "type": "string"
           },
@@ -3647,6 +3650,9 @@
           },
           "sendInvitation": {
             "type": "boolean"
+          },
+          "synthetic": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3665,6 +3671,9 @@
             ],
             "format": "uri",
             "readOnly": true,
+            "type": "string"
+          },
+          "generatedPassword": {
             "type": "string"
           },
           "id": {
@@ -10644,6 +10653,9 @@
           "email": {
             "type": "string"
           },
+          "generatedPassword": {
+            "type": "string"
+          },
           "grantedClientIds": {
             "items": {
               "type": "string"
@@ -10680,6 +10692,9 @@
           "serviceAccountId": {
             "type": "string"
           },
+          "synthetic": {
+            "type": "boolean"
+          },
           "twoFactorMethods": {
             "items": {
               "type": "string"
@@ -10702,6 +10717,7 @@
           "active",
           "roles",
           "isAnchorUser",
+          "synthetic",
           "grantedClientIds",
           "createdAt",
           "updatedAt",

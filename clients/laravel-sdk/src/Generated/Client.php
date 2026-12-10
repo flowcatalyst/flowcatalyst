@@ -4156,6 +4156,7 @@ class Client extends \FlowCatalyst\Generated\Runtime\Client\Client
      *    "type"?: string, //Filter by principal type (USER or SERVICE)
      *    "clientId"?: string, //Filter to principals homed at, or granted access to, this client
      *    "active"?: string, //Filter by active status (true/false); absent = both
+     *    "synthetic"?: string, //Filter by synthetic test-user flag (true/false); absent = both
      *    "q"?: string, //Case-insensitive substring search across name and email
      *    "roles"?: string, //CSV of role names; matches principals holding any of them
      *    "page"?: int, //0-based page index (default 0)
@@ -4402,7 +4403,7 @@ class Client extends \FlowCatalyst\Generated\Runtime\Client\Client
      * @param null|\FlowCatalyst\Generated\Model\ResetPasswordRequest $requestBody
      * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
      *
-     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\StatusChangeResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\ResetPasswordResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
      */
     public function resetPrincipalPassword(string $id, ?\FlowCatalyst\Generated\Model\ResetPasswordRequest $requestBody = null, string $fetch = self::FETCH_OBJECT)
     {

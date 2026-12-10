@@ -40,6 +40,9 @@ class ResetPasswordRequestNormalizer implements DenormalizerInterface, Normalize
         if (\array_key_exists('enforcePasswordComplexity', $data) && \is_int($data['enforcePasswordComplexity'])) {
             $data['enforcePasswordComplexity'] = (bool) $data['enforcePasswordComplexity'];
         }
+        if (\array_key_exists('generatePassword', $data) && \is_int($data['generatePassword'])) {
+            $data['generatePassword'] = (bool) $data['generatePassword'];
+        }
         if (\array_key_exists('$schema', $data) && $data['$schema'] !== null) {
             $object->setDollarSchema($data['$schema']);
             unset($data['$schema']);
@@ -55,6 +58,14 @@ class ResetPasswordRequestNormalizer implements DenormalizerInterface, Normalize
         elseif (\array_key_exists('enforcePasswordComplexity', $data) && $data['enforcePasswordComplexity'] === null) {
             $object->setEnforcePasswordComplexity(null);
             unset($data['enforcePasswordComplexity']);
+        }
+        if (\array_key_exists('generatePassword', $data) && $data['generatePassword'] !== null) {
+            $object->setGeneratePassword($data['generatePassword']);
+            unset($data['generatePassword']);
+        }
+        elseif (\array_key_exists('generatePassword', $data) && $data['generatePassword'] === null) {
+            $object->setGeneratePassword(null);
+            unset($data['generatePassword']);
         }
         if (\array_key_exists('newPassword', $data) && $data['newPassword'] !== null) {
             $object->setNewPassword($data['newPassword']);
@@ -77,7 +88,12 @@ class ResetPasswordRequestNormalizer implements DenormalizerInterface, Normalize
         if ($data->isInitialized('enforcePasswordComplexity') && null !== $data->getEnforcePasswordComplexity()) {
             $dataArray['enforcePasswordComplexity'] = $data->getEnforcePasswordComplexity();
         }
-        $dataArray['newPassword'] = $data->getNewPassword();
+        if ($data->isInitialized('generatePassword') && null !== $data->getGeneratePassword()) {
+            $dataArray['generatePassword'] = $data->getGeneratePassword();
+        }
+        if ($data->isInitialized('newPassword') && null !== $data->getNewPassword()) {
+            $dataArray['newPassword'] = $data->getNewPassword();
+        }
         foreach ($data->additionalPropertyEntries() as $key => $value) {
             if (preg_match('/.*/', (string) $key)) {
                 $dataArray[$key] = $value;

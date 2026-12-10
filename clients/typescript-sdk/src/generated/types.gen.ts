@@ -1864,6 +1864,7 @@ export type CreatePrincipalRequest = {
     readonly $schema?: string;
     clientId?: string;
     email: string;
+    generatePassword?: boolean;
     idpType?: string;
     inviteRedirectUri?: string;
     name?: string;
@@ -1874,6 +1875,7 @@ export type CreatePrincipalRequest = {
      */
     scope: string;
     sendInvitation?: boolean;
+    synthetic?: boolean;
     [key: string]: unknown | string | boolean | undefined;
 };
 
@@ -1882,6 +1884,7 @@ export type CreatePrincipalResponse = {
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
+    generatedPassword?: string;
     id: string;
     inviteLink?: string;
 };
@@ -2056,12 +2059,14 @@ export type CreateUserRequest = {
     clientId?: string;
     email: string;
     enforcePasswordComplexity?: boolean;
+    generatePassword?: boolean;
     inviteRedirectUri?: string;
     name: string;
     password?: string;
     returnInviteLink?: boolean;
     scope?: 'ANCHOR' | 'PARTNER' | 'CLIENT';
     sendInvitation?: boolean;
+    synthetic?: boolean;
     [key: string]: unknown | string | boolean | 'ANCHOR' | 'PARTNER' | 'CLIENT' | undefined;
 };
 
@@ -5107,6 +5112,7 @@ export type PrincipalResponse = {
     createdAt: string;
     developerCredentialUpdatedAt?: string;
     email?: string;
+    generatedPassword?: string;
     grantedClientIds: Array<string>;
     hasDeveloperCredential: boolean;
     id: string;
@@ -5117,6 +5123,7 @@ export type PrincipalResponse = {
     roles: Array<string>;
     scope: string;
     serviceAccountId?: string;
+    synthetic: boolean;
     twoFactorMethods?: Array<string>;
     type: string;
     updatedAt: string;
@@ -6145,8 +6152,18 @@ export type ResetPasswordRequest = {
      */
     readonly $schema?: string;
     enforcePasswordComplexity?: boolean;
-    newPassword: string;
+    generatePassword?: boolean;
+    newPassword?: string;
     [key: string]: unknown | string | boolean | undefined;
+};
+
+export type ResetPasswordResponse = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    generatedPassword?: string;
+    message: string;
 };
 
 export type RoleAssignmentDto = {
@@ -9576,6 +9593,7 @@ export type CreatePortalAppResponseWritable = {
 export type CreatePrincipalRequestWritable = {
     clientId?: string;
     email: string;
+    generatePassword?: boolean;
     idpType?: string;
     inviteRedirectUri?: string;
     name?: string;
@@ -9586,10 +9604,12 @@ export type CreatePrincipalRequestWritable = {
      */
     scope: string;
     sendInvitation?: boolean;
+    synthetic?: boolean;
     [key: string]: unknown | string | boolean | undefined;
 };
 
 export type CreatePrincipalResponseWritable = {
+    generatedPassword?: string;
     id: string;
     inviteLink?: string;
 };
@@ -9736,12 +9756,14 @@ export type CreateUserRequestWritable = {
     clientId?: string;
     email: string;
     enforcePasswordComplexity?: boolean;
+    generatePassword?: boolean;
     inviteRedirectUri?: string;
     name: string;
     password?: string;
     returnInviteLink?: boolean;
     scope?: 'ANCHOR' | 'PARTNER' | 'CLIENT';
     sendInvitation?: boolean;
+    synthetic?: boolean;
     [key: string]: unknown | string | boolean | 'ANCHOR' | 'PARTNER' | 'CLIENT' | undefined;
 };
 
@@ -11260,6 +11282,7 @@ export type PrincipalResponseWritable = {
     createdAt: string;
     developerCredentialUpdatedAt?: string;
     email?: string;
+    generatedPassword?: string;
     grantedClientIds: Array<string>;
     hasDeveloperCredential: boolean;
     id: string;
@@ -11270,6 +11293,7 @@ export type PrincipalResponseWritable = {
     roles: Array<string>;
     scope: string;
     serviceAccountId?: string;
+    synthetic: boolean;
     twoFactorMethods?: Array<string>;
     type: string;
     updatedAt: string;
@@ -12021,8 +12045,14 @@ export type ResetFieldWorkerPinResponseWritable = {
 
 export type ResetPasswordRequestWritable = {
     enforcePasswordComplexity?: boolean;
-    newPassword: string;
+    generatePassword?: boolean;
+    newPassword?: string;
     [key: string]: unknown | boolean | string | undefined;
+};
+
+export type ResetPasswordResponseWritable = {
+    generatedPassword?: string;
+    message: string;
 };
 
 export type RoleListResponseWritable = {
@@ -23885,6 +23915,10 @@ export type ListPrincipalsData = {
          */
         active?: string;
         /**
+         * Filter by synthetic test-user flag (true/false); absent = both
+         */
+        synthetic?: string;
+        /**
          * Case-insensitive substring search across name and email
          */
         q?: string;
@@ -24535,7 +24569,7 @@ export type ResetPrincipalPasswordResponses = {
     /**
      * OK
      */
-    200: StatusChangeResponse;
+    200: ResetPasswordResponse;
 };
 
 export type ResetPrincipalPasswordResponse = ResetPrincipalPasswordResponses[keyof ResetPrincipalPasswordResponses];

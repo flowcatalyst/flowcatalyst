@@ -39,6 +39,10 @@ class PrincipalResponse
      */
     protected $email;
     /**
+     * @var string|null
+     */
+    protected $generatedPassword;
+    /**
      * @var list<string>|null
      */
     protected $grantedClientIds;
@@ -78,6 +82,10 @@ class PrincipalResponse
      * @var string|null
      */
     protected $serviceAccountId;
+    /**
+     * @var bool|null
+     */
+    protected $synthetic;
     /**
      * @var list<string>|null
      */
@@ -200,6 +208,24 @@ class PrincipalResponse
     {
         $this->initialized['email'] = true;
         $this->email = $email;
+        return $this;
+    }
+    /**
+     * @return string|null
+     */
+    public function getGeneratedPassword(): ?string
+    {
+        return $this->generatedPassword;
+    }
+    /**
+     * @param string|null $generatedPassword
+     *
+     * @return self
+     */
+    public function setGeneratedPassword(?string $generatedPassword): self
+    {
+        $this->initialized['generatedPassword'] = true;
+        $this->generatedPassword = $generatedPassword;
         return $this;
     }
     /**
@@ -380,6 +406,24 @@ class PrincipalResponse
     {
         $this->initialized['serviceAccountId'] = true;
         $this->serviceAccountId = $serviceAccountId;
+        return $this;
+    }
+    /**
+     * @return bool|null
+     */
+    public function getSynthetic(): ?bool
+    {
+        return $this->synthetic;
+    }
+    /**
+     * @param bool|null $synthetic
+     *
+     * @return self
+     */
+    public function setSynthetic(?bool $synthetic): self
+    {
+        $this->initialized['synthetic'] = true;
+        $this->synthetic = $synthetic;
         return $this;
     }
     /**

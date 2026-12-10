@@ -37,11 +37,17 @@ class CreatePrincipalRequestNormalizer implements DenormalizerInterface, Normali
         if (isset($data['$recursiveRef'])) {
             return new Reference($data['$recursiveRef'], $context['document-origin']);
         }
+        if (\array_key_exists('generatePassword', $data) && \is_int($data['generatePassword'])) {
+            $data['generatePassword'] = (bool) $data['generatePassword'];
+        }
         if (\array_key_exists('returnInviteLink', $data) && \is_int($data['returnInviteLink'])) {
             $data['returnInviteLink'] = (bool) $data['returnInviteLink'];
         }
         if (\array_key_exists('sendInvitation', $data) && \is_int($data['sendInvitation'])) {
             $data['sendInvitation'] = (bool) $data['sendInvitation'];
+        }
+        if (\array_key_exists('synthetic', $data) && \is_int($data['synthetic'])) {
+            $data['synthetic'] = (bool) $data['synthetic'];
         }
         if (\array_key_exists('$schema', $data) && $data['$schema'] !== null) {
             $object->setDollarSchema($data['$schema']);
@@ -66,6 +72,14 @@ class CreatePrincipalRequestNormalizer implements DenormalizerInterface, Normali
         elseif (\array_key_exists('email', $data) && $data['email'] === null) {
             $object->setEmail(null);
             unset($data['email']);
+        }
+        if (\array_key_exists('generatePassword', $data) && $data['generatePassword'] !== null) {
+            $object->setGeneratePassword($data['generatePassword']);
+            unset($data['generatePassword']);
+        }
+        elseif (\array_key_exists('generatePassword', $data) && $data['generatePassword'] === null) {
+            $object->setGeneratePassword(null);
+            unset($data['generatePassword']);
         }
         if (\array_key_exists('idpType', $data) && $data['idpType'] !== null) {
             $object->setIdpType($data['idpType']);
@@ -123,6 +137,14 @@ class CreatePrincipalRequestNormalizer implements DenormalizerInterface, Normali
             $object->setSendInvitation(null);
             unset($data['sendInvitation']);
         }
+        if (\array_key_exists('synthetic', $data) && $data['synthetic'] !== null) {
+            $object->setSynthetic($data['synthetic']);
+            unset($data['synthetic']);
+        }
+        elseif (\array_key_exists('synthetic', $data) && $data['synthetic'] === null) {
+            $object->setSynthetic(null);
+            unset($data['synthetic']);
+        }
         foreach ($data as $key => $value) {
             if (preg_match('/.*/', (string) $key)) {
                 $object[$key] = $value;
@@ -137,6 +159,9 @@ class CreatePrincipalRequestNormalizer implements DenormalizerInterface, Normali
             $dataArray['clientId'] = $data->getClientId();
         }
         $dataArray['email'] = $data->getEmail();
+        if ($data->isInitialized('generatePassword') && null !== $data->getGeneratePassword()) {
+            $dataArray['generatePassword'] = $data->getGeneratePassword();
+        }
         if ($data->isInitialized('idpType') && null !== $data->getIdpType()) {
             $dataArray['idpType'] = $data->getIdpType();
         }
@@ -155,6 +180,9 @@ class CreatePrincipalRequestNormalizer implements DenormalizerInterface, Normali
         $dataArray['scope'] = $data->getScope();
         if ($data->isInitialized('sendInvitation') && null !== $data->getSendInvitation()) {
             $dataArray['sendInvitation'] = $data->getSendInvitation();
+        }
+        if ($data->isInitialized('synthetic') && null !== $data->getSynthetic()) {
+            $dataArray['synthetic'] = $data->getSynthetic();
         }
         foreach ($data->additionalPropertyEntries() as $key => $value) {
             if (preg_match('/.*/', (string) $key)) {

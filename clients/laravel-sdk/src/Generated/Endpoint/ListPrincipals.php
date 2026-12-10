@@ -9,6 +9,7 @@ class ListPrincipals extends \FlowCatalyst\Generated\Runtime\Client\BaseEndpoint
      *    "type"?: string, //Filter by principal type (USER or SERVICE)
      *    "clientId"?: string, //Filter to principals homed at, or granted access to, this client
      *    "active"?: string, //Filter by active status (true/false); absent = both
+     *    "synthetic"?: string, //Filter by synthetic test-user flag (true/false); absent = both
      *    "q"?: string, //Case-insensitive substring search across name and email
      *    "roles"?: string, //CSV of role names; matches principals holding any of them
      *    "page"?: int, //0-based page index (default 0)
@@ -41,12 +42,13 @@ class ListPrincipals extends \FlowCatalyst\Generated\Runtime\Client\BaseEndpoint
     protected function getQueryOptionsResolver(): \Symfony\Component\OptionsResolver\OptionsResolver
     {
         $optionsResolver = parent::getQueryOptionsResolver();
-        $optionsResolver->setDefined(['type', 'clientId', 'active', 'q', 'roles', 'page', 'pageSize', 'sortField', 'sortOrder']);
+        $optionsResolver->setDefined(['type', 'clientId', 'active', 'synthetic', 'q', 'roles', 'page', 'pageSize', 'sortField', 'sortOrder']);
         $optionsResolver->setRequired([]);
         $optionsResolver->setDefaults([]);
         $optionsResolver->addAllowedTypes('type', ['string']);
         $optionsResolver->addAllowedTypes('clientId', ['string']);
         $optionsResolver->addAllowedTypes('active', ['string']);
+        $optionsResolver->addAllowedTypes('synthetic', ['string']);
         $optionsResolver->addAllowedTypes('q', ['string']);
         $optionsResolver->addAllowedTypes('roles', ['string']);
         $optionsResolver->addAllowedTypes('page', ['int']);
@@ -57,7 +59,7 @@ class ListPrincipals extends \FlowCatalyst\Generated\Runtime\Client\BaseEndpoint
     }
     protected function getQueryStyles(): array
     {
-        return ['type' => ['style' => 'form', 'explode' => false], 'clientId' => ['style' => 'form', 'explode' => false], 'active' => ['style' => 'form', 'explode' => false], 'q' => ['style' => 'form', 'explode' => false], 'roles' => ['style' => 'form', 'explode' => false], 'page' => ['style' => 'form', 'explode' => false], 'pageSize' => ['style' => 'form', 'explode' => false], 'sortField' => ['style' => 'form', 'explode' => false], 'sortOrder' => ['style' => 'form', 'explode' => false]];
+        return ['type' => ['style' => 'form', 'explode' => false], 'clientId' => ['style' => 'form', 'explode' => false], 'active' => ['style' => 'form', 'explode' => false], 'synthetic' => ['style' => 'form', 'explode' => false], 'q' => ['style' => 'form', 'explode' => false], 'roles' => ['style' => 'form', 'explode' => false], 'page' => ['style' => 'form', 'explode' => false], 'pageSize' => ['style' => 'form', 'explode' => false], 'sortField' => ['style' => 'form', 'explode' => false], 'sortOrder' => ['style' => 'form', 'explode' => false]];
     }
     /**
      * {@inheritdoc}

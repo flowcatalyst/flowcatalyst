@@ -46,6 +46,9 @@ class PrincipalResponseNormalizer implements DenormalizerInterface, NormalizerIn
         if (\array_key_exists('isAnchorUser', $data) && \is_int($data['isAnchorUser'])) {
             $data['isAnchorUser'] = (bool) $data['isAnchorUser'];
         }
+        if (\array_key_exists('synthetic', $data) && \is_int($data['synthetic'])) {
+            $data['synthetic'] = (bool) $data['synthetic'];
+        }
         if (\array_key_exists('$schema', $data) && $data['$schema'] !== null) {
             $object->setDollarSchema($data['$schema']);
         }
@@ -105,6 +108,12 @@ class PrincipalResponseNormalizer implements DenormalizerInterface, NormalizerIn
         }
         elseif (\array_key_exists('email', $data) && $data['email'] === null) {
             $object->setEmail(null);
+        }
+        if (\array_key_exists('generatedPassword', $data) && $data['generatedPassword'] !== null) {
+            $object->setGeneratedPassword($data['generatedPassword']);
+        }
+        elseif (\array_key_exists('generatedPassword', $data) && $data['generatedPassword'] === null) {
+            $object->setGeneratedPassword(null);
         }
         if (\array_key_exists('grantedClientIds', $data) && $data['grantedClientIds'] !== null) {
             $values = [];
@@ -174,6 +183,12 @@ class PrincipalResponseNormalizer implements DenormalizerInterface, NormalizerIn
         elseif (\array_key_exists('serviceAccountId', $data) && $data['serviceAccountId'] === null) {
             $object->setServiceAccountId(null);
         }
+        if (\array_key_exists('synthetic', $data) && $data['synthetic'] !== null) {
+            $object->setSynthetic($data['synthetic']);
+        }
+        elseif (\array_key_exists('synthetic', $data) && $data['synthetic'] === null) {
+            $object->setSynthetic(null);
+        }
         if (\array_key_exists('twoFactorMethods', $data) && $data['twoFactorMethods'] !== null) {
             $values_2 = [];
             foreach ($data['twoFactorMethods'] as $value_2) {
@@ -224,6 +239,9 @@ class PrincipalResponseNormalizer implements DenormalizerInterface, NormalizerIn
         if ($data->isInitialized('email') && null !== $data->getEmail()) {
             $dataArray['email'] = $data->getEmail();
         }
+        if ($data->isInitialized('generatedPassword') && null !== $data->getGeneratedPassword()) {
+            $dataArray['generatedPassword'] = $data->getGeneratedPassword();
+        }
         $values = [];
         foreach ($data->getGrantedClientIds() as $value) {
             $values[] = $value;
@@ -248,6 +266,7 @@ class PrincipalResponseNormalizer implements DenormalizerInterface, NormalizerIn
         if ($data->isInitialized('serviceAccountId') && null !== $data->getServiceAccountId()) {
             $dataArray['serviceAccountId'] = $data->getServiceAccountId();
         }
+        $dataArray['synthetic'] = $data->getSynthetic();
         if ($data->isInitialized('twoFactorMethods') && null !== $data->getTwoFactorMethods()) {
             $values_2 = [];
             foreach ($data->getTwoFactorMethods() as $value_2) {

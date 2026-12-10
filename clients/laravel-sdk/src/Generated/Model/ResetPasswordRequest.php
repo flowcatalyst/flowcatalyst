@@ -26,6 +26,10 @@ class ResetPasswordRequest implements AdditionalPropertiesInterface
      */
     protected $enforcePasswordComplexity;
     /**
+     * @var bool|null
+     */
+    protected $generatePassword;
+    /**
      * @var string|null
      */
     protected $newPassword;
@@ -70,6 +74,24 @@ class ResetPasswordRequest implements AdditionalPropertiesInterface
         return $this;
     }
     /**
+     * @return bool|null
+     */
+    public function getGeneratePassword(): ?bool
+    {
+        return $this->generatePassword;
+    }
+    /**
+     * @param bool|null $generatePassword
+     *
+     * @return self
+     */
+    public function setGeneratePassword(?bool $generatePassword): self
+    {
+        $this->initialized['generatePassword'] = true;
+        $this->generatePassword = $generatePassword;
+        return $this;
+    }
+    /**
      * @return string|null
      */
     public function getNewPassword(): ?string
@@ -89,6 +111,6 @@ class ResetPasswordRequest implements AdditionalPropertiesInterface
     }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'enforcePasswordComplexity' => ['enforcePasswordComplexity', 'getEnforcePasswordComplexity', 'setEnforcePasswordComplexity'], 'newPassword' => ['newPassword', 'getNewPassword', 'setNewPassword']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'enforcePasswordComplexity' => ['enforcePasswordComplexity', 'getEnforcePasswordComplexity', 'setEnforcePasswordComplexity'], 'generatePassword' => ['generatePassword', 'getGeneratePassword', 'setGeneratePassword'], 'newPassword' => ['newPassword', 'getNewPassword', 'setNewPassword']];
     }
 }

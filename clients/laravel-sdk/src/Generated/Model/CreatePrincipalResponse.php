@@ -21,6 +21,10 @@ class CreatePrincipalResponse
     /**
      * @var string|null
      */
+    protected $generatedPassword;
+    /**
+     * @var string|null
+     */
     protected $id;
     /**
      * @var string|null
@@ -46,6 +50,24 @@ class CreatePrincipalResponse
     {
         $this->initialized['dollarSchema'] = true;
         $this->dollarSchema = $dollarSchema;
+        return $this;
+    }
+    /**
+     * @return string|null
+     */
+    public function getGeneratedPassword(): ?string
+    {
+        return $this->generatedPassword;
+    }
+    /**
+     * @param string|null $generatedPassword
+     *
+     * @return self
+     */
+    public function setGeneratedPassword(?string $generatedPassword): self
+    {
+        $this->initialized['generatedPassword'] = true;
+        $this->generatedPassword = $generatedPassword;
         return $this;
     }
     /**
