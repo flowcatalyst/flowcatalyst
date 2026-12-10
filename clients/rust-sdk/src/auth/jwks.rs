@@ -585,9 +585,7 @@ impl TokenValidator {
         // Find first RSA signing key
         jwks.keys
             .iter()
-            .find(|k| {
-                k.kty == "RSA" && key_use_allows_signing(k) && k.n.is_some() && k.e.is_some()
-            })
+            .find(|k| k.kty == "RSA" && key_use_allows_signing(k) && k.n.is_some() && k.e.is_some())
             .ok_or_else(|| AuthError::InvalidToken("No suitable RSA key found in JWKS".to_string()))
     }
 
@@ -1394,9 +1392,15 @@ cdH5S85GpJToxgXdNYF7Jy8=
                 keys: vec![key.clone()],
             };
             let err = validator.find_key(&jwks, Some("k-bad")).unwrap_err();
-            assert!(matches!(err, AuthError::InvalidToken(_)), "{bad_use}: {err}");
+            assert!(
+                matches!(err, AuthError::InvalidToken(_)),
+                "{bad_use}: {err}"
+            );
             let err = validator.find_key(&jwks, None).unwrap_err();
-            assert!(matches!(err, AuthError::InvalidToken(_)), "{bad_use}: {err}");
+            assert!(
+                matches!(err, AuthError::InvalidToken(_)),
+                "{bad_use}: {err}"
+            );
         }
 
         // Omitted `use` or `use: "sig"` are accepted.
@@ -1406,11 +1410,19 @@ cdH5S85GpJToxgXdNYF7Jy8=
             keys: vec![no_use, make_rsa_key("k-sig")],
         };
         assert_eq!(
-            validator.find_key(&jwks, Some("k-none")).unwrap().kid.as_deref(),
+            validator
+                .find_key(&jwks, Some("k-none"))
+                .unwrap()
+                .kid
+                .as_deref(),
             Some("k-none")
         );
         assert_eq!(
-            validator.find_key(&jwks, Some("k-sig")).unwrap().kid.as_deref(),
+            validator
+                .find_key(&jwks, Some("k-sig"))
+                .unwrap()
+                .kid
+                .as_deref(),
             Some("k-sig")
         );
     }
@@ -1452,7 +1464,12 @@ cdH5S85GpJToxgXdNYF7Jy8=
                 .await
                 .is_ok()
         );
-        assert!(validator.validate(&sign_rs256_token(&edge_claims)).await.is_ok());
+        assert!(
+            validator
+                .validate(&sign_rs256_token(&edge_claims))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -1593,7 +1610,12 @@ cdH5S85GpJToxgXdNYF7Jy8=
                 .await
                 .is_ok()
         );
-        assert!(validator.validate(&sign_rs256_token(&before_exp)).await.is_ok());
+        assert!(
+            validator
+                .validate(&sign_rs256_token(&before_exp))
+                .await
+                .is_ok()
+        );
 
         // With leeway=60: now - 60 == exp -> TokenExpired; now - 59 == exp -> valid.
         let validator_skew = seeded_validator(

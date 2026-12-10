@@ -38,7 +38,10 @@ impl Policy {
             "" | "classical" => Ok(Self::Classical),
             "hybrid" => Ok(Self::Hybrid),
             "pq" => Ok(Self::Pq),
-            other => Err(FileSignError::new("malformed", format!("unknown policy {other:?}"))),
+            other => Err(FileSignError::new(
+                "malformed",
+                format!("unknown policy {other:?}"),
+            )),
         }
     }
 }
@@ -177,18 +180,31 @@ impl KeySet {
                         continue;
                     }
                     if obj.contains_key("d") {
-                        return Err(FileSignError::new("malformed", "JWK carries private member d"));
+                        return Err(FileSignError::new(
+                            "malformed",
+                            "JWK carries private member d",
+                        ));
                     }
                     let x = decode_b64url(obj.get("x").and_then(|v| v.as_str()).unwrap_or(""))?;
-                    let arr: [u8; 32] = x
-                        .try_into()
-                        .map_err(|_| FileSignError::new("malformed", "invalid Ed25519 key length"))?;
-                    let vk = EdVerifyingKey::from_bytes(&arr)
-                        .map_err(|e| FileSignError::new("malformed", format!("bad Ed25519 key: {e}")))?;
+                    let arr: [u8; 32] = x.try_into().map_err(|_| {
+                        FileSignError::new("malformed", "invalid Ed25519 key length")
+                    })?;
+                    let vk = EdVerifyingKey::from_bytes(&arr).map_err(|e| {
+                        FileSignError::new("malformed", format!("bad Ed25519 key: {e}"))
+                    })?;
                     if keys.contains_key(kid) {
-                        return Err(FileSignError::new("malformed", format!("duplicate kid {kid}")));
+                        return Err(FileSignError::new(
+                            "malformed",
+                            format!("duplicate kid {kid}"),
+                        ));
                     }
-                    keys.insert(kid.to_string(), PublicKeyEntry { alg: "EdDSA", material: KeyMaterial::Ed25519(vk) });
+                    keys.insert(
+                        kid.to_string(),
+                        PublicKeyEntry {
+                            alg: "EdDSA",
+                            material: KeyMaterial::Ed25519(vk),
+                        },
+                    );
                 }
                 "RSA" => {
                     let alg = obj.get("alg").and_then(|v| v.as_str()).unwrap_or("RS256");
@@ -196,7 +212,10 @@ impl KeySet {
                         continue;
                     }
                     if obj.contains_key("d") {
-                        return Err(FileSignError::new("malformed", "JWK carries private member d"));
+                        return Err(FileSignError::new(
+                            "malformed",
+                            "JWK carries private member d",
+                        ));
                     }
                     let n = obj.get("n").and_then(|v| v.as_str()).unwrap_or("");
                     let e = obj.get("e").and_then(|v| v.as_str()).unwrap_or("");
@@ -206,7 +225,8 @@ impl KeySet {
                     let Some(&n_first) = n_trimmed.first() else {
                         return Err(FileSignError::new("malformed", "RSA modulus < 2048 bits"));
                     };
-                    let bit_len = (n_trimmed.len() - 1) * 8 + (8 - n_first.leading_zeros() as usize);
+                    let bit_len =
+                        (n_trimmed.len() - 1) * 8 + (8 - n_first.leading_zeros() as usize);
                     if bit_len < 2048 {
                         return Err(FileSignError::new("malformed", "RSA modulus < 2048 bits"));
                     }
@@ -217,10 +237,14 @@ impl KeySet {
                     if (e_last & 1) == 0 || (e_trimmed.len() == 1 && e_last < 3) {
                         return Err(FileSignError::new("malformed", "invalid RSA exponent"));
                     }
-                    let dk = DecodingKey::from_rsa_components(n, e)
-                        .map_err(|err| FileSignError::new("malformed", format!("invalid RSA key: {err}")))?;
+                    let dk = DecodingKey::from_rsa_components(n, e).map_err(|err| {
+                        FileSignError::new("malformed", format!("invalid RSA key: {err}"))
+                    })?;
                     if keys.contains_key(kid) {
-                        return Err(FileSignError::new("malformed", format!("duplicate kid {kid}")));
+                        return Err(FileSignError::new(
+                            "malformed",
+                            format!("duplicate kid {kid}"),
+                        ));
                     }
                     keys.insert(
                         kid.to_string(),
@@ -238,15 +262,22 @@ impl KeySet {
                     if obj.contains_key("priv") {
                         return Err(FileSignError::new("malformed", "AKP JWK carries priv"));
                     }
-                    let pub_bytes = decode_b64url(obj.get("pub").and_then(|v| v.as_str()).unwrap_or(""))?;
+                    let pub_bytes =
+                        decode_b64url(obj.get("pub").and_then(|v| v.as_str()).unwrap_or(""))?;
                     if pub_bytes.len() != ML_DSA_65_PUB_BYTES {
-                        return Err(FileSignError::new("malformed", "invalid ML-DSA-65 pub length"));
+                        return Err(FileSignError::new(
+                            "malformed",
+                            "invalid ML-DSA-65 pub length",
+                        ));
                     }
                     let enc = MlEncodedKey::<MlDsa65>::try_from(pub_bytes.as_slice())
                         .map_err(|_| FileSignError::new("malformed", "invalid ML-DSA-65 pub"))?;
                     let vk = MlVerifyingKey::<MlDsa65>::decode(&enc);
                     if keys.contains_key(kid) {
-                        return Err(FileSignError::new("malformed", format!("duplicate kid {kid}")));
+                        return Err(FileSignError::new(
+                            "malformed",
+                            format!("duplicate kid {kid}"),
+                        ));
                     }
                     keys.insert(
                         kid.to_string(),
@@ -271,20 +302,32 @@ impl KeySet {
             return Err(FileSignError::new("malformed", "empty envelope"));
         }
         if envelope_bytes.len() > MAX_ENVELOPE_BYTES {
-            return Err(FileSignError::new("envelope_too_large", "envelope exceeds limit"));
+            return Err(FileSignError::new(
+                "envelope_too_large",
+                "envelope exceeds limit",
+            ));
         }
         let env: EnvelopeDoc = serde_json::from_slice(envelope_bytes)
             .map_err(|e| FileSignError::new("malformed", format!("invalid envelope JSON: {e}")))?;
         if env.version != VERSION {
-            return Err(FileSignError::new("unsupported_version", format!("version {}", env.version)));
+            return Err(FileSignError::new(
+                "unsupported_version",
+                format!("version {}", env.version),
+            ));
         }
         if env.payload_canonical.is_empty() || env.signatures.is_empty() {
-            return Err(FileSignError::new("malformed", "missing payloadCanonical or signatures"));
+            return Err(FileSignError::new(
+                "malformed",
+                "missing payloadCanonical or signatures",
+            ));
         }
         if env.signatures.len() > MAX_SIGNATURES {
             return Err(FileSignError::new(
                 "malformed",
-                format!("too many signatures ({} > {MAX_SIGNATURES})", env.signatures.len()),
+                format!(
+                    "too many signatures ({} > {MAX_SIGNATURES})",
+                    env.signatures.len()
+                ),
             ));
         }
         let payload_bytes = decode_b64url(&env.payload_canonical)?;
@@ -299,10 +342,16 @@ impl KeySet {
 
         for entry in &env.signatures {
             if !matches!(entry.alg.as_str(), "EdDSA" | "RS256" | "ML-DSA-65") {
-                return Err(FileSignError::new("unsupported_alg", format!("unsupported alg {}", entry.alg)));
+                return Err(FileSignError::new(
+                    "unsupported_alg",
+                    format!("unsupported alg {}", entry.alg),
+                ));
             }
             if !is_valid_kid(&entry.kid) {
-                return Err(FileSignError::new("malformed", format!("invalid kid {}", entry.kid)));
+                return Err(FileSignError::new(
+                    "malformed",
+                    format!("invalid kid {}", entry.kid),
+                ));
             }
             if !seen_kids.insert(entry.kid.as_str()) {
                 return Err(FileSignError::new(
@@ -312,18 +361,27 @@ impl KeySet {
             }
             let sig_bytes = decode_b64url(&entry.sig)?;
             if entry.alg == "ML-DSA-65" && sig_bytes.len() != ML_DSA_65_SIG_BYTES {
-                return Err(FileSignError::new("invalid_signature", "invalid ML-DSA-65 signature length"));
+                return Err(FileSignError::new(
+                    "invalid_signature",
+                    "invalid ML-DSA-65 signature length",
+                ));
             }
             let Some(pub_key) = self.keys.get(&entry.kid) else {
                 if opts.strict_all_signatures {
-                    return Err(FileSignError::new("unknown_key", format!("unknown kid {}", entry.kid)));
+                    return Err(FileSignError::new(
+                        "unknown_key",
+                        format!("unknown kid {}", entry.kid),
+                    ));
                 }
                 continue;
             };
             if pub_key.alg != entry.alg {
                 return Err(FileSignError::new(
                     "key_alg_mismatch",
-                    format!("kid {} has alg {}, sig claims {}", entry.kid, pub_key.alg, entry.alg),
+                    format!(
+                        "kid {} has alg {}, sig claims {}",
+                        entry.kid, pub_key.alg, entry.alg
+                    ),
                 ));
             }
             if !verify_material(&pub_key.material, &signing_input, &entry.sig, &sig_bytes) {
@@ -345,17 +403,29 @@ impl KeySet {
         }
 
         if verified.is_empty() {
-            return Err(FileSignError::new("unknown_key", "no signature matched a trusted key"));
+            return Err(FileSignError::new(
+                "unknown_key",
+                "no signature matched a trusted key",
+            ));
         }
         match opts.policy {
             Policy::Classical if !has_classical => {
-                return Err(FileSignError::new("policy_not_met", "classical policy requires EdDSA or RS256"));
+                return Err(FileSignError::new(
+                    "policy_not_met",
+                    "classical policy requires EdDSA or RS256",
+                ));
             }
             Policy::Hybrid if !has_classical || !has_pq => {
-                return Err(FileSignError::new("policy_not_met", "hybrid policy requires classical + ML-DSA-65"));
+                return Err(FileSignError::new(
+                    "policy_not_met",
+                    "hybrid policy requires classical + ML-DSA-65",
+                ));
             }
             Policy::Pq if !has_pq => {
-                return Err(FileSignError::new("policy_not_met", "pq policy requires ML-DSA-65"));
+                return Err(FileSignError::new(
+                    "policy_not_met",
+                    "pq policy requires ML-DSA-65",
+                ));
             }
             _ => {}
         }
@@ -363,16 +433,28 @@ impl KeySet {
         let payload: FileSignPayload = serde_json::from_slice(&payload_bytes)
             .map_err(|e| FileSignError::new("malformed", format!("invalid payload JSON: {e}")))?;
         if payload.version != VERSION {
-            return Err(FileSignError::new("unsupported_version", "payload version mismatch"));
+            return Err(FileSignError::new(
+                "unsupported_version",
+                "payload version mismatch",
+            ));
         }
-        if payload.issuer.is_empty() || !is_valid_rfc3339(&payload.issued_at) || payload.files.is_empty() {
-            return Err(FileSignError::new("malformed", "payload missing or invalid required fields"));
+        if payload.issuer.is_empty()
+            || !is_valid_rfc3339(&payload.issued_at)
+            || payload.files.is_empty()
+        {
+            return Err(FileSignError::new(
+                "malformed",
+                "payload missing or invalid required fields",
+            ));
         }
         let mut seen = HashSet::new();
         for f in &payload.files {
             validate_path(&f.path)?;
             if !seen.insert(f.path.as_str()) {
-                return Err(FileSignError::new("malformed", format!("duplicate path {}", f.path)));
+                return Err(FileSignError::new(
+                    "malformed",
+                    format!("duplicate path {}", f.path),
+                ));
             }
             if f.size_bytes < 0 {
                 return Err(FileSignError::new("malformed", "negative sizeBytes"));
@@ -424,7 +506,10 @@ impl KeySet {
     }
 }
 
-fn verify_reader_against_digest<R: Read>(r: &mut R, want: &FileDigest) -> Result<(), FileSignError> {
+fn verify_reader_against_digest<R: Read>(
+    r: &mut R,
+    want: &FileDigest,
+) -> Result<(), FileSignError> {
     let mut h256 = Sha256::new();
     let mut h512 = Sha512::new();
     let mut buf = [0u8; 32 * 1024];
@@ -441,14 +526,20 @@ fn verify_reader_against_digest<R: Read>(r: &mut R, want: &FileDigest) -> Result
         total += n as i64;
     }
     if total != want.size_bytes {
-        return Err(FileSignError::new("size_mismatch", format!("{}: size mismatch", want.path)));
+        return Err(FileSignError::new(
+            "size_mismatch",
+            format!("{}: size mismatch", want.path),
+        ));
     }
     let want256 = decode_b64url(&want.sha256)?;
     let want512 = decode_b64url(&want.sha512)?;
     let got256 = h256.finalize();
     let got512 = h512.finalize();
     if !ct_eq(&got256[..], &want256) || !ct_eq(&got512[..], &want512) {
-        return Err(FileSignError::new("digest_mismatch", format!("{}: digest mismatch", want.path)));
+        return Err(FileSignError::new(
+            "digest_mismatch",
+            format!("{}: digest mismatch", want.path),
+        ));
     }
     Ok(())
 }
@@ -472,15 +563,21 @@ fn strip_leading_zeros(b: &[u8]) -> &[u8] {
 fn verify_material(mat: &KeyMaterial, msg: &[u8], sig_b64: &str, sig_bytes: &[u8]) -> bool {
     match mat {
         KeyMaterial::Ed25519(vk) => {
-            let Ok(sig) = EdSignature::from_slice(sig_bytes) else { return false };
+            let Ok(sig) = EdSignature::from_slice(sig_bytes) else {
+                return false;
+            };
             vk.verify_strict(msg, &sig).is_ok()
         }
         KeyMaterial::Rsa(dk) => {
             jsonwebtoken::crypto::verify(sig_b64, msg, dk, Algorithm::RS256).unwrap_or(false)
         }
         KeyMaterial::MlDsa65(vk) => {
-            let Ok(enc) = MlEncodedSig::<MlDsa65>::try_from(sig_bytes) else { return false };
-            let Some(sig) = MlSignature::<MlDsa65>::decode(&enc) else { return false };
+            let Ok(enc) = MlEncodedSig::<MlDsa65>::try_from(sig_bytes) else {
+                return false;
+            };
+            let Some(sig) = MlSignature::<MlDsa65>::decode(&enc) else {
+                return false;
+            };
             vk.verify(msg, &sig).is_ok()
         }
     }
@@ -505,33 +602,51 @@ fn is_valid_rfc3339(s: &str) -> bool {
     if bytes.len() < 20 {
         return false;
     }
-    let Some(year) = parse_ascii_digits(&bytes[0..4]) else { return false };
+    let Some(year) = parse_ascii_digits(&bytes[0..4]) else {
+        return false;
+    };
     if bytes[4] != b'-' {
         return false;
     }
-    let Some(month) = parse_ascii_digits(&bytes[5..7]) else { return false };
+    let Some(month) = parse_ascii_digits(&bytes[5..7]) else {
+        return false;
+    };
     if bytes[7] != b'-' {
         return false;
     }
-    let Some(day) = parse_ascii_digits(&bytes[8..10]) else { return false };
+    let Some(day) = parse_ascii_digits(&bytes[8..10]) else {
+        return false;
+    };
     if !matches!(bytes[10], b'T' | b't') {
         return false;
     }
-    let Some(hour) = parse_ascii_digits(&bytes[11..13]) else { return false };
+    let Some(hour) = parse_ascii_digits(&bytes[11..13]) else {
+        return false;
+    };
     if bytes[13] != b':' {
         return false;
     }
-    let Some(minute) = parse_ascii_digits(&bytes[14..16]) else { return false };
+    let Some(minute) = parse_ascii_digits(&bytes[14..16]) else {
+        return false;
+    };
     if bytes[16] != b':' {
         return false;
     }
-    let Some(second) = parse_ascii_digits(&bytes[17..19]) else { return false };
+    let Some(second) = parse_ascii_digits(&bytes[17..19]) else {
+        return false;
+    };
 
     let is_leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
     let max_day = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 => if is_leap { 29 } else { 28 },
+        2 => {
+            if is_leap {
+                29
+            } else {
+                28
+            }
+        }
         _ => return false,
     };
     if day < 1 || day > max_day || hour > 23 || minute > 59 || second > 59 {
@@ -550,8 +665,12 @@ fn is_valid_rfc3339(s: &str) -> bool {
     match rest {
         [b'Z' | b'z'] => true,
         [b'+' | b'-', h1, h2, b':', m1, m2] => {
-            let Some(off_hour) = parse_ascii_digits(&[*h1, *h2]) else { return false };
-            let Some(off_min) = parse_ascii_digits(&[*m1, *m2]) else { return false };
+            let Some(off_hour) = parse_ascii_digits(&[*h1, *h2]) else {
+                return false;
+            };
+            let Some(off_min) = parse_ascii_digits(&[*m1, *m2]) else {
+                return false;
+            };
             off_hour <= 23 && off_min <= 59
         }
         _ => false,
@@ -569,9 +688,14 @@ pub fn validate_path(p: &str) -> Result<(), FileSignError> {
         if seg.is_empty()
             || seg == "."
             || seg == ".."
-            || !seg.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+            || !seg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
         {
-            return Err(FileSignError::new("invalid_path", "disallowed path segment"));
+            return Err(FileSignError::new(
+                "invalid_path",
+                "disallowed path segment",
+            ));
         }
     }
     Ok(())
@@ -580,18 +704,27 @@ pub fn validate_path(p: &str) -> Result<(), FileSignError> {
 fn is_valid_kid(kid: &str) -> bool {
     !kid.is_empty()
         && kid.len() <= 64
-        && kid.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        && kid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 fn decode_b64url(s: &str) -> Result<Vec<u8>, FileSignError> {
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+    if s.is_empty()
+        || !s
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
         return Err(FileSignError::new("malformed", "non-canonical base64url"));
     }
     let decoded = URL_SAFE_NO_PAD
         .decode(s)
         .map_err(|_| FileSignError::new("malformed", "invalid base64url"))?;
     if URL_SAFE_NO_PAD.encode(&decoded) != s {
-        return Err(FileSignError::new("malformed", "non-canonical base64url trailing bits"));
+        return Err(FileSignError::new(
+            "malformed",
+            "non-canonical base64url trailing bits",
+        ));
     }
     Ok(decoded)
 }
@@ -810,7 +943,10 @@ mod tests {
         let mut dup_env = env.clone();
         dup_env["signatures"] = serde_json::json!([sig0.clone(), sig0.clone()]);
         let err = ks
-            .verify_envelope(&serde_json::to_vec(&dup_env).expect("json"), &VerifyOptions::default())
+            .verify_envelope(
+                &serde_json::to_vec(&dup_env).expect("json"),
+                &VerifyOptions::default(),
+            )
             .expect_err("duplicate kid in envelope must be rejected");
         assert_eq!(err.reason, "malformed");
 
@@ -827,7 +963,10 @@ mod tests {
         let mut too_many_env = env;
         too_many_env["signatures"] = serde_json::Value::Array(many);
         let err = ks
-            .verify_envelope(&serde_json::to_vec(&too_many_env).expect("json"), &VerifyOptions::default())
+            .verify_envelope(
+                &serde_json::to_vec(&too_many_env).expect("json"),
+                &VerifyOptions::default(),
+            )
             .expect_err(">16 signatures must be rejected");
         assert_eq!(err.reason, "malformed");
     }
@@ -844,14 +983,20 @@ mod tests {
         ] {
             let (ks, env) = make_signed_ed25519_case(bad);
             let err = ks
-                .verify_envelope(&serde_json::to_vec(&env).expect("json"), &VerifyOptions::default())
+                .verify_envelope(
+                    &serde_json::to_vec(&env).expect("json"),
+                    &VerifyOptions::default(),
+                )
                 .expect_err("invalid issuedAt must be rejected");
             assert_eq!(err.reason, "malformed", "issuedAt={bad}");
         }
 
         let (ks, env) = make_signed_ed25519_case("2026-04-01T12:34:56.789+02:00");
         let vm = ks
-            .verify_envelope(&serde_json::to_vec(&env).expect("json"), &VerifyOptions::default())
+            .verify_envelope(
+                &serde_json::to_vec(&env).expect("json"),
+                &VerifyOptions::default(),
+            )
             .expect("valid RFC 3339 issuedAt must succeed");
         assert_eq!(vm.payload.issued_at, "2026-04-01T12:34:56.789+02:00");
     }
