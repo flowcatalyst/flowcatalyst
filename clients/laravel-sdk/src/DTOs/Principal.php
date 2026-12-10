@@ -30,6 +30,12 @@ class Principal
         // request asked for returnInviteLink:true (passwordless INTERNAL
         // user). Live 72h bearer credential — never log it.
         public readonly ?string $inviteLink = null,
+        // A non-human test or smoke-test user: the platform sends it no
+        // e-mail and refuses it ANCHOR scope and platform roles.
+        public readonly bool $synthetic = false,
+        // Populated ONLY on a createUser response, and only when the request
+        // asked for generatePassword:true. Shown once — never log it.
+        public readonly ?string $generatedPassword = null,
     ) {}
 
     public static function fromGenerated(PrincipalDto $dto): self
@@ -69,6 +75,8 @@ class Principal
             createdAt: $data['createdAt'] ?? null,
             updatedAt: $data['updatedAt'] ?? null,
             inviteLink: $data['inviteLink'] ?? null,
+            synthetic: $data['synthetic'] ?? false,
+            generatedPassword: $data['generatedPassword'] ?? null,
         );
     }
 
@@ -89,6 +97,8 @@ class Principal
             'createdAt' => $this->createdAt,
             'updatedAt' => $this->updatedAt,
             'inviteLink' => $this->inviteLink,
+            'synthetic' => $this->synthetic,
+            'generatedPassword' => $this->generatedPassword,
         ];
     }
 

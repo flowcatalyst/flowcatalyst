@@ -77,4 +77,20 @@ final class CreateUserRequestTest extends TestCase
         ))->toArray();
         self::assertSame('https://app.example.com/auth/callback', $set['inviteRedirectUri']);
     }
+
+    public function test_synthetic_and_generate_password_are_sent_only_when_set(): void
+    {
+        $payload = (new CreateUserRequest(email: 'a@example.com', name: 'Alice'))->toArray();
+        self::assertArrayNotHasKey('synthetic', $payload);
+        self::assertArrayNotHasKey('generatePassword', $payload);
+
+        $payload = (new CreateUserRequest(
+            email: 'tester@example.com',
+            name: 'Tester',
+            synthetic: true,
+            generatePassword: true,
+        ))->toArray();
+        self::assertTrue($payload['synthetic']);
+        self::assertTrue($payload['generatePassword']);
+    }
 }

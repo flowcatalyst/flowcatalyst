@@ -39,6 +39,7 @@ class Principals
         ?string $type = null,
         ?bool $active = null,
         ?string $email = null,
+        ?bool $synthetic = null,
     ): PrincipalList {
         $this->deprecatedAdminMethod(__FUNCTION__);
         $queryParams = [];
@@ -54,6 +55,9 @@ class Principals
         }
         if ($email !== null) {
             $queryParams['email'] = $email;
+        }
+        if ($synthetic !== null) {
+            $queryParams['synthetic'] = $synthetic ? 'true' : 'false';
         }
 
         $query = !empty($queryParams) ? '?' . http_build_query($queryParams) : '';

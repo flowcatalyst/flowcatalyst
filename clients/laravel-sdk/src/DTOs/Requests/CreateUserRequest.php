@@ -43,6 +43,13 @@ namespace FlowCatalyst\DTOs\Requests;
  * sign-in as usual. It applies to both the platform-sent invite email and
  * `returnInviteLink`. A malformed value is rejected with
  * INVITE_REDIRECT_URI_INVALID and no user is created.
+ *
+ * `synthetic` marks a non-human test or smoke-test user: the platform sends
+ * it no e-mail and refuses ANCHOR scope, platform roles and
+ * allApplications for it. `generatePassword` (not with `password`) has the
+ * platform generate a strong password and return it once, as
+ * `Principal::$generatedPassword`; treat it like any password and never
+ * log it.
  */
 final class CreateUserRequest
 {
@@ -56,6 +63,8 @@ final class CreateUserRequest
         public readonly ?bool $sendInvitation = null,
         public readonly ?bool $returnInviteLink = null,
         public readonly ?string $inviteRedirectUri = null,
+        public readonly ?bool $synthetic = null,
+        public readonly ?bool $generatePassword = null,
     ) {}
 
     /**
@@ -87,6 +96,12 @@ final class CreateUserRequest
         }
         if ($this->inviteRedirectUri !== null) {
             $payload['inviteRedirectUri'] = $this->inviteRedirectUri;
+        }
+        if ($this->synthetic !== null) {
+            $payload['synthetic'] = $this->synthetic;
+        }
+        if ($this->generatePassword !== null) {
+            $payload['generatePassword'] = $this->generatePassword;
         }
         return $payload;
     }
