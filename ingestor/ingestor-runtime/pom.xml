@@ -26,21 +26,10 @@
       <groupId>io.flowcatalyst.ingestor</groupId>
       <artifactId>function-api</artifactId>
     </dependency>
-    <!-- Checks platform access tokens presented to HTTP ingestions. -->
+    <!-- Config, lifecycle, health endpoints, HTTP server (Vert.x), HTTP clients, and platform token verification. -->
     <dependency>
       <groupId>io.flowcatalyst.framework</groupId>
-      <artifactId>framework-auth</artifactId>
-    </dependency>
-    <!-- Config, lifecycle and the health endpoints. -->
-    <dependency>
-      <groupId>io.flowcatalyst.framework</groupId>
-      <artifactId>framework-http-jetty</artifactId>
-    </dependency>
-
-    <!-- Calls to the platform's runtime API. -->
-    <dependency>
-      <groupId>io.flowcatalyst.framework</groupId>
-      <artifactId>framework-httpclient-module</artifactId>
+      <artifactId>framework-http</artifactId>
     </dependency>
 
     <!-- The platform client: its service-account token carries every runtime call. -->
@@ -154,14 +143,7 @@
     </dependency>
     <dependency>
       <groupId>io.flowcatalyst.framework</groupId>
-      <artifactId>framework-auth</artifactId>
-      <type>test-jar</type>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>io.flowcatalyst.framework</groupId>
-      <artifactId>framework-database</artifactId>
-      <type>test-jar</type>
+      <artifactId>framework-testing</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>

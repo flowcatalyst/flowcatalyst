@@ -4,43 +4,39 @@ import io.flowcatalyst.framework.auth.PlatformTokens;
 import io.flowcatalyst.framework.config.Config;
 import io.flowcatalyst.framework.config.Setting;
 import io.flowcatalyst.framework.core.App;
-import io.flowcatalyst.framework.core.AppBuilder;
-import io.flowcatalyst.framework.core.Background;
+import io.flowcatalyst.framework.core.Boot;
+import io.flowcatalyst.framework.core.Declarer;
 import io.flowcatalyst.framework.core.LoopOptions;
-import io.flowcatalyst.framework.core.Module;
-import io.flowcatalyst.framework.core.MonotonicClock;
-import io.flowcatalyst.framework.flowcatalyst.FlowCatalystModule;
+import io.flowcatalyst.framework.flowcatalyst.FlowCatalyst;
 import io.flowcatalyst.framework.flowcatalyst.PlatformClient;
 import io.flowcatalyst.framework.http.Routes;
-import io.flowcatalyst.framework.metrics.Metrics;
 import io.flowcatalyst.framework.http.ratelimit.RateLimiter;
 import io.flowcatalyst.framework.httpclient.Auth;
 import io.flowcatalyst.framework.httpclient.HttpClients;
 import io.flowcatalyst.framework.httpclient.ServiceClient;
 import io.flowcatalyst.framework.httpclient.ServiceOptions;
 import io.flowcatalyst.framework.httpclient.module.ServiceClients;
-import java.net.InetAddress;
-import java.net.URI;
-import java.net.UnknownHostException;
 import io.flowcatalyst.function.FunctionApi;
+import io.flowcatalyst.ingestor.contract.Ingestion;
 import io.flowcatalyst.ingestor.extension.ExtensionApi;
 import io.flowcatalyst.ingestor.functions.FunctionHost;
 import io.flowcatalyst.ingestor.functions.context.DbPools;
 import io.flowcatalyst.ingestor.functions.context.LogBudget;
 import io.flowcatalyst.ingestor.functions.control.HttpControlPlane;
 import io.flowcatalyst.ingestor.functions.trace.FunctionTraceOptions;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.InstantSource;
-import io.flowcatalyst.ingestor.contract.Ingestion;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.BiConsumer;
-import java.util.function.Consumer;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.apache.camel.CamelContext;
 import org.apache.camel.ProducerTemplate;
@@ -50,12 +46,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The Camel context, the routes built from ingestions, and the loop that keeps them current. List
- * {@code HttpClientModule} with it, and {@code FlowCatalystModule} before it: every call to the
- * platform's runtime API is made as that module's service account, which holds the platform's
+ * The Camel context, the routes built from ingestions, and the loop that keeps them current. Declare
+ * and build {@link ServiceClients} and {@link FlowCatalyst} before it: every call to the platform's
+ * runtime API is made as that module's service account, which holds the platform's
  * {@code platform:ingestion-runtime} role.
  */
-public final class RuntimeModule implements Module {
+public final class RuntimeModule {
 
   /** The module id. */
   public static final String ID = "ingest-runtime";
@@ -166,7 +162,7 @@ public final class RuntimeModule implements Module {
   /**
    * The system property that makes Camel's own threads (its consumers, timers and scheduled polls)
    * virtual. Every source is I/O bound. Camel reads it once, when its thread code first loads, which
-   * is after this module registers.
+   * is after this module declares.
    */
   static final String CAMEL_VIRTUAL_THREADS = "camel.threads.virtual.enabled";
 
@@ -208,9 +204,15 @@ public final class RuntimeModule implements Module {
 
   private static final Logger LOG = LoggerFactory.getLogger(RuntimeModule.class);
 
-  private @Nullable ProducerTemplate producer;
-  private @Nullable ScheduledExecutorService watchdog;
-  private @Nullable FunctionHost functions;
+  /**
+   * Services built by {@link #build}.
+   *
+   * @param camel the Camel context, or {@code null} when {@code ingest.ingestion-enabled} is false
+   * @param extensions the loaded extensions, or {@code null} when {@code ingest.ingestion-enabled} is false
+   */
+  public record Built(@Nullable CamelContext camel, @Nullable Extensions extensions) {}
+
+  private RuntimeModule() {}
 
   /** {@code runtime-<hostname>}, with anything the platform would refuse in a runtime id made {@code -}. */
   private static String defaultRuntimeId() {
@@ -224,283 +226,270 @@ public final class RuntimeModule implements Module {
     return id.length() > 100 ? id.substring(0, 100) : id;
   }
 
-  @Override
-  public String id() {
-    return ID;
-  }
-
-  @Override
-  public void register(AppBuilder app) {
+  /**
+   * Declares all {@code ingest.*} settings on {@code app}.
+   *
+   * @param app the application being declared
+   */
+  public static void declare(App app) {
     // Unless the JVM was started with it set either way.
     if (System.getProperty(CAMEL_VIRTUAL_THREADS) == null) {
       System.setProperty(CAMEL_VIRTUAL_THREADS, "true");
     }
-    app.declare(RUNTIME_ID);
-    app.declare(POLL_INTERVAL);
-    app.declare(AWS_ENDPOINT);
-    app.declare(ADVERTISED_URL);
-    app.declare(EXTENSIONS_DIR);
-    app.declare(EXTENSIONS_MANIFEST);
-    app.declare(CAMEL_ROUTES_ENABLED);
-    app.declare(FUNCTIONS_ENABLED);
-    app.declare(FUNCTIONS_POOL);
-    app.declare(FUNCTIONS_DB_MAX_POOLS);
-    app.declare(FUNCTIONS_DB_MAX_CONNS);
-    app.declare(FUNCTIONS_DB_IDLE_TTL);
-    app.declare(FUNCTIONS_LOG_RATE);
-    app.declare(FUNCTIONS_LOG_BURST);
-    app.declare(INGESTION_ENABLED);
-    app.declare(SECRETS_CACHE_TTL);
-    app.declare(TRACE_QUEUE);
-
-    app.provide(
-        Extensions.class,
-        lookup -> {
-          Config config = lookup.get(Config.class);
-          Path directory = config.find(EXTENSIONS_DIR).map(Path::of).orElse(null);
-          Optional<String> manifest = config.find(EXTENSIONS_MANIFEST);
-          if (manifest.isEmpty()) {
-            return Extensions.load(directory, config.get(CAMEL_ROUTES_ENABLED));
-          }
-          return Extensions.load(directory, manifest.get(), new S3ExtensionObjects(config.find(AWS_ENDPOINT).orElse(null)), config.get(CAMEL_ROUTES_ENABLED));
-        });
-    app.provide(
-        PlatformApi.class,
-        lookup -> {
-          Config config = lookup.get(Config.class);
-          String runtimeId = config.get(RUNTIME_ID);
-          if (!RUNTIME_NAME.matcher(runtimeId).matches()) {
-            throw new IllegalStateException("ingest.runtime-id must match " + RUNTIME_NAME.pattern() + ", was '" + runtimeId + "'");
-          }
-          PlatformClient platform = lookup.get(PlatformClient.class);
-          // As the runtime's service account: its token carries platform:ingestion:runtime:operate.
-          ServiceClient client =
-              lookup
-                  .get(ServiceClients.class)
-                  .register(
-                      ServiceOptions.builder(Capture.PLATFORM_CLIENT, config.get(FlowCatalystModule.BASE_URL))
-                          .requestTimeout(config.get(FlowCatalystModule.TIMEOUT))
-                          .auth(Auth.bearer(platform::accessToken, platform::clearToken))
-                          .build());
-          return new PlatformApi(
-              client,
-              runtimeId,
-              config.find(ADVERTISED_URL).map(URI::toString).orElse(null),
-              lookup.get(Extensions.class).kinds(),
-              platform::clearToken);
-        });
-    app.provide(OutboundGuard.class, lookup -> OutboundGuard.forEnvironment(lookup.get(Config.class).environment()));
-    app.provide(RuntimeApi.class, lookup -> lookup.get(PlatformApi.class));
-    app.provide(StateStore.class, lookup -> lookup.get(PlatformApi.class));
-    app.provide(SignatureVerifier.class, lookup -> lookup.get(PlatformApi.class));
-    // One breaker for every ingestion's jobs (docs/ingestor-failure-pacing.md, R2).
-    app.provide(JobSink.class, lookup -> new HoldingJobSink(lookup.get(PlatformApi.class)));
-    app.provide(
-        Secrets.class,
-        lookup ->
-            new Secrets(lookup.get(PlatformApi.class), System::getenv, lookup.get(Config.class).get(SECRETS_CACHE_TTL), System::nanoTime));
-    app.provide(RateLimiter.class, lookup -> HttpIngest.limiter(lookup.get(MonotonicClock.class)));
-    app.provide(
-        SourceEndpoints.class,
-        lookup ->
-            new CamelSourceEndpoints(
-                lookup.get(Secrets.class),
-                lookup.get(StateStore.class),
-                lookup.get(Config.class).find(AWS_ENDPOINT).orElse(null),
-                lookup.get(ServiceClients.class),
-                lookup.get(Extensions.class),
-                lookup.get(OutboundGuard.class)));
-    app.provide(
-        TraceShipper.class,
-        lookup -> {
-          TraceShipper shipper = new TraceShipper(lookup.get(PlatformApi.class), lookup.get(Config.class).get(TRACE_QUEUE));
-          shipper.start();
-          return shipper;
-        });
-    app.provide(
-        TraceWindows.class,
-        lookup -> {
-          Secrets secrets = lookup.get(Secrets.class);
-          return new TraceWindows(lookup.get(InstantSource.class), lookup.get(TraceShipper.class), secrets::valuesOf, secrets::conceal);
-        });
-    app.provide(ExchangeCounters.class, lookup -> new ExchangeCounters(lookup.get(InstantSource.class)));
-    app.provide(SourceHealth.class, lookup -> new SourceHealth());
-    app.provide(
-        CamelContext.class,
-        lookup -> {
-          DefaultCamelContext camel = new DefaultCamelContext();
-          // A route stopped is given this long to finish its exchange in flight, then cut off; a
-          // stop of the whole runtime stops them all at once (RuntimeModule.shutdown).
-          camel.getShutdownStrategy().setTimeout(Reconciler.ROUTE_STOP.toSeconds());
-          return camel;
-        });
-    app.provide(
-        Reconciler.class,
-        lookup -> {
-          SourceEndpoints endpoints = lookup.get(SourceEndpoints.class);
-          JobSink sink = lookup.get(JobSink.class);
-          ExchangeCounters counters = lookup.get(ExchangeCounters.class);
-          SourceHealth health = lookup.get(SourceHealth.class);
-          Secrets secrets = lookup.get(Secrets.class);
-          TraceWindows traces = lookup.get(TraceWindows.class);
-          SignatureVerifier signatureVerifier = lookup.get(SignatureVerifier.class);
-          return new Reconciler(
-              lookup.get(CamelContext.class),
-              ingestion -> new IngestionRoute(ingestion, endpoints, sink, counters, health, traces, Pacing.system(), signatureVerifier),
-              health,
-              secrets::forget);
-        });
-    app.provide(
-        TestRunner.class,
-        lookup ->
-            new TestRunner(
-                lookup.get(Secrets.class),
-                lookup.get(ServiceClients.class),
-                lookup.get(Extensions.class),
-                lookup.get(CamelContext.class),
-                System::nanoTime,
-                lookup.get(OutboundGuard.class)));
-    app.provide(
-        RuntimeLoop.class,
-        lookup -> {
-          Config config = lookup.get(Config.class);
-          return new RuntimeLoop(
-              config.get(RUNTIME_ID),
-              config.get(POLL_INTERVAL),
-              lookup.get(RuntimeApi.class),
-              lookup.get(Reconciler.class),
-              lookup.get(ExchangeCounters.class),
-              lookup.get(TestRunner.class),
-              lookup.get(InstantSource.class),
-              lookup.get(MonotonicClock.class),
-              config.get(FlowCatalystModule.TIMEOUT),
-              lookup.get(Secrets.class),
-              config.get(SECRETS_CACHE_TTL),
-              lookup.get(TraceWindows.class));
-        });
+    Declarer d = app.module(ID);
+    d.declare(RUNTIME_ID);
+    d.declare(POLL_INTERVAL);
+    d.declare(AWS_ENDPOINT);
+    d.declare(ADVERTISED_URL);
+    d.declare(EXTENSIONS_DIR);
+    d.declare(EXTENSIONS_MANIFEST);
+    d.declare(CAMEL_ROUTES_ENABLED);
+    d.declare(FUNCTIONS_ENABLED);
+    d.declare(FUNCTIONS_POOL);
+    d.declare(FUNCTIONS_DB_MAX_POOLS);
+    d.declare(FUNCTIONS_DB_MAX_CONNS);
+    d.declare(FUNCTIONS_DB_IDLE_TTL);
+    d.declare(FUNCTIONS_LOG_RATE);
+    d.declare(FUNCTIONS_LOG_BURST);
+    d.declare(INGESTION_ENABLED);
+    d.declare(SECRETS_CACHE_TTL);
+    d.declare(TRACE_QUEUE);
   }
 
   /**
-   * The verifier of platform tokens posted to HTTP ingestions. A platform on plain {@code http} (a
-   * local {@code fcdev}) is accepted only while {@code APP_ENV} is {@code local} or {@code test};
-   * anywhere else an {@code http} base URL fails start-up.
+   * Builds and starts the runtime's ingestion and function roles, mounting their HTTP routes and
+   * registering graceful shutdown hooks on {@code boot}.
+   *
+   * @param boot the boot context
+   * @param clients the HTTP service client registry
+   * @param platform the platform service-account client
+   * @param routes the HTTP server's routes
+   * @return the built runtime handles
    */
-  private static PlatformTokens platformTokens(App app) {
-    Config config = app.config();
-    return PlatformTokens.forEnvironment(
-        config.environment(), config.get(FlowCatalystModule.BASE_URL), config.get(FlowCatalystModule.TIMEOUT), app.get(InstantSource.class));
-  }
-
-  @Override
-  public void boot(App app) {
+  public static Built build(
+      Boot boot, ServiceClients clients, PlatformClient platform, Routes routes) {
     LOG.info(
         "ingestor runtime {} serves ingestor API {} (function API major {}, extension API major {})",
         RuntimeVersions.runtime(),
         RuntimeVersions.api(),
         FunctionApi.MAJOR,
         ExtensionApi.MAJOR);
-    if (app.config().get(INGESTION_ENABLED)) {
-      bootIngestion(app);
+
+    Config config = boot.config();
+    String runtimeId = config.get(RUNTIME_ID);
+    if (!RUNTIME_NAME.matcher(runtimeId).matches()) {
+      throw new IllegalStateException(
+          "ingest.runtime-id must match " + RUNTIME_NAME.pattern() + ", was '" + runtimeId + "'");
+    }
+
+    IngestionRole ingestion = null;
+    if (config.get(INGESTION_ENABLED)) {
+      ingestion = buildIngestion(boot, clients, platform, routes, runtimeId);
     } else {
       LOG.info("ingestion is off (ingest.ingestion-enabled): this process takes no ingestion leases");
     }
-    if (app.config().get(FUNCTIONS_ENABLED)) {
-      bootFunctions(app);
+
+    FunctionHost functions = null;
+    if (config.get(FUNCTIONS_ENABLED)) {
+      functions = buildFunctions(boot, clients, platform, routes, runtimeId);
     }
+
+    final IngestionRole activeIngestion = ingestion;
+    final FunctionHost activeFunctions = functions;
+    // Registered after CamelContext and functionsHttp onClose hooks so reverse-order shutdown
+    // drains routes, sends goodbye and flushes traces before those resources close.
+    boot.onShutdown(
+        ID,
+        () -> {
+          if (activeIngestion != null) {
+            stop(
+                new Parts(
+                    activeFunctions == null ? null : activeFunctions::close,
+                    activeIngestion.watchdog()::shutdownNow,
+                    activeIngestion.loop()::close,
+                    activeIngestion.reconciler(),
+                    activeIngestion.loop()::goodbye,
+                    activeIngestion.traces()::close),
+                boot.shutdownDrain());
+            activeIngestion.producer().stop();
+          } else if (activeFunctions != null) {
+            activeFunctions.close();
+          }
+        });
+
+    return new Built(
+        activeIngestion == null ? null : activeIngestion.camel(),
+        activeIngestion == null ? null : activeIngestion.extensions());
+  }
+
+  private record IngestionRole(
+      CamelContext camel,
+      Extensions extensions,
+      ProducerTemplate producer,
+      Reconciler reconciler,
+      RuntimeLoop loop,
+      TraceShipper traces,
+      ScheduledExecutorService watchdog) {}
+
+  /**
+   * The verifier of platform tokens posted to HTTP ingestions. A platform on plain {@code http} (a
+   * local {@code fcdev}) is accepted only while {@code APP_ENV} is {@code local} or {@code test};
+   * anywhere else an {@code http} base URL fails start-up.
+   */
+  private static PlatformTokens platformTokens(Boot boot) {
+    Config config = boot.config();
+    return PlatformTokens.forEnvironment(
+        config.environment(),
+        config.get(FlowCatalyst.BASE_URL),
+        config.get(FlowCatalyst.TIMEOUT),
+        boot.clock());
   }
 
   /** The function role: the control plane as the runtime's service account, the listener, the reconcile loop. */
-  private void bootFunctions(App app) {
-    Config config = app.config();
-    PlatformClient platform = app.get(PlatformClient.class);
+  private static FunctionHost buildFunctions(
+      Boot boot,
+      ServiceClients clients,
+      PlatformClient platform,
+      Routes routes,
+      String runtimeId) {
+    Config config = boot.config();
     ServiceClient control =
-        app.get(ServiceClients.class)
-            .register(
-                ServiceOptions.builder(FUNCTIONS_CLIENT, config.get(FlowCatalystModule.BASE_URL))
-                    .requestTimeout(config.get(FlowCatalystModule.TIMEOUT))
-                    .maxResponseBytes(HttpControlPlane.MAX_ARTIFACT_BYTES + 1)
-                    .auth(Auth.bearer(platform::accessToken, platform::clearToken))
-                    .build());
-    functions =
-        FunctionHost.start(
-            config.get(FUNCTIONS_POOL),
-            config.get(RUNTIME_ID),
-            RuntimeVersions.runtime(),
-            new HttpControlPlane(control),
-            app.get(HttpClients.class),
-            platformTokens(app),
-            app.get(Routes.class).forModule(ID),
-            Clock.systemUTC(),
-            new DbPools.Limits(
-                config.get(FUNCTIONS_DB_MAX_POOLS), config.get(FUNCTIONS_DB_MAX_CONNS), config.get(FUNCTIONS_DB_IDLE_TTL)),
-            new LogBudget.Limits(config.get(FUNCTIONS_LOG_RATE), config.get(FUNCTIONS_LOG_BURST)),
-            FunctionTraceOptions.fromEnvironment(System::getenv),
-            app.find(Metrics.class).orElseGet(Metrics::noop));
+        clients.register(
+            ServiceOptions.builder(FUNCTIONS_CLIENT, config.get(FlowCatalyst.BASE_URL))
+                .requestTimeout(config.get(FlowCatalyst.TIMEOUT))
+                .maxResponseBytes(HttpControlPlane.MAX_ARTIFACT_BYTES + 1)
+                .auth(Auth.bearer(platform::accessToken, platform::clearToken))
+                .build());
+    HttpClients functionsHttp =
+        boot.onClose(
+            ID + "-functions-http",
+            HttpClients.create(
+                new HttpClients.Settings(
+                    config.get(ServiceClients.EVENT_LOOPS),
+                    config.get(ServiceClients.MAX_CONNECTIONS_PER_HOST),
+                    boot.monotonicClock()::nanos,
+                    boot.clock())));
+    return FunctionHost.start(
+        config.get(FUNCTIONS_POOL),
+        runtimeId,
+        RuntimeVersions.runtime(),
+        new HttpControlPlane(control),
+        functionsHttp,
+        platformTokens(boot),
+        routes.forModule(ID),
+        Clock.systemUTC(),
+        new DbPools.Limits(
+            config.get(FUNCTIONS_DB_MAX_POOLS),
+            config.get(FUNCTIONS_DB_MAX_CONNS),
+            config.get(FUNCTIONS_DB_IDLE_TTL)),
+        new LogBudget.Limits(config.get(FUNCTIONS_LOG_RATE), config.get(FUNCTIONS_LOG_BURST)),
+        FunctionTraceOptions.fromEnvironment(System::getenv),
+        boot.metrics());
   }
 
-  private void bootIngestion(App app) {
+  private static IngestionRole buildIngestion(
+      Boot boot,
+      ServiceClients clients,
+      PlatformClient platform,
+      Routes routes,
+      String runtimeId) {
+    Config config = boot.config();
+
     // Loaded now, so that an extension that cannot be carried stops the runtime from starting.
-    app.get(Extensions.class);
-    CamelContext camel = app.get(CamelContext.class);
+    Path directory = config.find(EXTENSIONS_DIR).map(Path::of).orElse(null);
+    Optional<String> manifest = config.find(EXTENSIONS_MANIFEST);
+    Extensions extensions =
+        manifest.isEmpty()
+            ? Extensions.load(directory, config.get(CAMEL_ROUTES_ENABLED))
+            : Extensions.load(
+                directory,
+                manifest.get(),
+                new S3ExtensionObjects(config.find(AWS_ENDPOINT).orElse(null)),
+                config.get(CAMEL_ROUTES_ENABLED));
+
+    // As the runtime's service account: its token carries platform:ingestion:runtime:operate.
+    ServiceClient platformClient =
+        clients.register(
+            ServiceOptions.builder(Capture.PLATFORM_CLIENT, config.get(FlowCatalyst.BASE_URL))
+                .requestTimeout(config.get(FlowCatalyst.TIMEOUT))
+                .auth(Auth.bearer(platform::accessToken, platform::clearToken))
+                .build());
+    PlatformApi platformApi =
+        new PlatformApi(
+            platformClient,
+            runtimeId,
+            config.find(ADVERTISED_URL).map(URI::toString).orElse(null),
+            extensions.kinds(),
+            platform::clearToken);
+
+    OutboundGuard outboundGuard = OutboundGuard.forEnvironment(config.environment());
+    // One breaker for every ingestion's jobs (docs/ingestor-failure-pacing.md, R2).
+    JobSink sink = new HoldingJobSink(platformApi);
+    Secrets secrets = new Secrets(platformApi, System::getenv, config.get(SECRETS_CACHE_TTL), System::nanoTime);
+    RateLimiter limiter = HttpIngest.limiter(boot.monotonicClock());
+    SourceEndpoints endpoints =
+        new CamelSourceEndpoints(
+            secrets,
+            platformApi,
+            config.find(AWS_ENDPOINT).orElse(null),
+            clients,
+            extensions,
+            outboundGuard);
+    TraceShipper traceShipper = new TraceShipper(platformApi, config.get(TRACE_QUEUE));
+    traceShipper.start();
+    TraceWindows traces = new TraceWindows(boot.clock(), traceShipper, secrets::valuesOf, secrets::conceal);
+    ExchangeCounters counters = new ExchangeCounters(boot.clock());
+    SourceHealth health = new SourceHealth();
+
+    DefaultCamelContext camel = new DefaultCamelContext();
+    // A route stopped is given this long to finish its exchange in flight, then cut off; a
+    // stop of the whole runtime stops them all at once (RuntimeModule.stop).
+    camel.getShutdownStrategy().setTimeout(Reconciler.ROUTE_STOP.toSeconds());
+    boot.onClose(ID + "-camel", camel);
     camel.start();
     ProducerTemplate template = camel.createProducerTemplate();
-    producer = template;
-    PlatformTokens tokens = platformTokens(app);
+
+    Reconciler reconciler =
+        new Reconciler(
+            camel,
+            ingestion -> new IngestionRoute(ingestion, endpoints, sink, counters, health, traces, Pacing.system(), platformApi),
+            health,
+            secrets::forget);
+    TestRunner testRunner =
+        new TestRunner(secrets, clients, extensions, camel, System::nanoTime, outboundGuard);
+    RuntimeLoop loop =
+        new RuntimeLoop(
+            runtimeId,
+            config.get(POLL_INTERVAL),
+            platformApi,
+            reconciler,
+            counters,
+            testRunner,
+            boot.clock(),
+            boot.monotonicClock(),
+            config.get(FlowCatalyst.TIMEOUT),
+            secrets,
+            config.get(SECRETS_CACHE_TTL),
+            traces);
+
+    PlatformTokens tokens = platformTokens(boot);
     HttpIngest http =
-        new HttpIngest(
-            app.get(Reconciler.class),
-            app.get(Secrets.class),
-            app.get(RateLimiter.class),
-            template,
-            tokens,
-            app.get(MonotonicClock.class));
-    Routes routes = app.get(Routes.class).forModule(ID);
-    routes.post(HttpIngest.PATTERN, http::handle);
-    routes.post(HttpIngest.PATTERN_WITH_APPLICATION, http::handleWithApplication);
-    RuntimeLoop loop = app.get(RuntimeLoop.class);
-    LOG.info("runtime {} is instance {} (sent with every poll)", app.config().get(RUNTIME_ID), app.get(PlatformApi.class).instanceId());
+        new HttpIngest(reconciler, secrets, limiter, template, tokens, boot.monotonicClock());
+    Routes own = routes.forModule(ID);
+    own.post(HttpIngest.PATTERN, http::handle);
+    own.post(HttpIngest.PATTERN_WITH_APPLICATION, http::handleWithApplication);
+
+    LOG.info("runtime {} is instance {} (sent with every poll)", runtimeId, platformApi.instanceId());
     // Also fails while the platform refuses the polls because another live process holds this runtime's id.
-    app.health().add("platform", loop::requireRecentPoll);
+    boot.health().add("platform", loop::requireRecentPoll);
     // Begins once every module has started, and is stopped before any module's shutdown.
-    app.get(Background.class).loop(LOOP, LoopOptions.every(app.config().get(POLL_INTERVAL)), tick -> loop.tick());
+    boot.background().loop(LOOP, LoopOptions.every(config.get(POLL_INTERVAL)), tick -> loop.tick());
     // Apart from the loop, so a round stuck on the platform cannot keep a lapsed lease's routes running.
     ScheduledExecutorService dog =
         Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("ingest-lease-watchdog").factory());
     dog.scheduleWithFixedDelay(loop::watch, 1, 1, TimeUnit.SECONDS);
-    watchdog = dog;
-  }
 
-  /**
-   * Stops every route at once, each given {@link Reconciler#ROUTE_STOP} to finish its exchange in
-   * flight, all within what the framework's bound on this step ({@code app.shutdown.drain}: 20 s in
-   * the image's config, 10 s in the one fcdev writes) leaves after the goodbye's reserve; then gives
-   * back the leases of the single-owner ones that stopped cleanly and tells the platform this runtime
-   * is leaving, so another runtime takes them at its next poll ({@link #stop}). A route still
-   * stopping, or a platform that does not answer or predates the call, leaves the lease to run out (at
-   * most the lease after the last poll). The watermark or cursor is on the platform, so nothing read is
-   * lost.
-   */
-  @Override
-  public void shutdown(App app) {
-    FunctionHost host = functions;
-    // The loop has already been stopped (the framework waits for a round in progress at most
-    // app.shutdown.drain, then interrupts it and moves on); the Camel context is closed by the
-    // application after this.
-    ScheduledExecutorService dog = watchdog;
-    if (dog != null) {
-      // Booted all the way: the loop and the routes exist.
-      RuntimeLoop loop = app.get(RuntimeLoop.class);
-      TraceShipper traces = app.get(TraceShipper.class);
-      stop(
-          new Parts(host == null ? null : host::close, dog::shutdownNow, loop::close, app.get(Reconciler.class), loop::goodbye, traces::close),
-          app.shutdownDrain());
-    } else if (host != null) {
-      host.close();
-    }
-    ProducerTemplate template = producer;
-    if (template != null) {
-      template.stop();
-    }
+    return new IngestionRole(camel, extensions, template, reconciler, loop, traceShipper, dog);
   }
 
   /**

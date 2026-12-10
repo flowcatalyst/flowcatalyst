@@ -19,7 +19,7 @@
     <ingestor-api.version>1.0.0</ingestor-api.version>
     <!-- The function API major the jar declares (FunctionApi.MAJOR); the runtime refuses another. -->
     <ingestor-function-api.major>1</ingestor-function-api.major>
-    <flowcatalyst-framework.version>0.1.9</flowcatalyst-framework.version>
+    <flowcatalyst-framework.version>0.9.0</flowcatalyst-framework.version>
   </properties>
 
   <!--

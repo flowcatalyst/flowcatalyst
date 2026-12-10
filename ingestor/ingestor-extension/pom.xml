@@ -28,7 +28,7 @@
          the client's failures, which tell a refused login (PolledSource). -->
     <dependency>
       <groupId>io.flowcatalyst.framework</groupId>
-      <artifactId>framework-httpclient-module</artifactId>
+      <artifactId>framework-http</artifactId>
     </dependency>
     <!-- Secret: a resolved secret, which never prints its value. -->
     <dependency>

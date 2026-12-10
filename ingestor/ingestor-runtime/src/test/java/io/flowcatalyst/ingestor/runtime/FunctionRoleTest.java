@@ -3,8 +3,8 @@ package io.flowcatalyst.ingestor.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpExchange;
-import io.flowcatalyst.framework.core.App;
-import io.flowcatalyst.framework.http.jetty.HttpServer;
+import io.flowcatalyst.framework.core.AppOptions;
+import io.flowcatalyst.framework.core.Running;
 import io.flowcatalyst.ingestor.functions.Fx;
 import io.flowcatalyst.ingestor.functions.control.Control;
 import java.io.IOException;
@@ -124,8 +124,12 @@ class FunctionRoleTest {
     return seen.stream().anyMatch(s -> s.path().equals(path));
   }
 
-  private HttpResponse<String> get(App app, String path) throws Exception {
-    int port = app.get(HttpServer.class).port();
+  private static Running<IngestRuntime.Services> startRuntime(Map<String, String> env) {
+    return IngestRuntime.start(AppOptions.builder().configDirectory(Path.of("config")).environment(env).build());
+  }
+
+  private HttpResponse<String> get(Running<IngestRuntime.Services> app, String path) throws Exception {
+    int port = app.services().http().port();
     return HttpClient.newHttpClient()
         .send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build(), HttpResponse.BodyHandlers.ofString());
   }
@@ -137,7 +141,7 @@ class FunctionRoleTest {
     env.put("INGEST_FUNCTIONS_POOL", "blue");
     env.put("INGEST_RUNTIME_ID", "runtime-fn-1");
 
-    try (App app = IngestRuntime.builder().configDirectory(Path.of("config")).environment(env).start()) {
+    try (Running<IngestRuntime.Services> app = startRuntime(env)) {
       assertThat(app.config().get(RuntimeModule.FUNCTIONS_ENABLED)).isTrue();
       assertThat(app.config().get(RuntimeModule.FUNCTIONS_POOL)).isEqualTo("blue");
 
@@ -168,7 +172,7 @@ class FunctionRoleTest {
     env.put("INGEST_INGESTION_ENABLED", "false");
     env.put("INGEST_FUNCTIONS_ENABLED", "false");
 
-    try (App app = IngestRuntime.builder().configDirectory(Path.of("config")).environment(env).start()) {
+    try (Running<IngestRuntime.Services> app = startRuntime(env)) {
       assertThat(app.config().get(RuntimeModule.FUNCTIONS_ENABLED)).isFalse();
       Thread.sleep(800);
       assertThat(seen).noneMatch(s -> s.path().startsWith("/control/"));
@@ -178,7 +182,7 @@ class FunctionRoleTest {
 
   @Test
   void bothRolesAreOnByDefault() {
-    App app = IngestRuntime.builder().configDirectory(Path.of("config")).environment(env()).start();
+    Running<IngestRuntime.Services> app = startRuntime(env());
     try {
       assertThat(app.config().get(RuntimeModule.FUNCTIONS_ENABLED)).isTrue();
       assertThat(app.config().get(RuntimeModule.FUNCTIONS_POOL)).isEqualTo("default");

@@ -3,13 +3,13 @@ package io.flowcatalyst.ingestor.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.flowcatalyst.framework.core.App;
+import io.flowcatalyst.framework.core.AppOptions;
+import io.flowcatalyst.framework.core.Running;
 import io.flowcatalyst.ingestor.contract.RuntimeKind;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import org.apache.camel.CamelContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,21 +31,27 @@ class IngestRuntimeTest {
     return env;
   }
 
+  private static Running<IngestRuntime.Services> start(Map<String, String> env) {
+    return IngestRuntime.start(AppOptions.builder().configDirectory(Path.of("config")).environment(env).build());
+  }
+
   @Test
   void startsWithoutAPlatformAndReportsItAsDown() {
-    try (App app = IngestRuntime.builder().configDirectory(Path.of("config")).environment(env()).start()) {
+    try (Running<IngestRuntime.Services> app = start(env())) {
       assertThat(app.moduleIds()).containsExactly("core", "http-client", "flowcatalyst", "ingest-runtime", "http");
-      assertThat(app.get(CamelContext.class).isStarted()).isTrue();
+      assertThat(app.services().camel()).isNotNull();
+      assertThat(app.services().camel().isStarted()).isTrue();
       // Camel's own threads (consumers, timers, scheduled polls) are virtual: every source is I/O bound.
       assertThat(System.getProperty(RuntimeModule.CAMEL_VIRTUAL_THREADS)).isEqualTo("true");
-      assertThat(app.get(CamelContext.class).getExecutorServiceManager().newThread("check", () -> {}).isVirtual()).isTrue();
+      assertThat(app.services().camel().getExecutorServiceManager().newThread("check", () -> {}).isVirtual()).isTrue();
       assertThat(app.health().check().isUp()).isFalse();
       assertThat(app.health().criticality("background:" + RuntimeModule.LOOP)).isNotNull();
       // The runtime is named after its host unless told, and carries no camel-route unless enabled.
       assertThat(app.config().get(RuntimeModule.RUNTIME_ID)).startsWith("runtime-");
       // The framework bounds each shutdown step by it: the routes get their 12 s, the goodbye 5 s, the traces 2 s.
       assertThat(app.shutdownDrain()).isEqualTo(java.time.Duration.ofSeconds(20));
-      assertThat(app.get(Extensions.class).kinds()).extracting(RuntimeKind::kind).doesNotContain("camel-route");
+      assertThat(app.services().extensions()).isNotNull();
+      assertThat(app.services().extensions().kinds()).extracting(RuntimeKind::kind).doesNotContain("camel-route");
     }
   }
 
@@ -56,9 +62,10 @@ class IngestRuntimeTest {
     env.put("INGEST_EXTENSIONS_DIR", dir.toString());
     env.put("INGEST_CAMEL_ROUTES_ENABLED", "true");
 
-    try (App app = IngestRuntime.builder().configDirectory(Path.of("config")).environment(env).start()) {
+    try (Running<IngestRuntime.Services> app = start(env)) {
       assertThat(app.config().get(RuntimeModule.RUNTIME_ID)).isEqualTo("runtime-blue");
-      assertThat(app.get(Extensions.class).kinds()).extracting(RuntimeKind::kind).contains("camel-route");
+      assertThat(app.services().extensions()).isNotNull();
+      assertThat(app.services().extensions().kinds()).extracting(RuntimeKind::kind).contains("camel-route");
     }
   }
 
@@ -67,7 +74,7 @@ class IngestRuntimeTest {
     Map<String, String> env = env();
     env.put("INGEST_RUNTIME_ID", "runtime blue");
 
-    assertThatThrownBy(() -> IngestRuntime.builder().configDirectory(Path.of("config")).environment(env).start().close())
+    assertThatThrownBy(() -> start(env).close())
         .hasStackTraceContaining("ingest.runtime-id");
   }
 
@@ -77,7 +84,7 @@ class IngestRuntimeTest {
     Map<String, String> env = env();
     env.put("INGEST_EXTENSIONS_DIR", dir.toString());
 
-    assertThatThrownBy(() -> IngestRuntime.builder().configDirectory(Path.of("config")).environment(env).start().close())
+    assertThatThrownBy(() -> start(env).close())
         .hasStackTraceContaining("bad.jar");
   }
 }
