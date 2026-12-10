@@ -30,6 +30,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/accesstokenstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/clientmetadata"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/grantstore"
@@ -110,6 +111,15 @@ type State struct {
 	AuthCodes       *grantstore.AuthorizationCodeRepository
 	RefreshTokens   *grantstore.RefreshTokenRepository
 	PendingAuth     *grantstore.PendingAuthRepository
+	// AccessTokens stores opaque platform bearer access tokens ("fc_at_...",
+	// iam_access_tokens). When set, fcdev-cli receives opaque bearer handles
+	// instead of JWTs and /oauth/revoke revokes them immediately.
+	AccessTokens *accesstokenstore.Store
+	// ValidateOpaqueToken resolves a raw "fc_at_..." opaque bearer token into
+	// live AccessTokenClaims (used by /oauth/introspect, /oauth/userinfo, and
+	// Bearer auth on /oauth/{introspect,revoke}). Injected from
+	// provider.ValidateOpaqueAccessToken.
+	ValidateOpaqueToken func(ctx context.Context, raw string) (*authservice.AccessTokenClaims, error)
 	// ValidateSession resolves the principal id + token issue time from a
 	// session-cookie / bearer token on /oauth/authorize, returning ok=false
 	// when the token is absent, invalid, or expired (authorize then
@@ -943,45 +953,13 @@ func (s *State) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Interactive logins receive an IDENTITY access token by default: no
-	// roles, scope, or permissions, and rejected by the platform API
-	// middleware — the relying party authenticates the user from the
-	// id_token and runs its own session. A trusted first-party client
-	// flagged apiAccess instead receives an authority-bearing token whose
-	// roles/scope/applications are narrowed to the client's own
-	// application(s) — see mintInteractiveAccessToken. A code for a
-	// resource yields a token for that resource alone, narrowed to its
-	// application (mintResourceToken).
-	var accessToken string
-	responseScope := code.Scope
-	if res != nil {
-		var granted []string
-		accessToken, granted, err = s.mintResourceToken(r.Context(), p, res, scope, client.ClientID, accessTokenAlgOf(client))
-		if errors.Is(err, errEmptyGrant) {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "No permission of the resource's application is granted")
-			return
-		}
-		responseScope = resourceScopeResponse(scope, granted)
-	} else {
-		accessToken, err = s.mintInteractiveAccessToken(r.Context(), p, client, scope)
-	}
-	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
-		return
-	}
-
-	var idToken *string
-	if scopeHas(scope, "openid") {
-		t, err := s.mintIDToken(r.Context(), p, string(code.ClientID), client, code.Nonce, code.AuthTime)
-		if err != nil {
-			writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
-			return
-		}
-		idToken = &t
-	}
-
-	var refreshToken *string
-	var refreshExpiresIn *int64
+	// Prepare any offline_access refresh token in memory first so its
+	// token_family id is available to bind an opaque access token (fcdev-cli)
+	// for cascade revocation on logout / reuse detection. The row is inserted
+	// only after access-token validation/minting succeeds.
+	var refreshRaw string
+	var refreshEntity *grantstore.RefreshToken
+	tokenFamily := ""
 	if scopeHas(scope, "offline_access") {
 		raw, entity, err := grantstore.GenerateTokenPair(string(p.ID))
 		if err != nil {
@@ -1006,12 +984,61 @@ func (s *State) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Requ
 		// auth_time still points at the original authentication.
 		entity.AuthTime = code.AuthTime
 		entity.Resource = code.Resource
-		if err := s.RefreshTokens.Insert(r.Context(), entity); err != nil {
+		refreshRaw = raw
+		refreshEntity = entity
+		tokenFamily = fam
+	}
+
+	// Interactive logins receive an IDENTITY access token by default: no
+	// roles, scope, or permissions, and rejected by the platform API
+	// middleware — the relying party authenticates the user from the
+	// id_token and runs its own session. A trusted first-party client
+	// flagged apiAccess instead receives an authority-bearing token whose
+	// roles/scope/applications are narrowed to the client's own
+	// application(s) — see mintInteractiveAccessToken. A code for a
+	// resource yields a token for that resource alone, narrowed to its
+	// application (mintResourceToken).
+	var accessToken string
+	responseScope := code.Scope
+	if res != nil {
+		var granted []string
+		accessToken, granted, err = s.mintResourceToken(r.Context(), p, res, scope, client.ClientID, accessTokenAlgOf(client))
+		if errors.Is(err, errEmptyGrant) {
+			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "No permission of the resource's application is granted")
+			return
+		}
+		responseScope = resourceScopeResponse(scope, granted)
+	} else {
+		accessToken, err = s.mintInteractiveAccessTokenWithFamily(r.Context(), p, client, scope, tokenFamily)
+		if errors.Is(err, errEmptyGrant) {
+			writeOAuthError(w, http.StatusBadRequest, "invalid_scope", "Requested scope exceeds your granted permissions")
+			return
+		}
+	}
+	if err != nil {
+		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+
+	var idToken *string
+	if scopeHas(scope, "openid") {
+		t, err := s.mintIDToken(r.Context(), p, string(code.ClientID), client, code.Nonce, code.AuthTime)
+		if err != nil {
 			writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 			return
 		}
-		refreshToken = &raw
-		refreshExpiresIn = secsUntil(entity.ExpiresAt)
+		idToken = &t
+	}
+
+	var refreshToken *string
+	var refreshExpiresIn *int64
+	if refreshEntity != nil {
+		if err := s.RefreshTokens.Insert(r.Context(), refreshEntity); err != nil {
+			writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
+			return
+		}
+		refreshToken = &refreshRaw
+		refreshExpiresIn = secsUntil(refreshEntity.ExpiresAt)
 	}
 
 	writeToken(w, TokenResponse{
@@ -1091,6 +1118,11 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")
 		return
 	}
+	if res.RevokedFamily != "" && s.AccessTokens != nil {
+		// BCP §4.14.2 reuse detection revoked the refresh family; cut off all
+		// opaque access tokens belonging to that family immediately too.
+		_, _ = s.AccessTokens.RevokeByFamily(r.Context(), res.RevokedFamily)
+	}
 	if res.Stored == nil {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Invalid or expired refresh token")
 		return
@@ -1144,7 +1176,15 @@ func (s *State) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, 
 		}
 		resourceScope = resourceScopeResponse(strings.Join(stored.Scopes, " "), granted)
 	} else {
-		accessToken, err = s.mintInteractiveAccessToken(r.Context(), p, refreshClient, strings.Join(stored.Scopes, " "))
+		family := ""
+		if res.New != nil && res.New.TokenFamily != nil {
+			family = *res.New.TokenFamily
+		}
+		accessToken, err = s.mintInteractiveAccessTokenWithFamily(r.Context(), p, refreshClient, strings.Join(stored.Scopes, " "), family)
+		if errors.Is(err, errEmptyGrant) {
+			writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Requested scope exceeds your granted permissions")
+			return
+		}
 	}
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "")

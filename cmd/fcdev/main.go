@@ -64,6 +64,7 @@ Invoking ` + "`fcdev`" + ` with no subcommand is identical to ` + "`fcdev start`
 	root.AddCommand(newProfileCmd())
 	root.AddCommand(newLoginCmd())
 	root.AddCommand(newLogoutCmd())
+	root.AddCommand(newWhoamiCmd())
 	root.AddCommand(newOutboxCmd())
 	root.AddCommand(newDBCmd())
 	root.AddCommand(newInstallCmd())

@@ -131,7 +131,7 @@ func (s *State) validateBearer(r *http.Request) (*authservice.AccessTokenClaims,
 	if token == "" {
 		return nil, newOAuthError(http.StatusUnauthorized, "invalid_request", "Invalid Authorization header format")
 	}
-	claims, err := s.Auth.ValidateToken(token)
+	claims, err := s.validateAccessToken(r.Context(), token)
 	if err != nil {
 		return nil, newOAuthError(http.StatusUnauthorized, "invalid_token", "Token is invalid or expired")
 	}

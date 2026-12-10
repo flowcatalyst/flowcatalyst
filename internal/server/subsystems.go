@@ -25,6 +25,7 @@ import (
 	outboxpg "github.com/flowcatalyst/flowcatalyst-go/internal/outbox/postgres"
 	outboxsqlite "github.com/flowcatalyst/flowcatalyst-go/internal/outbox/sqlite"
 	platformauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/accesstokenstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/bridge"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/payload"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
@@ -741,9 +742,11 @@ func StartPurger(ctx context.Context, pool *pgxpool.Pool) {
 	// expired previous ref, so this is hygiene, not enforcement.
 	oauthClients := platformauth.NewRepository(pool).OAuthClients
 
-	// Browser sessions past their expiry (iam_sessions): a session past expires_at
-	// is already refused on lookup, so this only bounds the table.
+	// Browser sessions and opaque access tokens past their expiry
+	// (iam_sessions, iam_access_tokens): expired rows are already refused on
+	// lookup, so this only bounds table size.
 	sessions := sessionstore.New(pool)
+	accessTokens := accesstokenstore.New(pool)
 
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -763,6 +766,11 @@ func StartPurger(ctx context.Context, pool *pgxpool.Pool) {
 				slog.Warn("session purge failed", "err", err)
 			} else if n > 0 {
 				slog.Debug("session purge", "removed", n)
+			}
+			if n, err := accessTokens.DeleteExpired(ctx); err != nil {
+				slog.Warn("access token purge failed", "err", err)
+			} else if n > 0 {
+				slog.Debug("access token purge", "removed", n)
 			}
 			if n, err := loginStateRepo.PurgeExpired(ctx); err != nil {
 				slog.Warn("oidc login state purge failed", "err", err)

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authcache"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/repocommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/sqlc/dbq"
 	"github.com/flowcatalyst/go-sdk/usecase"
@@ -211,12 +212,15 @@ func (r *Repository) Persist(ctx context.Context, role *Role, tx *usecasepgx.DbT
 			return err
 		}
 	}
-	return nil
+	return authcache.NotifyRole(ctx, tx.Inner(), role.Name)
 }
 
 // Delete removes the role; iam_role_permissions cascades.
 func (r *Repository) Delete(ctx context.Context, role *Role, tx *usecasepgx.DbTx) error {
-	return r.q.WithTx(tx.Inner()).RoleDelete(ctx, role.ID)
+	if err := r.q.WithTx(tx.Inner()).RoleDelete(ctx, role.ID); err != nil {
+		return err
+	}
+	return authcache.NotifyRole(ctx, tx.Inner(), role.Name)
 }
 
 // ── private helpers ───────────────────────────────────────────────────────

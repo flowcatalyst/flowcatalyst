@@ -252,7 +252,7 @@ so it does **not** appear in that lock — by design. The inventory:
 | POST | `/auth/login` | password → session cookie + principal |
 | POST | `/auth/refresh` | rotate a refresh token without an existing session |
 | GET | `/auth/check-domain` | resolve auth method for an email's domain |
-| GET | `/auth/me` | read the current session cookie's principal |
+| GET | `/auth/me` | read the current session cookie's or Bearer token's principal, roles, effective permissions, tier, clients, and applications |
 | GET | `/auth/oidc/login`, `/auth/oidc/callback` | OIDC SSO (email-domain path) |
 | POST | `/auth/password-reset/request`, `/auth/password-reset/confirm`, `/auth/password-setup/request` | unauthenticated password reset (hex SHA-256 tokens) |
 | POST | `/auth/2fa/verify`, `/auth/2fa/challenge/email`, `/auth/2fa/enroll/*` | second factor that finishes a password login |

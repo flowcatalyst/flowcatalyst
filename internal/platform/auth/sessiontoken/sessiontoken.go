@@ -83,6 +83,18 @@ type Claims struct {
 	ExpiresAt time.Time
 	// Alg is the verified token's JWS alg (set by Validate; Mint ignores it).
 	Alg string
+	// OpaqueBearer is true when this Claims came from a server-side opaque
+	// access token ("fc_at_...", iam_access_tokens). The auth middleware then
+	// resolves live authority from the database/cache via
+	// provider.ResolveOpaqueBearerClaims (intersected with ScopeMask when
+	// non-empty) rather than reading static JWT claims.
+	OpaqueBearer bool
+	// OAuthClientID is the OAuth client that minted an opaque bearer token
+	// (e.g. "fcdev-cli").
+	OAuthClientID string
+	// ScopeMask is the optional permission narrowing ceiling recorded on an
+	// opaque bearer token (nil/empty = full live principal permissions).
+	ScopeMask []string
 }
 
 // TokenUseIdentity is the "token_use" value marking an access token that

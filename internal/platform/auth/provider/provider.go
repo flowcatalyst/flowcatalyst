@@ -21,15 +21,21 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/accesstokenstore"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authcache"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessionstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/sessiontoken"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
+	sharedauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 )
 
 // Config bundles the construction-time settings for the auth provider.
@@ -65,6 +71,13 @@ type Config struct {
 	// Sessions is the server-side record behind the session cookie (iam_sessions).
 	// MintSessionToken needs it; without it minting a session fails.
 	Sessions *sessionstore.Store
+	// AccessTokens is the server-side record behind opaque platform bearer
+	// access tokens ("fc_at_...", iam_access_tokens).
+	AccessTokens *accesstokenstore.Store
+	// AuthCache, when set and enabled, caches principal authority, role
+	// permissions, and opaque token handles in-process with PG LISTEN/NOTIFY
+	// invalidation across replicas.
+	AuthCache *authcache.Cache
 	// HostCookie reports, at mint time, whether this process issues Secure session
 	// cookies (the session row's host_cookie flag). Nil means false.
 	HostCookie func() bool
@@ -181,10 +194,11 @@ func claimsFor(ctx context.Context, cfg Config, roles *role.Repository, p *princ
 // FlattenPermissions resolves a principal's role names into their
 // de-duplicated permission set. The auth middleware calls this to derive
 // permissions for tokens that carry roles but no permissions claim
-// (e.g. OAuth access tokens minted by authservice — permissions are
-// never baked into the JWT).
+// (e.g. unscoped client_credentials JWTs). When AuthCache is enabled, each
+// role's permissions are served from the in-process cache and invalidated on
+// role mutations via PG LISTEN/NOTIFY.
 func (p *Provider) FlattenPermissions(ctx context.Context, roleNames []string) ([]string, error) {
-	return flattenPermissions(ctx, p.roles, roleNames)
+	return flattenPermissionsCached(ctx, p.roles, p.cfg.AuthCache, roleNames)
 }
 
 // flattenPermissions looks up each role by name and concatenates its
@@ -192,25 +206,40 @@ func (p *Provider) FlattenPermissions(ctx context.Context, roleNames []string) (
 // role was deleted out from under the principal) — the principal keeps
 // whatever permissions the remaining roles grant.
 func flattenPermissions(ctx context.Context, roles *role.Repository, roleNames []string) ([]string, error) {
+	return flattenPermissionsCached(ctx, roles, nil, roleNames)
+}
+
+func flattenPermissionsCached(ctx context.Context, roles *role.Repository, cache *authcache.Cache, roleNames []string) ([]string, error) {
 	if roles == nil || len(roleNames) == 0 {
 		return nil, nil
 	}
 	seen := make(map[string]struct{})
 	out := make([]string, 0)
 	for _, name := range roleNames {
-		r, err := roles.FindByName(ctx, name)
-		if err != nil {
-			return nil, err
-		}
-		if r == nil {
-			continue
-		}
-		for _, p := range r.Permissions {
-			if _, ok := seen[p]; ok {
+		var perms []string
+		if cached, found, hit := cache.GetRole(name); hit {
+			if !found {
 				continue
 			}
-			seen[p] = struct{}{}
-			out = append(out, p)
+			perms = cached
+		} else {
+			r, err := roles.FindByName(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			if r == nil {
+				cache.SetRole(name, nil, false)
+				continue
+			}
+			cache.SetRole(name, r.Permissions, true)
+			perms = r.Permissions
+		}
+		for _, perm := range perms {
+			if _, ok := seen[perm]; ok {
+				continue
+			}
+			seen[perm] = struct{}{}
+			out = append(out, perm)
 		}
 	}
 	return out, nil
@@ -343,10 +372,211 @@ func (p *Provider) Issuer() string { return p.cfg.Issuer }
 // AccessTokenTTL returns the configured access-token lifetime.
 func (p *Provider) AccessTokenTTL() time.Duration { return p.cfg.AccessTokenTTL }
 
+// AccessTokens returns the opaque access-token store, or nil when unconfigured.
+func (p *Provider) AccessTokens() *accesstokenstore.Store { return p.cfg.AccessTokens }
+
+// AuthCache returns the in-process authority cache, or nil when unconfigured.
+func (p *Provider) AuthCache() *authcache.Cache { return p.cfg.AuthCache }
+
+// ErrInvalidOpaqueToken: an opaque "fc_at_..." bearer token is unknown,
+// revoked, or expired.
+var ErrInvalidOpaqueToken = errors.New("invalid or expired access token")
+
+func (p *Provider) resolveAuthority(ctx context.Context, principalID string) (*authcache.Authority, error) {
+	if a, ok := p.cfg.AuthCache.GetAuthority(principalID); ok {
+		if !a.Active {
+			return nil, errors.New("principal is deactivated")
+		}
+		return a, nil
+	}
+	pr, err := p.principals.FindByID(ctx, ids.PrincipalID(principalID))
+	if err != nil {
+		return nil, err
+	}
+	if pr == nil {
+		return nil, errors.New("principal not found")
+	}
+	if !pr.Active {
+		p.cfg.AuthCache.SetAuthority(&authcache.Authority{
+			PrincipalID: string(pr.ID),
+			Active:      false,
+		})
+		return nil, errors.New("principal is deactivated")
+	}
+	roleNames := make([]string, 0, len(pr.Roles))
+	for _, ra := range pr.Roles {
+		roleNames = append(roleNames, ra.Role.String())
+	}
+	clients := append([]string(nil), ids.Strings(pr.AssignedClients)...)
+	if pr.ClientID != nil && *pr.ClientID != "" {
+		clients = append(clients, string(*pr.ClientID))
+	}
+	email := ""
+	if pr.UserIdentity != nil {
+		email = pr.UserIdentity.Email
+	}
+	perms, err := flattenPermissionsCached(ctx, p.roles, p.cfg.AuthCache, roleNames)
+	if err != nil {
+		return nil, fmt.Errorf("flatten permissions: %w", err)
+	}
+	a := &authcache.Authority{
+		PrincipalID:        string(pr.ID),
+		PrincipalType:      string(pr.Type),
+		Active:             true,
+		Scope:              string(pr.Scope),
+		Clients:            clients,
+		ClientClaims:       authservice.ClientsClaim(pr),
+		Roles:              roleNames,
+		Applications:       authservice.ApplicationsClaim(pr),
+		AllApplications:    pr.AllApplications,
+		Permissions:        perms,
+		Email:              email,
+		Name:               pr.Name,
+		SessionsValidAfter: pr.SessionsValidAfter,
+	}
+	p.cfg.AuthCache.SetAuthority(a)
+	return a, nil
+}
+
+func (p *Provider) authorityToClaims(a *authcache.Authority, perms []string) *Claims {
+	return &Claims{
+		Issuer:          p.cfg.Issuer,
+		Subject:         a.PrincipalID,
+		Scope:           a.Scope,
+		Clients:         a.Clients,
+		Roles:           a.Roles,
+		Applications:    a.Applications,
+		AllApplications: a.AllApplications,
+		Permissions:     perms,
+		Email:           a.Email,
+		Name:            a.Name,
+	}
+}
+
+func sessionValidAt(validAfter *time.Time, iat time.Time) bool {
+	if validAfter == nil {
+		return true
+	}
+	return !iat.Truncate(time.Second).Before(principal.SessionStamp(*validAfter))
+}
+
+// intersectScopeMask computes the effective permission set for an opaque bearer
+// token carrying an explicit narrowing scopeMask: only permissions satisfied by
+// BOTH the principal's live permissions and the token's scopeMask survive
+// (honouring wildcards symmetrically in either set).
+func intersectScopeMask(livePerms, scopeMask []string) []string {
+	if len(scopeMask) == 0 {
+		return livePerms
+	}
+	seen := make(map[string]struct{}, len(scopeMask))
+	out := make([]string, 0, len(scopeMask))
+	add := func(perm string) {
+		if _, ok := seen[perm]; ok {
+			return
+		}
+		seen[perm] = struct{}{}
+		out = append(out, perm)
+	}
+	for _, m := range scopeMask {
+		if sharedauth.Grants(livePerms, m) {
+			add(m)
+		}
+	}
+	for _, live := range livePerms {
+		if sharedauth.Grants(scopeMask, live) {
+			add(live)
+		}
+	}
+	return out
+}
+
 // ResolveSessionClaims is ResolveClaims for a session cookie issued at issuedAt
-// (see BuildSessionClaims).
+// (see BuildSessionClaims). Served through AuthCache when enabled.
 func (p *Provider) ResolveSessionClaims(ctx context.Context, principalID string, issuedAt time.Time) (*Claims, error) {
-	return BuildSessionClaims(ctx, p.cfg, p.principals, p.roles, principalID, issuedAt)
+	a, err := p.resolveAuthority(ctx, principalID)
+	if err != nil {
+		return nil, err
+	}
+	if !sessionValidAt(a.SessionsValidAfter, issuedAt) {
+		return nil, ErrSessionRevoked
+	}
+	return p.authorityToClaims(a, a.Permissions), nil
+}
+
+// ResolveOpaqueBearerClaims resolves live authority for an opaque "fc_at_..."
+// bearer token minted at issuedAt with optional scopeMask narrowing. Returns
+// the projected claims and principal type ("USER" | "SERVICE").
+func (p *Provider) ResolveOpaqueBearerClaims(ctx context.Context, principalID string, issuedAt time.Time, scopeMask []string) (*Claims, string, error) {
+	a, err := p.resolveAuthority(ctx, principalID)
+	if err != nil {
+		return nil, "", err
+	}
+	if !sessionValidAt(a.SessionsValidAfter, issuedAt) {
+		return nil, "", ErrSessionRevoked
+	}
+	perms := a.Permissions
+	if len(scopeMask) > 0 {
+		perms = intersectScopeMask(a.Permissions, scopeMask)
+	}
+	return p.authorityToClaims(a, perms), a.PrincipalType, nil
+}
+
+// ValidateOpaqueAccessToken validates a raw "fc_at_..." opaque access token
+// and projects live principal authority onto authservice.AccessTokenClaims for
+// OAuth endpoints (/oauth/introspect, /oauth/userinfo, and Bearer auth on
+// /oauth/{introspect,revoke}).
+func (p *Provider) ValidateOpaqueAccessToken(ctx context.Context, raw string) (*authservice.AccessTokenClaims, error) {
+	if p.cfg.AccessTokens == nil || !accesstokenstore.IsOpaqueToken(raw) {
+		return nil, ErrInvalidOpaqueToken
+	}
+	tok, err := p.cfg.AccessTokens.Lookup(ctx, raw)
+	if errors.Is(err, accesstokenstore.ErrNotFound) {
+		return nil, ErrInvalidOpaqueToken
+	}
+	if err != nil {
+		return nil, err
+	}
+	a, err := p.resolveAuthority(ctx, tok.PrincipalID)
+	if err != nil {
+		return nil, err
+	}
+	if !sessionValidAt(a.SessionsValidAfter, tok.CreatedAt) {
+		return nil, ErrSessionRevoked
+	}
+	scopeStr := ""
+	if len(tok.ScopeMask) > 0 {
+		scopeStr = strings.Join(intersectScopeMask(a.Permissions, tok.ScopeMask), " ")
+	}
+	var emailPtr *string
+	if a.Email != "" {
+		e := a.Email
+		emailPtr = &e
+	}
+	var azpPtr *string
+	if tok.OAuthClientID != "" {
+		c := tok.OAuthClientID
+		azpPtr = &c
+	}
+	return &authservice.AccessTokenClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    p.cfg.Issuer,
+			Subject:   a.PrincipalID,
+			IssuedAt:  jwt.NewNumericDate(tok.CreatedAt),
+			ExpiresAt: jwt.NewNumericDate(tok.ExpiresAt),
+		},
+		Aud:             p.cfg.Audience,
+		PrincipalType:   a.PrincipalType,
+		Tier:            a.Scope,
+		Scope:           scopeStr,
+		Email:           emailPtr,
+		Name:            a.Name,
+		Clients:         a.ClientClaims,
+		Roles:           a.Roles,
+		Applications:    a.Applications,
+		AllApplications: a.AllApplications,
+		AZP:             azpPtr,
+		TokenUse:        authservice.TokenUseAPI,
+	}, nil
 }
 
 // ResolveClaims is the exported BuildClaims wrapper bound to this
@@ -354,7 +584,11 @@ func (p *Provider) ResolveSessionClaims(ctx context.Context, principalID string,
 // claim set for a principal (e.g. /auth/login's response body, which
 // includes the `permissions` list so the SPA's route guards can run).
 func (p *Provider) ResolveClaims(ctx context.Context, principalID string) (*Claims, error) {
-	return BuildClaims(ctx, p.cfg, p.principals, p.roles, principalID)
+	a, err := p.resolveAuthority(ctx, principalID)
+	if err != nil {
+		return nil, err
+	}
+	return p.authorityToClaims(a, a.Permissions), nil
 }
 
 // MintSessionToken starts a browser session for the principal and returns the
@@ -398,6 +632,9 @@ var ErrNoSession = errors.New("no live session")
 //
 // A handle is never an API bearer: the bearer transport calls ValidateBearerToken.
 func (p *Provider) ValidateSessionToken(ctx context.Context, token string) (*sessiontoken.Claims, error) {
+	if accesstokenstore.IsOpaqueToken(token) {
+		return nil, errors.New("an opaque API access token is not a session cookie")
+	}
 	if sessionstore.IsHandle(token) {
 		if p.cfg.Sessions == nil {
 			return nil, ErrNoSession
@@ -420,12 +657,35 @@ func (p *Provider) ValidateSessionToken(ctx context.Context, token string) (*ses
 	return p.validateJWT(token)
 }
 
-// ValidateBearerToken validates an Authorization: Bearer value. A handle-shaped
-// value is refused without touching the database: a session handle is only ever
-// a cookie.
+// ValidateBearerToken validates an Authorization: Bearer value. A session
+// handle (43 chars) is refused without touching the database; an opaque
+// platform access token ("fc_at_...") is resolved via iam_access_tokens; any
+// other value is verified as a JWT.
 func (p *Provider) ValidateBearerToken(ctx context.Context, token string) (*sessiontoken.Claims, error) {
 	if sessionstore.IsHandle(token) {
 		return nil, errors.New("a session handle is not an API bearer token")
+	}
+	if accesstokenstore.IsOpaqueToken(token) {
+		if p.cfg.AccessTokens == nil {
+			return nil, ErrInvalidOpaqueToken
+		}
+		tok, err := p.cfg.AccessTokens.Lookup(ctx, token)
+		if errors.Is(err, accesstokenstore.ErrNotFound) {
+			return nil, ErrInvalidOpaqueToken
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &sessiontoken.Claims{
+			Subject:       tok.PrincipalID,
+			TokenUse:      sessiontoken.TokenUseAPI,
+			HasAudience:   true,
+			OpaqueBearer:  true,
+			OAuthClientID: tok.OAuthClientID,
+			ScopeMask:     tok.ScopeMask,
+			IssuedAt:      tok.CreatedAt,
+			ExpiresAt:     tok.ExpiresAt,
+		}, nil
 	}
 	return p.ValidateSessionToken(ctx, token)
 }

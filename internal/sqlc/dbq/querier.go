@@ -13,6 +13,14 @@ import (
 )
 
 type Querier interface {
+	AccessTokenDelete(ctx context.Context, tokenHash string) (int64, error)
+	AccessTokenDeleteByFamily(ctx context.Context, tokenFamily *string) (int64, error)
+	AccessTokenDeleteByPrincipal(ctx context.Context, principalID ids.PrincipalID) (int64, error)
+	AccessTokenDeleteExpired(ctx context.Context, expiresAt time.Time) (int64, error)
+	AccessTokenFindLive(ctx context.Context, arg AccessTokenFindLiveParams) (IamAccessToken, error)
+	// Opaque platform bearer access tokens (iam_access_tokens, migration 189).
+	// token_hash is the SHA-256 of the raw fc_at_... token; the raw token is never stored.
+	AccessTokenInsert(ctx context.Context, arg AccessTokenInsertParams) error
 	AnchorDomainDelete(ctx context.Context, id string) error
 	AnchorDomainFindAll(ctx context.Context) ([]TntAnchorDomain, error)
 	AnchorDomainFindByDomain(ctx context.Context, domain string) (TntAnchorDomain, error)

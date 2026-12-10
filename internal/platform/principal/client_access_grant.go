@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authcache"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 	"github.com/flowcatalyst/go-sdk/usecasepgx"
 )
@@ -94,21 +95,25 @@ func (r *ClientAccessGrantRepo) FindByPrincipal(ctx context.Context, principalID
 // Persist implements usecasepgx.Persist[ClientAccessGrant].
 func (r *ClientAccessGrantRepo) Persist(ctx context.Context, g *ClientAccessGrant, tx *usecasepgx.DbTx) error {
 	now := time.Now().UTC()
-	_, err := tx.Inner().Exec(ctx,
+	if _, err := tx.Inner().Exec(ctx,
 		`INSERT INTO iam_client_access_grants
 		     (id, principal_id, client_id, granted_by, granted_at, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 ON CONFLICT (id) DO UPDATE SET
 		     granted_by = EXCLUDED.granted_by,
 		     updated_at = EXCLUDED.updated_at`,
-		g.ID, g.PrincipalID, g.ClientID, g.GrantedBy, g.GrantedAt, g.CreatedAt, now)
-	return err
+		g.ID, g.PrincipalID, g.ClientID, g.GrantedBy, g.GrantedAt, g.CreatedAt, now); err != nil {
+		return err
+	}
+	return authcache.NotifyPrincipal(ctx, tx.Inner(), string(g.PrincipalID))
 }
 
 // Delete removes a grant.
 func (r *ClientAccessGrantRepo) Delete(ctx context.Context, g *ClientAccessGrant, tx *usecasepgx.DbTx) error {
-	_, err := tx.Inner().Exec(ctx, `DELETE FROM iam_client_access_grants WHERE id = $1`, g.ID)
-	return err
+	if _, err := tx.Inner().Exec(ctx, `DELETE FROM iam_client_access_grants WHERE id = $1`, g.ID); err != nil {
+		return err
+	}
+	return authcache.NotifyPrincipal(ctx, tx.Inner(), string(g.PrincipalID))
 }
 
 func scanGrant(rows pgx.Rows) (*ClientAccessGrant, error) {

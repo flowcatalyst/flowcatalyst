@@ -97,6 +97,11 @@ type EnvCfg struct {
 	// session (FC_FCDEV_LOGIN_REFRESH_TTL_SECS, default 7d); independent of
 	// RefreshTokenTTLSecs.
 	FcdevLoginRefreshTTLSecs int
+	// AuthCacheTTLSecs is the in-process TTL (in seconds) of the authcache
+	// (principal authority, role permissions, opaque access token handles),
+	// invalidated immediately across replicas via PG LISTEN/NOTIFY
+	// (FC_AUTH_CACHE_TTL_SECS, default 30; 0 disables caching).
+	AuthCacheTTLSecs int
 
 	// Dispatch queue naming + addressing. The platform composes one queue per
 	// (tenant, priority) and advertises them in the router-config document it
@@ -716,6 +721,7 @@ func LoadEnv() EnvCfg {
 		RefreshTokenTTLSecs: positiveOr(envInt("OIDC_REFRESH_TOKEN_TTL", 0), 7*24*60*60),
 
 		FcdevLoginRefreshTTLSecs: positiveOr(envInt("FC_FCDEV_LOGIN_REFRESH_TTL_SECS", 0), 7*24*60*60),
+		AuthCacheTTLSecs:         envInt("FC_AUTH_CACHE_TTL_SECS", 30),
 
 		AppUpdatesStore:          envOr("FC_APP_UPDATES_STORE", ""),
 		AppUpdatesSigningKeys:    envOr("FC_APP_UPDATES_SIGNING_KEYS", ""),

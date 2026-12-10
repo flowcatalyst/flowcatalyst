@@ -481,6 +481,13 @@ type loginResponse struct {
 	Roles       []string `json:"roles"`
 	Permissions []string `json:"permissions"`
 	ClientID    *string  `json:"clientId"`
+	// Tier, Clients, Applications, and AllApplications describe the caller's
+	// effective tenancy and application reach (omitted when empty/false on
+	// responses that don't populate them).
+	Tier            string   `json:"tier,omitempty"`
+	Clients         []string `json:"clients,omitempty"`
+	Applications    []string `json:"applications,omitempty"`
+	AllApplications bool     `json:"allApplications,omitempty"`
 	// RecoveryCodes is populated only by the enroll-and-complete path, the one
 	// time a freshly-generated backup-code set is returned to the user.
 	RecoveryCodes []string `json:"recoveryCodes,omitempty"`
@@ -500,8 +507,15 @@ func buildPermissionList(claims *provider.Claims) []string {
 	if claims == nil {
 		return nil
 	}
-	out := append([]string(nil), claims.Permissions...)
-	if slices.Contains(claims.Permissions, "platform:*:*:*") {
+	return permissionList(claims.Permissions)
+}
+
+func permissionList(perms []string) []string {
+	if len(perms) == 0 {
+		return []string{}
+	}
+	out := append([]string(nil), perms...)
+	if slices.Contains(perms, "platform:*:*:*") {
 		out = append(out, "*")
 	}
 	return out
@@ -716,26 +730,66 @@ func (e *Endpoint) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeUnauthorized(w, "Not authenticated")
 		return
 	}
-	claims, err := e.cfg.Provider.ResolveClaims(r.Context(), string(p.ID))
-	if err != nil {
-		claims = &provider.Claims{}
-	}
-	roles := make([]string, 0, len(p.Roles))
-	for _, ra := range p.Roles {
-		roles = append(roles, ra.Role.String())
-	}
 	email := ""
 	if p.UserIdentity != nil {
 		email = p.UserIdentity.Email
 	}
+
+	var (
+		roles   []string
+		perms   []string
+		tier    string
+		clients []string
+		apps    []string
+		allApps bool
+	)
+	if platformmw.AuthenticatedByBearer(r.Context()) {
+		// Return the bearer token's EFFECTIVE authority (live ∩ scope_mask for
+		// opaque tokens, or narrowed claims for scoped JWTs) so callers like
+		// `fcdev whoami` see what the presented credential actually grants.
+		roles = append([]string(nil), ac.Roles...)
+		if roles == nil {
+			roles = []string{}
+		}
+		perms = permissionList(ac.Permissions)
+		tier = string(ac.Scope)
+		if tier == "" {
+			tier = string(p.Scope)
+		}
+		clients = append([]string(nil), ac.Clients...)
+		apps = append([]string(nil), ac.Applications...)
+		allApps = ac.AllApplications
+	} else {
+		claims, err := e.cfg.Provider.ResolveClaims(r.Context(), string(p.ID))
+		if err != nil {
+			claims = &provider.Claims{}
+		}
+		roles = make([]string, 0, len(p.Roles))
+		for _, ra := range p.Roles {
+			roles = append(roles, ra.Role.String())
+		}
+		perms = buildPermissionList(claims)
+		tier = claims.Scope
+		if tier == "" {
+			tier = string(p.Scope)
+		}
+		clients = append([]string(nil), claims.Clients...)
+		parsedApps, parsedAll := auth.ParseApplicationsClaim(claims.Applications)
+		apps = parsedApps
+		allApps = parsedAll || claims.AllApplications
+	}
 	writeJSON(w, http.StatusOK, loginResponse{
-		PrincipalID: string(p.ID),
-		Name:        p.Name,
-		Email:       email,
-		Roles:       roles,
-		Permissions: buildPermissionList(claims),
-		ClientID:    ids.StringPtr(p.ClientID),
-		SsoManaged:  e.ssoManaged(r.Context(), p),
+		PrincipalID:     string(p.ID),
+		Name:            p.Name,
+		Email:           email,
+		Roles:           roles,
+		Permissions:     perms,
+		ClientID:        ids.StringPtr(p.ClientID),
+		Tier:            tier,
+		Clients:         clients,
+		Applications:    apps,
+		AllApplications: allApps,
+		SsoManaged:      e.ssoManaged(r.Context(), p),
 	})
 }
 

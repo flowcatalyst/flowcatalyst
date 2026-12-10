@@ -2,9 +2,11 @@ package oauthapi
 
 import (
 	"context"
+	"time"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/accesstokenstore"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
 )
 
@@ -14,37 +16,58 @@ import (
 // flagged apiAccess — trusted first-party apps opted in per client — it
 // mints an authority-bearing token (token_use=api) narrowed to the client:
 //
-//   - roles: only those bound to the client's ApplicationIDs (platform-wide
-//     roles drop out), via the same FilterRolesForApplications the id_token
-//     narrowing uses. An unscoped client (no ApplicationIDs) keeps the full
-//     role set — mirroring the id_token backward-compat rule.
-//   - applications claim: the user's accessible applications ∩ the client's;
-//     AllApplications is forced false on a scoped client.
-//   - scope claim: for an app-scoped client (ApplicationIDs configured),
-//     granted permissions derived from the NARROWED roles, further intersected
-//     with the requested scope (grantedScope). For an unscoped platform client
-//     (e.g. fcdev-cli, no ApplicationIDs), scope is embedded only when
-//     permission scopes were explicitly requested — otherwise it is omitted so
-//     the JWT carries roles without dumping hundreds of flattened permissions
-//     past load-balancer header limits (the platform middleware resolves
-//     permissions from roles when scope is empty).
-//
-// So an app-scoped client can never mint authority beyond its own
-// applications, however broad the user's platform access is.
+//   - fcdev-cli (when State.AccessTokens is wired): mints an opaque
+//     "fc_at_..." platform bearer token in iam_access_tokens linked to
+//     tokenFamily so roles/permissions resolve live from the authority cache
+//     (intersected with ScopeMask when permission scopes were explicitly
+//     requested), the Authorization header stays 49 bytes regardless of role
+//     count, and /oauth/revoke or deactivation cuts it off immediately.
+//   - Other apiAccess clients: mints a JWT narrowed to the client's
+//     ApplicationIDs (or unscoped without dumping the flattened permission
+//     ceiling into scope when no permission scopes were explicitly requested).
 func (s *State) mintInteractiveAccessToken(ctx context.Context, p *principal.Principal, client *auth.OAuthClient, requestedScope string) (string, error) {
-	tok, err := s.mintInteractiveAccessTokenFor(ctx, p, client, requestedScope)
+	return s.mintInteractiveAccessTokenWithFamily(ctx, p, client, requestedScope, "")
+}
+
+func (s *State) mintInteractiveAccessTokenWithFamily(ctx context.Context, p *principal.Principal, client *auth.OAuthClient, requestedScope, tokenFamily string) (string, error) {
+	tok, err := s.mintInteractiveAccessTokenFor(ctx, p, client, requestedScope, tokenFamily)
 	if client != nil {
 		logUnavailableAccessTokenAlg(ctx, err, client.ClientID, client.AccessTokenSignedResponseAlg)
 	}
 	return tok, err
 }
 
-func (s *State) mintInteractiveAccessTokenFor(ctx context.Context, p *principal.Principal, client *auth.OAuthClient, requestedScope string) (string, error) {
+func (s *State) mintInteractiveAccessTokenFor(ctx context.Context, p *principal.Principal, client *auth.OAuthClient, requestedScope, tokenFamily string) (string, error) {
 	if client == nil {
 		return s.Auth.GenerateIdentityAccessToken(p)
 	}
 	if !client.APIAccess {
 		return s.Auth.GenerateIdentityAccessTokenFor(p, client.ClientID, client.AccessTokenSignedResponseAlg)
+	}
+	if client.ClientID == auth.FcdevCLIClientID && s.AccessTokens != nil {
+		granted, explicit, err := s.grantedScope(ctx, p, requestedScope)
+		if err != nil {
+			return "", err
+		}
+		if explicit && len(granted) == 0 {
+			return "", errEmptyGrant
+		}
+		var mask []string
+		if explicit {
+			mask = granted
+		}
+		ttl := time.Duration(s.Auth.AccessTokenTTLSecs()) * time.Second
+		if ttl <= 0 {
+			ttl = time.Hour
+		}
+		raw, _, err := s.AccessTokens.Create(ctx, accesstokenstore.CreateParams{
+			PrincipalID:   string(p.ID),
+			OAuthClientID: client.ClientID,
+			TokenFamily:   tokenFamily,
+			ScopeMask:     mask,
+			TTL:           ttl,
+		})
+		return raw, err
 	}
 	narrowed := p
 	if len(client.ApplicationIDs) > 0 && s.FilterRolesForApplications != nil {

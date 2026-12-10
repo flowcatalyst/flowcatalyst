@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/audit"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/accesstokenstore"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authcache"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authservice"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/jwtkeys"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/mfatoken"
@@ -125,6 +127,7 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 	if cfg.JWTMLDSAEnabled {
 		acceptAlgs = append(acceptAlgs, jwtkeys.MLDSA65)
 	}
+	authCache := newAuthCache(cfg, pool)
 	authProvider, err := provider.NewProvider(provider.Config{
 		Issuer: cfg.JWTIssuer,
 		// Must match authservice's access-token `aud` so bearers it mints
@@ -137,9 +140,11 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 		// bearers, and session cookies minted before the keyring. EdDSA: bearers once access tokens switch.
 		// ML-DSA-65: bearers of an OAuth client set to it
 		// (access_token_signed_response_alg).
-		AcceptAlgs: acceptAlgs,
-		Sessions:   sessionStore(pool),
-		HostCookie: platformmw.SessionCookiesSecure,
+		AcceptAlgs:   acceptAlgs,
+		Sessions:     sessionStore(pool),
+		AccessTokens: accessTokenStore(pool, authCache),
+		AuthCache:    authCache,
+		HostCookie:   platformmw.SessionCookiesSecure,
 	}, principals, roles)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("auth provider init: %w", err)
@@ -151,6 +156,9 @@ func newAuthCore(cfg EnvCfg, pool *pgxpool.Pool, principals *principal.Repositor
 		go ring.Run(ctx)
 		if rotator != nil {
 			go rotator.Run(ctx, signingKeyRotationTick)
+		}
+		if authCache.Enabled() && pool != nil {
+			go authCache.Run(ctx, pool)
 		}
 	}
 	return authProvider, authSvc, background, nil
@@ -175,14 +183,17 @@ func newConfigAuthCore(cfg EnvCfg, svcCfg authservice.Config, pool *pgxpool.Pool
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("authservice init: %w", err)
 	}
+	authCache := newAuthCache(cfg, pool)
 	authProvider, err := provider.NewProvider(provider.Config{
-		Issuer:     cfg.JWTIssuer,
-		Audience:   cfg.JWTIssuer,
-		Keys:       keys,
-		SessionAlg: jwtkeys.RS256,
-		AcceptAlgs: acceptAlgs,
-		Sessions:   sessionStore(pool),
-		HostCookie: platformmw.SessionCookiesSecure,
+		Issuer:       cfg.JWTIssuer,
+		Audience:     cfg.JWTIssuer,
+		Keys:         keys,
+		SessionAlg:   jwtkeys.RS256,
+		AcceptAlgs:   acceptAlgs,
+		Sessions:     sessionStore(pool),
+		AccessTokens: accessTokenStore(pool, authCache),
+		AuthCache:    authCache,
+		HostCookie:   platformmw.SessionCookiesSecure,
 	}, principals, roles)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("auth provider init: %w", err)
@@ -193,7 +204,13 @@ func newConfigAuthCore(cfg EnvCfg, svcCfg authservice.Config, pool *pgxpool.Pool
 	if !svc.CanSignAccessTokens() {
 		return nil, nil, nil, fmt.Errorf("FC_JWT_ACCESS_TOKEN_ALG=%s: no signing key of that algorithm is configured (FC_JWT_KEY_STORE=%s holds an RSA key and, when FC_JWT_MLDSA_ENABLED is true and one is configured, an ML-DSA key; the rotating keyring holds every enabled algorithm)", cfg.JWTAccessTokenAlg, KeyStoreConfig)
 	}
-	return authProvider, svc, nil, nil
+	var background func(context.Context)
+	if authCache.Enabled() && pool != nil {
+		background = func(ctx context.Context) {
+			go authCache.Run(ctx, pool)
+		}
+	}
+	return authProvider, svc, background, nil
 }
 
 // sessionStore is the server-side session record over pool (nil without a pool).
@@ -202,6 +219,20 @@ func sessionStore(pool *pgxpool.Pool) *sessionstore.Store {
 		return nil
 	}
 	return sessionstore.New(pool)
+}
+
+func newAuthCache(cfg EnvCfg, pool *pgxpool.Pool) *authcache.Cache {
+	if pool == nil || cfg.AuthCacheTTLSecs <= 0 {
+		return nil
+	}
+	return authcache.New(time.Duration(cfg.AuthCacheTTLSecs)*time.Second, slog.Default())
+}
+
+func accessTokenStore(pool *pgxpool.Pool, cache *authcache.Cache) *accesstokenstore.Store {
+	if pool == nil {
+		return nil
+	}
+	return accesstokenstore.NewWithCache(pool, cache)
 }
 
 // retireGrace is how long a retired key keeps verifying: the longest token

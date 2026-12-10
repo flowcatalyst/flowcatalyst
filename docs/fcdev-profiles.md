@@ -23,6 +23,7 @@ fcdev profile add np-ci --platform https://np.example.com --env np --client-id f
 ```
 fcdev profile add NAME --platform URL --env np|prod --login
 fcdev login  --profile NAME      # opens your browser; needs a terminal
+fcdev whoami --profile NAME      # shows live identity, roles, and effective permissions (via GET /auth/me)
 fcdev logout --profile NAME      # deletes the stored session and revokes it at the platform
 fcdev profile list               # shows who is signed in and until when (never a token)
 ```
@@ -34,8 +35,13 @@ two-factor); the platform redirects to `http://127.0.0.1:<port>/callback`, fcdev
 code for tokens (authorization code with PKCE `S256`; no client secret exists) and stores the session in the
 OS keychain. It prints who you are and when the login ends.
 
-* **You act as yourself.** The access token carries the roles and permissions you hold in the console, no
-  more. If a role is removed or your account is deactivated, the next refresh (within the hour) reflects it.
+* **You act as yourself.** `fcdev-cli` receives a compact 49-character opaque bearer token (`fc_at_...`,
+  stored hashed in `iam_access_tokens`) rather than a large JWT, so the `Authorization` header never grows
+  with your permission count. The platform resolves your live roles and permissions through its authority
+  cache (30 s TTL, invalidated across replicas via PostgreSQL `LISTEN/NOTIFY`), so role changes,
+  deactivations, and `fcdev logout` take effect immediately — without waiting for a token refresh. Run
+  `fcdev whoami --profile NAME` (add `--permissions` or `--json`) to inspect your active roles and effective
+  permissions from `GET /auth/me`.
 * **The login lasts 7 days from sign-in, then you sign in again.** The limit is absolute: refreshing does
   not extend it. The platform decides the length (`FC_FCDEV_LOGIN_REFRESH_TTL_SECS`, default 604800), and
   fcdev shows the real end time. Access tokens are short (the platform's normal user TTL, 1 hour by
@@ -52,8 +58,9 @@ OS keychain. It prints who you are and when the login ends.
   loopback redirects only). If sign-in fails with "no fcdev-cli client", the platform is too old or has
   not been restarted. To switch fcdev logins off for everyone, deactivate that client in the console.
 * **Signing in again** replaces the stored session. `fcdev logout` revokes the refresh token at the
-  platform (`POST /oauth/revoke`) and deletes the local copy; if the platform cannot be reached the local
-  copy is still deleted and a note says the server-side session lapses on its own.
+  platform (`POST /oauth/revoke`), which cascades to every opaque `fc_at_...` access token in that session
+  family immediately, and deletes the local copy; if the platform cannot be reached the local copy is still
+  deleted and a note says the server-side session lapses on its own.
 
 ### Security notes
 

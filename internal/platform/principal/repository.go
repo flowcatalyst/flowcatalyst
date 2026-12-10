@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth/authcache"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/repocommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/versioncache"
@@ -606,24 +607,31 @@ func (r *Repository) Persist(ctx context.Context, p *Principal, tx *usecasepgx.D
 		}); err != nil {
 			return fmt.Errorf("invalidate sessions: %w", err)
 		}
-		// The session rows go in the same transaction, so they do not linger
-		// until expiry (the stamp alone already refuses them).
+		// The session and opaque access-token rows go in the same transaction,
+		// so they do not linger until expiry (the stamp alone already refuses them).
 		if _, err := r.q.WithTx(tx.Inner()).SessionDeleteByPrincipal(ctx, p.ID); err != nil {
 			return fmt.Errorf("end sessions: %w", err)
 		}
+		if _, err := r.q.WithTx(tx.Inner()).AccessTokenDeleteByPrincipal(ctx, p.ID); err != nil {
+			return fmt.Errorf("end access tokens: %w", err)
+		}
 		p.SessionsValidAfter = &stamp
 		p.InvalidateSessions = false
+	}
+	if err := authcache.NotifyPrincipal(ctx, tx.Inner(), string(p.ID)); err != nil {
+		return fmt.Errorf("notify auth cache: %w", err)
 	}
 	r.bumpVersion(ctx, p.ID, now)
 	return nil
 }
 
-// InvalidateSessions ends every browser session the principal holds that was
-// minted before now (see Principal.SessionsValidAfter) and returns the stamp it
-// stored. A session minted after the call, even in the same second, counts.
+// InvalidateSessions ends every browser session and opaque access token the
+// principal holds that was minted before now (see Principal.SessionsValidAfter)
+// and returns the stamp it stored. A session minted after the call, even in the
+// same second, counts.
 func (r *Repository) InvalidateSessions(ctx context.Context, principalID ids.PrincipalID) (time.Time, error) {
 	stamp := SessionStamp(time.Now())
-	// Stamp and session rows in one transaction.
+	// Stamp and session/token rows in one transaction.
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("invalidate sessions: %w", err)
@@ -637,6 +645,12 @@ func (r *Repository) InvalidateSessions(ctx context.Context, principalID ids.Pri
 	}
 	if _, err := q.SessionDeleteByPrincipal(ctx, principalID); err != nil {
 		return time.Time{}, fmt.Errorf("end sessions: %w", err)
+	}
+	if _, err := q.AccessTokenDeleteByPrincipal(ctx, principalID); err != nil {
+		return time.Time{}, fmt.Errorf("end access tokens: %w", err)
+	}
+	if err := authcache.NotifyPrincipal(ctx, tx, string(principalID)); err != nil {
+		return time.Time{}, fmt.Errorf("notify auth cache: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return time.Time{}, fmt.Errorf("invalidate sessions: %w", err)
@@ -893,6 +907,12 @@ func (r *Repository) ChangePasswordHash(ctx context.Context, principalID ids.Pri
 	if _, err := r.q.WithTx(tx).SessionDeleteByPrincipal(ctx, principalID); err != nil {
 		return time.Time{}, err
 	}
+	if _, err := r.q.WithTx(tx).AccessTokenDeleteByPrincipal(ctx, principalID); err != nil {
+		return time.Time{}, err
+	}
+	if err := authcache.NotifyPrincipal(ctx, tx, string(principalID)); err != nil {
+		return time.Time{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return time.Time{}, err
 	}
@@ -928,16 +948,17 @@ func (r *Repository) LowercaseEmail(ctx context.Context, p *Principal) error {
 		return fmt.Errorf("principal repo: lowercase email: %w", err)
 	}
 	p.UserIdentity.Email = lowered
+	_ = authcache.NotifyPrincipal(ctx, r.pool, string(p.ID))
 	r.bumpVersion(ctx, p.ID, now)
 	return nil
 }
 
 // Delete removes the principal with the rows that carry no foreign key to it:
 // the two access junctions, and the transactional sign-in rows (browser
-// sessions, pending email PINs, remembered devices, reset-approval requests;
-// migration 114 / 175, docs/foreign-keys.md). The configuration children (role
-// assignments, MFA methods, recovery codes, passkeys) go with the row by ON
-// DELETE CASCADE.
+// sessions, opaque access tokens, pending email PINs, remembered devices,
+// reset-approval requests; migration 114 / 175 / 189, docs/foreign-keys.md).
+// The configuration children (role assignments, MFA methods, recovery codes,
+// passkeys) go with the row by ON DELETE CASCADE.
 func (r *Repository) Delete(ctx context.Context, p *Principal, tx *usecasepgx.DbTx) error {
 	if err := r.guardLastAdminOnDelete(ctx, p, tx); err != nil {
 		return err
@@ -957,7 +978,13 @@ func (r *Repository) Delete(ctx context.Context, p *Principal, tx *usecasepgx.Db
 	if _, err := q.SessionDeleteByPrincipal(ctx, p.ID); err != nil {
 		return err
 	}
+	if _, err := q.AccessTokenDeleteByPrincipal(ctx, p.ID); err != nil {
+		return err
+	}
 	if err := q.PrincipalDelete(ctx, p.ID); err != nil {
+		return err
+	}
+	if err := authcache.NotifyPrincipal(ctx, tx.Inner(), string(p.ID)); err != nil {
 		return err
 	}
 	// A deleted principal's tokens should stop resolving on their own (the

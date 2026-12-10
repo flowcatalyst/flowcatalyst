@@ -28,11 +28,14 @@ func ReplayLeeway() time.Duration {
 
 // RotationResult is Rotate's outcome. Stored is the consumed token (nil when
 // the presented token was invalid/expired/revoked); NewRaw/New are the
-// replacement (set only on a completed rotation).
+// replacement (set only on a completed rotation). RevokedFamily is non-empty
+// when BCP §4.14.2 reuse detection fired and revoked the token family, so the
+// caller can also revoke any opaque access tokens linked to that family.
 type RotationResult struct {
-	Stored *RefreshToken
-	NewRaw string
-	New    *RefreshToken
+	Stored        *RefreshToken
+	NewRaw        string
+	New           *RefreshToken
+	RevokedFamily string
 }
 
 // Rotate consumes a presented refresh token and issues its replacement,
@@ -172,5 +175,5 @@ func (r *RefreshTokenRepository) replayOrRevoke(ctx context.Context, tokenHash s
 		}
 	}
 	_, _ = r.RevokeAllInFamily(ctx, *prior.TokenFamily)
-	return RotationResult{}, nil
+	return RotationResult{RevokedFamily: *prior.TokenFamily}, nil
 }

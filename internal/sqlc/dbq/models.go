@@ -654,6 +654,16 @@ type FwPushOutbox struct {
 	CreatedAt time.Time `db:"created_at"`
 }
 
+type IamAccessToken struct {
+	TokenHash     string          `db:"token_hash"`
+	PrincipalID   ids.PrincipalID `db:"principal_id"`
+	OauthClientID *string         `db:"oauth_client_id"`
+	TokenFamily   *string         `db:"token_family"`
+	ScopeMask     []string        `db:"scope_mask"`
+	CreatedAt     time.Time       `db:"created_at"`
+	ExpiresAt     time.Time       `db:"expires_at"`
+}
+
 type IamAuthorizationCode struct {
 	Code                string          `db:"code"`
 	ClientID            string          `db:"client_id"`

@@ -289,6 +289,29 @@ func authContextFromClaims(ctx context.Context, p *provider.Provider, c *session
 		}, nil
 	}
 
+	// Opaque platform bearer tokens ("fc_at_...", Phase 2a: fcdev-cli) resolve
+	// live principal authority from the DB/cache — intersecting with ScopeMask
+	// when explicitly narrowed — so role changes, deactivations, and revocations
+	// take effect immediately and the Authorization header stays 49 bytes.
+	if c.OpaqueBearer {
+		rc, ptype, rerr := p.ResolveOpaqueBearerClaims(ctx, c.Subject, c.IssuedAt, c.ScopeMask)
+		if rerr != nil {
+			return nil, rerr
+		}
+		apps, allApps := auth.ParseApplicationsClaim(rc.Applications)
+		return &auth.AuthContext{
+			PrincipalID:     rc.Subject,
+			Scope:           auth.Scope(rc.Scope),
+			Email:           rc.Email,
+			Clients:         rc.Clients,
+			Roles:           rc.Roles,
+			Applications:    apps,
+			AllApplications: allApps || rc.AllApplications,
+			Permissions:     rc.Permissions,
+			PrincipalType:   ptype,
+		}, nil
+	}
+
 	// Bearer transport (OAuth access tokens minted by authservice) is
 	// self-contained for stateless validation. Tokens minted with a requested
 	// or full scope carry their granted permissions on the "scope" claim
