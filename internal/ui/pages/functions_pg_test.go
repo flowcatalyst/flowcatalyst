@@ -78,7 +78,7 @@ func newFnsPG(t *testing.T) *fnsPG {
 	wiring := fnops.WiringDeps{
 		Subscriptions: subscription.NewRepository(pool), ScheduledJobs: scheduledjob.NewRepository(pool),
 		DispatchPools: dispatchpool.NewRepository(pool), ServiceAccounts: serviceaccount.NewRepository(pool),
-		RunnerURLTemplate: "http://127.0.0.1:8095",
+		Connections: connection.NewRepository(pool), RunnerURLTemplate: "http://127.0.0.1:8095",
 	}
 	return &fnsPG{
 		t: t, repo: repo, uow: uow, artifacts: store, loader: runtimes.NewLoader(e),
@@ -205,7 +205,7 @@ func TestFunctionsPageAgainstPostgres(t *testing.T) {
 	src := []byte("globalThis.__fc = { describe() { return `" + fnsJSDescribe("uifnapp:orders:order:created") + "`; }, handle() { return { meta: '{}', body: new Uint8Array(0) }; } };")
 	digest := fnsDigest(src)
 	require.NoError(t, p.artifacts.Put(ctx, digest, strings.NewReader(string(src))))
-	pub, err := usecaseop.RunTx(operatorCtx(), p.uow, fnops.Publish(p.repo, p.artifacts, p.loader, fnops.DispatchConnections{Connections: connection.NewRepository(testpg.Pool(t)), Accounts: serviceaccount.NewRepository(testpg.Pool(t))}),
+	pub, err := usecaseop.RunTx(operatorCtx(), p.uow, fnops.Publish(p.repo, p.artifacts, p.loader, fnops.DescribeTargets{Connections: connection.NewRepository(testpg.Pool(t)), Accounts: serviceaccount.NewRepository(testpg.Pool(t)), Pools: dispatchpool.NewRepository(testpg.Pool(t))}),
 		fnops.PublishCommand{FunctionID: fn.ID, Digest: digest, Runtime: runtimes.JS}, testpg.TestEC())
 	require.NoError(t, err)
 	require.NoError(t, p.repo.SetVersionReady(ctx, pub.Version.ID, time.Now().UTC()))

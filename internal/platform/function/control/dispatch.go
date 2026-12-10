@@ -281,34 +281,24 @@ func (s *State) resolvePool(ctx context.Context, fn *function.Function, code str
 	if code == "" {
 		return nil, nil
 	}
-	if s.Pools == nil {
-		return nil, usecase.Internal("DISPATCH_UNWIRED", "the dispatch-pool repository is not configured", nil)
-	}
-	var p *dispatchpool.DispatchPool
-	var err error
-	if fn.ClientID != nil {
-		if p, err = s.Pools.FindByCode(ctx, code, fn.ClientID); err != nil {
-			return nil, usecase.Internal("REPO", "find dispatch pool failed", err)
-		}
-	}
-	if p == nil {
-		if p, err = s.Pools.FindByCode(ctx, code, nil); err != nil {
-			return nil, usecase.Internal("REPO", "find dispatch pool failed", err)
-		}
+	p, err := s.targets().FindPool(ctx, fn, code)
+	if err != nil {
+		return nil, err
 	}
 	if p == nil {
 		return nil, usecase.NotFound("DISPATCH_POOL_NOT_FOUND", "no dispatch pool "+code+" is available to "+fn.Address)
 	}
 	if p.Status != dispatchpool.StatusActive {
-		return nil, usecase.Authorization("DISPATCH_POOL_NOT_ALLOWED",
+		return nil, usecase.Authorization(fnops.DispatchPoolNotAllowed,
 			"dispatch pool "+code+" is "+string(p.Status)+" and takes no new jobs")
-	}
-	if p.ApplicationID != nil && *p.ApplicationID != fn.ApplicationID {
-		return nil, usecase.Authorization("DISPATCH_POOL_NOT_ALLOWED",
-			"dispatch pool "+code+" is owned by another application than "+fn.ApplicationCode)
 	}
 	id := p.ID
 	return &id, nil
+}
+
+// targets is the describe-target lookup over s's repositories.
+func (s *State) targets() fnops.DescribeTargets {
+	return fnops.DescribeTargets{Connections: s.Connections, Accounts: s.ServiceAccounts, Pools: s.Pools}
 }
 
 // resolveConnection maps a declared connection code to the connection for a
@@ -316,7 +306,7 @@ func (s *State) resolvePool(ctx context.Context, fn *function.Function, code str
 // names one, so an empty code is refused here as well (defence in depth:
 // describe validation already does). Rules:
 //
-//   - visibility (operations.DispatchConnections.Find), most specific first:
+//   - visibility (operations.DescribeTargets.Find), most specific first:
 //     the function's application's connection of the function's client, then
 //     of no client, then the shared (application-less) connection of the
 //     client, then the shared client-less one. A connection of another
@@ -325,7 +315,7 @@ func (s *State) resolvePool(ctx context.Context, fn *function.Function, code str
 //     (no fall-through past a refusal);
 //   - its service account must be one the function may sign as, its
 //     application's or its own (owner's decision D4, 2026-11-22;
-//     operations.DispatchConnections.CheckSigner): a shared connection whose
+//     operations.DescribeTargets.CheckSigner): a shared connection whose
 //     account belongs to another application, or to none, is refused 403
 //     DISPATCH_SIGNER_NOT_ALLOWED, so a function's jobs are never signed as
 //     another application;
@@ -340,7 +330,7 @@ func (s *State) resolveConnection(ctx context.Context, fn *function.Function, co
 	if s.Connections == nil {
 		return nil, usecase.Internal("DISPATCH_UNWIRED", "the connection repository is not configured", nil)
 	}
-	d := fnops.DispatchConnections{Connections: s.Connections, Accounts: s.ServiceAccounts}
+	d := s.targets()
 	c, err := d.Find(ctx, fn, code)
 	if err != nil {
 		return nil, err

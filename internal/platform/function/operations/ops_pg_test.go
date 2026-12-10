@@ -64,13 +64,14 @@ func testWiring(pool *pgxpool.Pool) operations.WiringDeps {
 		ScheduledJobs:     scheduledjob.NewRepository(pool),
 		DispatchPools:     dispatchpool.NewRepository(pool),
 		ServiceAccounts:   serviceaccount.NewRepository(pool),
+		Connections:       connection.NewRepository(pool),
 		RunnerURLTemplate: "http://127.0.0.1:8095",
 	}
 }
 
-// testDispatch is the publish's dispatch-connection lookup over pool.
-func testDispatch(pool *pgxpool.Pool) operations.DispatchConnections {
-	return operations.DispatchConnections{Connections: connection.NewRepository(pool), Accounts: serviceaccount.NewRepository(pool)}
+// testDispatch is the publish's describe-target lookup over pool.
+func testDispatch(pool *pgxpool.Pool) operations.DescribeTargets {
+	return operations.DescribeTargets{Connections: connection.NewRepository(pool), Accounts: serviceaccount.NewRepository(pool), Pools: dispatchpool.NewRepository(pool)}
 }
 
 // seedApplication inserts a bare app_applications row directly — the

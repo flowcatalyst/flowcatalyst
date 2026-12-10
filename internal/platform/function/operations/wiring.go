@@ -18,6 +18,14 @@
 //     aggregate's Crons list, which can hold several), so `code` is a digest
 //     of (function address, path, cron) — see scheduledJobCode.
 //
+// A subscription may name its own dispatch pool and connection by code
+// (describe `subscriptions[].pool` / `.connection`, owner's ruling
+// 2026-12-10), resolved here as at publish (subscription_targets.go) so a
+// pool or connection deleted since fails the promote atomically. The
+// function's own pool is still made when a schedule or any subscription
+// names no pool. Reconcile never sets a subscription's status: an operator's
+// pause or disable survives every promote.
+//
 // Reconcile is create-what's-new / update-what-changed (re-persisted
 // unconditionally — simpler than a field-by-field diff, and cheap) /
 // delete-what's-no-longer-listed, scoped to rows already owned by this
@@ -38,6 +46,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/functions/abi"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool"
 	dispatchpoolops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function"
@@ -58,6 +67,8 @@ type WiringDeps struct {
 	ScheduledJobs   *scheduledjob.Repository
 	DispatchPools   *dispatchpool.Repository
 	ServiceAccounts *serviceaccount.Repository
+	// Connections resolves a subscription's declared connection.
+	Connections *connection.Repository
 	// RunnerURLTemplate is FC_FUNCTIONS_RUNNER_URL: a template containing
 	// "{pool}", e.g. "http://127.0.0.1:8095". Plan §8.5: the full delivery
 	// target is "<runner URL with {pool} substituted>/fn/<address><path>".
@@ -71,6 +82,11 @@ type WiringDeps struct {
 	// PutAlias on a copy of the deps, "" when nothing is being wired to a
 	// target (delete paths).
 	runtime string
+}
+
+// targets is the describe-target lookup over d's repositories.
+func (d WiringDeps) targets() DescribeTargets {
+	return DescribeTargets{Connections: d.Connections, Accounts: d.ServiceAccounts, Pools: d.DispatchPools}
 }
 
 // template is the runner URL template for the version being wired.
@@ -104,10 +120,10 @@ type wiringCommand struct {
 // reconcileWiring materialises the platform objects fn owns to match d, or
 // — d.Subscriptions and d.Schedules both empty (the zero abi.Describe{}, or
 // any describe that happens to declare neither) — removes every
-// function-owned subscription and scheduled job. The dispatch pool is
-// created once there is at least one subscription or schedule to route
-// through it, and is never deleted here: plan §8.5, "deleted only when the
-// function is deleted" (see DeleteFunction's cascade in delete.go).
+// function-owned subscription and scheduled job. The function's own dispatch
+// pool is created once a schedule or a subscription without a pool of its
+// own routes through it, and is never deleted here: plan §8.5, "deleted only
+// when the function is deleted" (see DeleteFunction's cascade in delete.go).
 func reconcileWiring(
 	ctx context.Context,
 	s *usecasepgx.TxScopedUnitOfWork,
@@ -123,30 +139,34 @@ func reconcileWiring(
 	poolCode := f.DispatchPoolCode()
 	cmd := wiringCommand{FunctionID: f.ID, Reason: "promote wiring reconcile"}
 
-	needsPool := len(d.Subscriptions) > 0 || len(d.Schedules) > 0
+	wires := len(d.Subscriptions) > 0 || len(d.Schedules) > 0
+	needsPool := len(d.Schedules) > 0
+	for _, sub := range d.Subscriptions {
+		needsPool = needsPool || sub.Pool == ""
+	}
 
 	// A function's webhook endpoints can never verify an unsigned delivery
-	// (plan §8.5): resolve the application's signing account BEFORE any
-	// write, so a missing account fails the whole promote atomically — the
-	// transaction rolls back, nothing partially wires. This is the same
-	// lookup serviceaccount.NewCachedOutboundCredsResolver makes
-	// (FindFirstByApplicationID), so a subscription's explicit
-	// ServiceAccountID (set below) resolves to the identical account a
-	// cached resolver keyed on the function's application would — see
-	// internal/server/delivery_creds.go's step 1 ("the subscription's own
-	// serviceAccountId").
-	var signingAccountID *string
-	if needsPool {
-		sa, err := deps.ServiceAccounts.FindFirstByApplicationID(ctx, f.ApplicationID)
+	// (plan §8.5): resolve the account they verify with BEFORE any write, so
+	// a missing account fails the whole promote atomically — the transaction
+	// rolls back, nothing partially wires. It is the function's own account
+	// when it sets one, else its application's oldest active account
+	// (DescribeTargets.VerifierAccountID, the account the runner takes its
+	// webhook secret from). A subscription without a connection carries it as
+	// its explicit ServiceAccountID (internal/server/delivery_creds.go's step
+	// 1, "the subscription's own serviceAccountId"); one with a connection is
+	// signed by the connection's account, which must be this one.
+	targets := deps.targets()
+	var verifierID string
+	if wires {
+		id, err := targets.VerifierAccountID(ctx, f)
 		if err != nil {
-			return sum, usecase.Internal("REPO", "find_first_by_application_id(service account) failed", err)
+			return sum, err
 		}
-		if sa == nil {
+		if id == "" {
 			return sum, usecase.BusinessRule("NO_SIGNING_ACCOUNT",
 				"application "+f.ApplicationCode+" has no active service account; a function's webhook endpoints can never verify an unsigned delivery")
 		}
-		id := sa.ID
-		signingAccountID = &id
+		verifierID = id
 	}
 
 	var poolID string
@@ -159,7 +179,7 @@ func reconcileWiring(
 		sum.DispatchPoolCode = poolCode
 	}
 
-	created, updated, deleted, err := reconcileSubscriptions(ctx, s, deps, f, d, dispatchPoolRef{id: poolID, code: poolCode}, signingAccountID, ec, cmd)
+	created, updated, deleted, err := reconcileSubscriptions(ctx, s, deps, f, d, dispatchPoolRef{id: poolID, code: poolCode}, verifierID, ec, cmd)
 	if err != nil {
 		return sum, err
 	}
@@ -230,8 +250,8 @@ func reconcileSubscriptions(
 	deps WiringDeps,
 	f *function.Function,
 	d *abi.Describe,
-	pool dispatchPoolRef,
-	signingAccountID *string,
+	ownPool dispatchPoolRef,
+	verifierID string,
 	ec usecase.ExecutionContext,
 	cmd any,
 ) (created, updated, deleted int, err error) {
@@ -253,14 +273,22 @@ func reconcileSubscriptions(
 		currentByCode[current[i].Code] = &current[i]
 	}
 
+	// Every declared pool and connection resolves before any write.
+	targets := make([]subscriptionTarget, len(d.Subscriptions))
+	for i, sub := range d.Subscriptions {
+		if targets[i], err = resolveSubscriptionTarget(ctx, deps.targets(), f, sub, ownPool, verifierID); err != nil {
+			return 0, 0, 0, err
+		}
+	}
+
 	want := make(map[string]struct{}, len(d.Subscriptions))
-	for _, sub := range d.Subscriptions {
+	for i, sub := range d.Subscriptions {
 		code := subscriptionCode(f.Address, sub.EventType, sub.Path)
 		want[code] = struct{}{}
 		endpoint := targetURL(deps.template(), f.RunnerPool(), f.Address, sub.Path)
 
 		if cur, ok := currentByCode[code]; ok {
-			if !applyDesiredSubscription(cur, sub, pool, endpoint, signingAccountID) {
+			if !applyDesiredSubscription(cur, sub, targets[i], endpoint, verifierID) {
 				updated++ // still counted as reconciled, even when nothing changed
 				continue
 			}
@@ -285,7 +313,7 @@ func reconcileSubscriptions(
 		ns.Source = subscription.SourceFunction
 		ns.FunctionID = &f.ID
 		ns.EventTypes = []subscription.EventTypeBinding{subscription.NewEventTypeBinding(sub.EventType)}
-		applyDesiredSubscription(ns, sub, pool, endpoint, signingAccountID)
+		applyDesiredSubscription(ns, sub, targets[i], endpoint, verifierID)
 		pid := ec.PrincipalID
 		ns.CreatedBy = &pid
 
@@ -321,11 +349,20 @@ func reconcileSubscriptions(
 	return created, updated, deleted, nil
 }
 
-// applyDesiredSubscription mutates cur to match sub's declared fields,
-// returning whether anything changed. An omitted mode maps to
-// common.DefaultDispatchMode (NEXT_ON_ERROR) — never IMMEDIATE (plan §5.4:
-// "A default must not quietly weaken ordering").
-func applyDesiredSubscription(cur *subscription.Subscription, sub abi.Subscription, pool dispatchPoolRef, endpoint string, signingAccountID *string) bool {
+// applyDesiredSubscription mutates cur to match sub's declared fields and
+// its resolved target, returning whether anything changed. An omitted mode
+// maps to common.DefaultDispatchMode (NEXT_ON_ERROR) — never IMMEDIATE (plan
+// §5.4: "A default must not quietly weaken ordering"). The status is never
+// touched: it is the operator's.
+func applyDesiredSubscription(cur *subscription.Subscription, sub abi.Subscription, target subscriptionTarget, endpoint, verifierID string) bool {
+	pool := target.pool
+	// With a connection, the connection's account signs (it is the verifier:
+	// resolveSubscriptionTarget checked); without one, the subscription
+	// carries the verifier itself.
+	var signingAccountID *string
+	if target.connectionID == nil {
+		signingAccountID = &verifierID
+	}
 	changed := false
 	if cur.Endpoint != endpoint {
 		cur.Endpoint = endpoint
@@ -371,6 +408,10 @@ func applyDesiredSubscription(cur *subscription.Subscription, sub abi.Subscripti
 	}
 	if !ptrStrEqual(cur.ServiceAccountID, signingAccountID) {
 		cur.ServiceAccountID = signingAccountID
+		changed = true
+	}
+	if !ptrStrEqual(cur.ConnectionID, target.connectionID) {
+		cur.ConnectionID = target.connectionID
 		changed = true
 	}
 	return changed

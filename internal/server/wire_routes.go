@@ -464,8 +464,10 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 			Artifacts: svcs.functionArtifacts,
 			Loader:    svcs.functionLoader,
 			Wiring:    svcs.functionWiring,
-			Dispatch:  functionops.DispatchConnections{Connections: repos.connectionRepo, Accounts: repos.serviceAccountRepo},
-			Domains:   repos.functionDomainRepo,
+			Targets: functionops.DescribeTargets{
+				Connections: repos.connectionRepo, Accounts: repos.serviceAccountRepo, Pools: repos.dispatchPoolRepo,
+			},
+			Domains: repos.functionDomainRepo,
 			// FC_FUNCTIONS_KEEP_VERSIONS.
 			KeepVersions: cfg.FunctionsKeepVersions,
 			// FC_FUNCTIONS_TRACE_*.

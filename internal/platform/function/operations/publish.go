@@ -81,11 +81,18 @@ type PublishResult struct {
 // proper atomic domain event via EmitEventScoped.
 //
 // Each declared dispatch whose connection exists now is checked with
-// dispatch.CheckSigner (owner's decision D4, 2026-11-22): a declaration whose
+// targets.CheckSigner (owner's decision D4, 2026-11-22): a declaration whose
 // connection signs with an account the function may not sign as is refused
 // 403 DISPATCH_SIGNER_NOT_ALLOWED and nothing is stored. A connection that
 // does not exist yet is left to the call, which checks it again every time.
-func Publish(repo *function.Repository, artifacts artifact.Store, loader *runtimes.Loader, dispatch DispatchConnections) usecaseop.TxOperation[PublishCommand, PublishResult] {
+//
+// Each subscription's pool and connection, when it names one, must exist now
+// (DescribeTargets.SubscriptionPool and SubscriptionConnection; checked again
+// at promote): an unknown code is refused 400, an archived pool 409, another
+// application's pool or a connection the function may not sign as 403, and a
+// connection that signs as another account than the function verifies
+// deliveries with 409 SUBSCRIPTION_SIGNER_MISMATCH.
+func Publish(repo *function.Repository, artifacts artifact.Store, loader *runtimes.Loader, targets DescribeTargets) usecaseop.TxOperation[PublishCommand, PublishResult] {
 	return usecaseop.TxOperation[PublishCommand, PublishResult]{
 		Name: "PublishFunctionVersion",
 		Validate: func(_ context.Context, cmd PublishCommand) error {
@@ -220,16 +227,19 @@ func Publish(repo *function.Repository, artifacts artifact.Store, loader *runtim
 			// as an account the function may sign as (D4). One that does not
 			// exist yet is checked per call, as the target is.
 			for _, dt := range d.Dispatches {
-				conn, err := dispatch.Find(ctx, f, dt.Connection)
+				conn, err := targets.Find(ctx, f, dt.Connection)
 				if err != nil {
 					return zero, err
 				}
 				if conn == nil {
 					continue
 				}
-				if err := dispatch.CheckSigner(ctx, f, conn); err != nil {
+				if err := targets.CheckSigner(ctx, f, conn); err != nil {
 					return zero, err
 				}
+			}
+			if err := checkSubscriptionTargets(ctx, targets, f, d.Subscriptions); err != nil {
+				return zero, err
 			}
 			// Every schedule's cron must actually produce fire slots (not just
 			// have a valid field count — abi.Describe.Validate only checks

@@ -172,7 +172,7 @@ func printDescribeTo(w io.Writer, path string, d *abi.Describe) {
 		fmt.Fprintf(w, "  endpoint     %-28s auth=%s\n", e.Pattern(), e.Auth)
 	}
 	for _, s := range d.Subscriptions {
-		fmt.Fprintf(w, "  subscription %-28s → %s\n", s.EventType, s.Path)
+		fmt.Fprintf(w, "  subscription %-28s → %s%s\n", s.EventType, s.Path, placement(s.Pool, s.Connection))
 	}
 	for _, s := range d.Schedules {
 		fmt.Fprintf(w, "  schedule     %-28s → %s\n", s.Cron, s.Path)
@@ -188,24 +188,25 @@ func printDescribeTo(w io.Writer, path string, d *abi.Describe) {
 	list("httpAllow", d.HTTPAllow)
 	list("emits", d.Emits)
 	for _, t := range d.Dispatches {
-		fmt.Fprintf(w, "  dispatches   %s%s%s\n", t.Target, t.Path, dispatchPlacement(t))
+		fmt.Fprintf(w, "  dispatches   %s%s%s\n", t.Target, t.Path, placement(t.Pool, t.Connection))
 	}
 	if d.PlatformToken {
 		fmt.Fprintln(w, "  platformToken yes")
 	}
 }
 
-// dispatchPlacement renders a dispatches entry's declared connection (always
-// present in a valid describe) and optional pool, e.g.
-// " (pool yard-process-pool, connection yard-conn)"; a missing pool means the
-// client's default pool.
-func dispatchPlacement(t abi.DispatchTarget) string {
+// placement renders a dispatches or subscriptions entry's declared pool and
+// connection, e.g. " (pool acme-process-pool, connection acme-conn)"; "" when
+// it declares neither. A dispatch always names a connection, and without a
+// pool it goes through the client's default pool; a subscription without a
+// pool goes through the function's own pool.
+func placement(pool, connection string) string {
 	var parts []string
-	if t.Pool != "" {
-		parts = append(parts, "pool "+t.Pool)
+	if pool != "" {
+		parts = append(parts, "pool "+pool)
 	}
-	if t.Connection != "" {
-		parts = append(parts, "connection "+t.Connection)
+	if connection != "" {
+		parts = append(parts, "connection "+connection)
 	}
 	if len(parts) == 0 {
 		return ""

@@ -164,6 +164,15 @@ type Subscription struct {
 	MaxRetries     *int   `json:"maxRetries,omitempty"`
 	DataOnly       bool   `json:"dataOnly,omitempty"`
 	TimeoutSeconds *int   `json:"timeoutSeconds,omitempty"`
+	// Pool is the dispatch pool the subscription's jobs go through, by code;
+	// empty for the function's own pool. Existence, status and owner are
+	// publish's and promote's checks.
+	Pool string `json:"pool,omitempty"`
+	// Connection is the connection the subscription's jobs go through, by
+	// code, so an operator can pause (hold) or disable (stop) them; its
+	// account signs the deliveries and must be the function's verifier.
+	// Empty for none. Existence and signer are publish's and promote's checks.
+	Connection string `json:"connection,omitempty"`
 }
 
 // Schedule asks for a cron firing to be delivered to a webhook endpoint.
@@ -201,11 +210,13 @@ var (
 	eventTypePattern = regexp.MustCompile(`^[^:\s]+(:[^:\s]+){3}$`)
 	// A dispatch pool code, as the platform stores it: the pool create/sync
 	// rule (lowercase, underscore-tolerant) plus a sanity length. Existence
-	// is the runtime's check; pools may be created after the publish.
+	// is the platform's check: per call for a dispatch (pools may be created
+	// after the publish), at publish and promote for a subscription.
 	poolCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,99}$`)
 	// A connection code, as the platform stores it (connection create/sync:
-	// validate.CodePattern) plus a sanity length. Existence, status, client
-	// and application scope are the runtime's checks.
+	// validate.CodePattern) plus a sanity length. Existence, client and
+	// application scope are the platform's checks (per call for a dispatch,
+	// at publish and promote for a subscription).
 	connectionCodePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,99}$`)
 	methodPattern         = regexp.MustCompile(`^[A-Z]{3,10}$`)
 	// A function address is {application code}.{name} (owner decision
@@ -325,6 +336,12 @@ func (d *Describe) Validate() error {
 		}
 		if msg := webhookTarget(router, s.Path); msg != "" {
 			add("%s: %s", at, msg)
+		}
+		if s.Pool != "" && !poolCodePattern.MatchString(s.Pool) {
+			add("%s: pool %q is not a dispatch pool code (lowercase letter first, then lowercase letters, digits, - or _; at most 100 characters)", at, s.Pool)
+		}
+		if s.Connection != "" && !connectionCodePattern.MatchString(s.Connection) {
+			add("%s: connection %q is not a connection code (lowercase letter first, then lowercase letters, digits or -; at most 100 characters)", at, s.Connection)
 		}
 	}
 	for i, s := range d.Schedules {

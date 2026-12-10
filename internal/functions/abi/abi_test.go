@@ -300,3 +300,27 @@ func TestEndpointReach(t *testing.T) {
 		t.Error("an unrecognised reach opened the endpoint")
 	}
 }
+
+// A subscription may name its pool and connection by code (owner's ruling
+// 2026-12-10); both are optional, kept as declared, and held to the code
+// shapes a dispatch's are. Whether they exist is the platform's check.
+func TestParseDescribeSubscriptionPoolAndConnection(t *testing.T) {
+	d, err := ParseDescribe([]byte(`{"abi":1,"endpoints":[{"path":"/e","auth":"webhook"}],"subscriptions":[` +
+		`{"eventType":"a:b:c:d","path":"/e","pool":"acme_pool","connection":"acme-conn"},{"eventType":"a:b:c:e","path":"/e"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := d.Subscriptions[0]; s.Pool != "acme_pool" || s.Connection != "acme-conn" {
+		t.Fatalf("declared pool and connection not kept: %+v", s)
+	}
+	if s := d.Subscriptions[1]; s.Pool != "" || s.Connection != "" {
+		t.Fatalf("undeclared pool and connection must stay empty: %+v", s)
+	}
+	for key, value := range map[string]string{"pool": "Acme Pool", "connection": "acme_conn"} {
+		_, err := ParseDescribe([]byte(`{"abi":1,"endpoints":[{"path":"/e","auth":"webhook"}],"subscriptions":[` +
+			`{"eventType":"a:b:c:d","path":"/e","` + key + `":"` + value + `"}]}`))
+		if err == nil || !strings.Contains(err.Error(), "subscriptions[0]: "+key) {
+			t.Errorf("%s %q: want a shape refusal, got %v", key, value, err)
+		}
+	}
+}

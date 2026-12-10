@@ -29,7 +29,7 @@ func TestReconcileSubscriptions_RefusesThePlatformsEvents(t *testing.T) {
 	}}
 
 	_, _, _, err := reconcileSubscriptions(context.Background(), nil, WiringDeps{}, f, d,
-		dispatchPoolRef{}, nil, usecase.ExecutionContext{}, nil)
+		dispatchPoolRef{}, "", usecase.ExecutionContext{}, nil)
 	require.Error(t, err)
 	ue := usecase.AsError(err)
 	require.NotNil(t, ue)

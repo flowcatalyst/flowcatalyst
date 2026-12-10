@@ -455,6 +455,7 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 		ScheduledJobs:      repos.scheduledJobRepo,
 		DispatchPools:      repos.dispatchPoolRepo,
 		ServiceAccounts:    repos.serviceAccountRepo,
+		Connections:        repos.connectionRepo,
 		RunnerURLTemplate:  cfg.FunctionsRunnerURL,
 		RunnerURLByRuntime: cfg.FunctionsRunnerURLByRuntime,
 	}
