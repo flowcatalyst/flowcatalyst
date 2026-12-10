@@ -3,6 +3,7 @@ package io.flowcatalyst.ingestor.runtime;
 import io.flowcatalyst.ingestor.contract.CamelRoutes;
 import io.flowcatalyst.ingestor.contract.Ingestion;
 import io.flowcatalyst.ingestor.contract.SecretRef;
+import io.flowcatalyst.ingestor.contract.SignatureVerification;
 import io.flowcatalyst.ingestor.contract.Source;
 import io.flowcatalyst.ingestor.contract.Source.Track;
 import io.flowcatalyst.framework.config.Secret;
@@ -21,6 +22,7 @@ import org.apache.camel.component.aws2.sqs.Sqs2Endpoint;
 import org.apache.camel.component.aws2.sqs.client.Sqs2ClientFactory;
 import org.apache.camel.component.file.remote.SftpConfiguration;
 import org.apache.camel.component.file.remote.SftpEndpoint;
+import org.apache.camel.spi.IdempotentRepository;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -335,6 +337,10 @@ final class CamelSourceEndpoints implements SourceEndpoints {
       configuration.setUriEndpointOverride(awsEndpoint.toString());
       configuration.setForcePathStyle(true);
     }
+    SignatureVerification sv = ingestion.signatureVerification();
+    if (sv != null && !sv.attached() && sv.detachedSuffix() != null && !sv.detachedSuffix().isBlank()) {
+      endpoint.setInProgressRepository(new ExcludingSuffixRepository(endpoint.getInProgressRepository(), sv.detachedSuffix()));
+    }
     return endpoint;
   }
 
@@ -396,6 +402,10 @@ final class CamelSourceEndpoints implements SourceEndpoints {
     if (sftp.include() != null) {
       endpoint.setAntInclude(sftp.include());
     }
+    SignatureVerification sv = ingestion.signatureVerification();
+    if (sv != null && !sv.attached() && sv.detachedSuffix() != null && !sv.detachedSuffix().isBlank()) {
+      endpoint.setExclude(".*" + Pattern.quote(sv.detachedSuffix()) + "$");
+    }
 
     SftpConfiguration configuration = endpoint.getConfiguration();
     configuration.setUsername(sftp.username());
@@ -414,5 +424,57 @@ final class CamelSourceEndpoints implements SourceEndpoints {
       configuration.setStrictHostKeyChecking("no");
     }
     return endpoint;
+  }
+
+  /**
+   * Wraps an S3 endpoint's in-progress repository so detached signature sidecar objects (ending in
+   * {@code suffix}) are skipped by the consumer and never consumed or moved as data files.
+   */
+  private static final class ExcludingSuffixRepository implements IdempotentRepository {
+    private final IdempotentRepository delegate;
+    private final String suffix;
+
+    ExcludingSuffixRepository(IdempotentRepository delegate, String suffix) {
+      this.delegate = delegate;
+      this.suffix = suffix;
+    }
+
+    @Override
+    public boolean add(String key) {
+      if (key != null && key.endsWith(suffix)) {
+        return false;
+      }
+      return delegate.add(key);
+    }
+
+    @Override
+    public boolean contains(String key) {
+      return (key != null && key.endsWith(suffix)) || delegate.contains(key);
+    }
+
+    @Override
+    public boolean remove(String key) {
+      return delegate.remove(key);
+    }
+
+    @Override
+    public boolean confirm(String key) {
+      return delegate.confirm(key);
+    }
+
+    @Override
+    public void clear() {
+      delegate.clear();
+    }
+
+    @Override
+    public void start() {
+      delegate.start();
+    }
+
+    @Override
+    public void stop() {
+      delegate.stop();
+    }
   }
 }

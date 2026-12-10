@@ -115,4 +115,40 @@ class IngestionJsonTest {
     assertThat(mapper.readValue(mapper.writeValueAsString(byStatus), Source.class)).isEqualTo(byStatus);
     assertThat(byStatus.singleOwner()).isTrue();
   }
+
+  @Test
+  void anIngestionKeepsItsSignatureVerificationSettings() {
+    SignatureVerification sv =
+        new SignatureVerification(
+            SignatureVerification.FORMAT_FCSIG_V1,
+            "hybrid",
+            false,
+            ".fcsig.json",
+            "https://partner.example/.well-known/file-signing-keys.json",
+            new SecretRef("partner-jwks"),
+            false,
+            null,
+            "https://partner.example",
+            "orders-export",
+            false);
+    Ingestion ingestion =
+        new Ingestion(
+            "ing_signed",
+            2,
+            "clt_acme",
+            "acme",
+            "logistics",
+            "orders-signed",
+            "Signed order files",
+            new Source.Http(new HttpAuth.Bearer(new SecretRef("token")), null),
+            new Split.Json("$"),
+            new Target("logistics:orders:file:map", "https://f.example/map", "acme-pool", null, null, Target.Mode.IMMEDIATE, 50),
+            false,
+            sv);
+
+    String json = mapper.writeValueAsString(ingestion);
+
+    assertThat(json).contains("\"signatureVerification\":").contains("\"format\":\"fcsig-v1\"").contains("\"policy\":\"hybrid\"");
+    assertThat(mapper.readValue(json, Ingestion.class)).isEqualTo(ingestion);
+  }
 }

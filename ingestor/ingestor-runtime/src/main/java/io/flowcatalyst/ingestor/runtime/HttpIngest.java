@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.XMLConstants;
 import javax.xml.stream.XMLInputFactory;
@@ -90,7 +91,20 @@ final class HttpIngest {
   /** The request header a caller names the records' correlation id with. */
   static final String CORRELATION_ID = "X-Correlation-Id";
 
+  /** The request header carrying a base64url-encoded {@code fc-file-sig/v1} manifest JSON. */
+  static final String SIGNATURE_MANIFEST = "X-FC-Signature-Manifest";
+
+  /** The request header carrying a standard base64-encoded detached signature (e.g. CMS or PGP). */
+  static final String SIGNATURE = "X-FC-Signature";
+
+  /** Optional request header naming the inbound file for signature verification. */
+  static final String FILENAME = "X-FC-Filename";
+
   private static final Pattern GROUP = Pattern.compile("^[A-Za-z0-9_.:-]{1,128}$");
+  private static final Pattern CONTENT_DISPOSITION_QUOTED =
+      Pattern.compile("(?i)(?:^|;)\\s*filename\\s*=\\s*\"([^\"]+)\"");
+  private static final Pattern CONTENT_DISPOSITION_PLAIN =
+      Pattern.compile("(?i)(?:^|;)\\s*filename\\s*=\\s*([^;\\s]+)");
 
   /** The longest correlation id a job takes. */
   private static final int MAX_CORRELATION_ID = 100;
@@ -216,6 +230,24 @@ final class HttpIngest {
     if (correlation != null && correlation.length() > MAX_CORRELATION_ID) {
       return bad(400, "INVALID_CORRELATION_ID", CORRELATION_ID + " must be at most " + MAX_CORRELATION_ID + " characters");
     }
+    byte @Nullable [] signatureBytes = null;
+    @Nullable String sentFilename = null;
+    if (ingestion.signatureVerification() != null) {
+      String manifestHeader = request.header(SIGNATURE_MANIFEST);
+      String signatureHeader = request.header(SIGNATURE);
+      if (manifestHeader != null) {
+        signatureBytes = decodeSignatureHeader(manifestHeader, true);
+        if (signatureBytes == null) {
+          return HttpErrors.error(401, "SIGNATURE_INVALID", "invalid " + SIGNATURE_MANIFEST + " header");
+        }
+      } else if (signatureHeader != null) {
+        signatureBytes = decodeSignatureHeader(signatureHeader, false);
+        if (signatureBytes == null) {
+          return HttpErrors.error(401, "SIGNATURE_INVALID", "invalid " + SIGNATURE + " header");
+        }
+      }
+      sentFilename = filename(request);
+    }
     byte[] body = request.bodyBytes();
     if (accept != null) {
       Response invalid = invalid(accept.check(), body);
@@ -227,6 +259,8 @@ final class HttpIngest {
     String sentGroup = group;
     String sentCorrelation = correlation;
     String sentType = request.header("Content-Type");
+    byte @Nullable [] sentSignature = signatureBytes;
+    @Nullable String filename = sentFilename;
     Exchange exchange =
         producer.send(
             endpoint(ingestion),
@@ -240,6 +274,12 @@ final class HttpIngest {
               }
               if (sentCorrelation != null) {
                 e.setProperty(IngestionRoute.CORRELATION_ID, sentCorrelation);
+              }
+              if (sentSignature != null) {
+                e.setProperty(IngestionRoute.SIGNATURE, sentSignature);
+              }
+              if (filename != null) {
+                e.setProperty(IngestionRoute.FILENAME, filename);
               }
               if (key != null && !key.isBlank()) {
                 // The caller's own key: the same request sent again makes no new jobs.
@@ -258,6 +298,13 @@ final class HttpIngest {
           "ingestion " + ingestion.id() + " could not take a payload" + (why == null || why.getMessage() == null ? "" : ": " + ExchangeCounters.clean(why.getMessage())),
           dispatch ? null : why);
       return HttpErrors.error(503, "UNAVAILABLE", "the payload was not accepted; send it again");
+    }
+    if (Boolean.TRUE.equals(exchange.getProperty(IngestionRoute.SIGNATURE_REJECTED, Boolean.class))) {
+      String reason = exchange.getProperty(IngestionRoute.REJECTED, String.class);
+      return HttpErrors.error(
+          401,
+          "SIGNATURE_INVALID",
+          reason == null || reason.isBlank() ? "payload signature is missing or invalid" : ExchangeCounters.clean(reason));
     }
     if (Boolean.TRUE.equals(exchange.getProperty(IngestionRoute.REFUSED, Boolean.class))) {
       return HttpErrors.error(422, "REFUSED", "the platform refused the payload's jobs; do not send it again unchanged");
@@ -286,6 +333,55 @@ final class HttpIngest {
       answer.put(noun + "Ids", created.ids());
     }
     return answer;
+  }
+
+  /** Decodes a detached signature header (base64url for manifest, standard base64 otherwise); null when malformed or empty. */
+  private static byte @Nullable [] decodeSignatureHeader(String value, boolean urlSafe) {
+    String trimmed = value.strip();
+    if (trimmed.isEmpty()) {
+      return null;
+    }
+    byte[] decoded;
+    try {
+      decoded = (urlSafe ? Base64.getUrlDecoder() : Base64.getDecoder()).decode(trimmed);
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+    if (decoded.length == 0 || decoded.length > IngestionRoute.MAX_SIGNATURE_BYTES) {
+      return null;
+    }
+    return decoded;
+  }
+
+  /** Extracts an optional inbound filename from {@code X-FC-Filename} or {@code Content-Disposition}. */
+  static @Nullable String filename(Request request) {
+    String explicit = request.header(FILENAME);
+    if (explicit != null && !explicit.isBlank()) {
+      return cleanFilename(explicit);
+    }
+    String disposition = request.header("Content-Disposition");
+    if (disposition == null || disposition.isBlank()) {
+      return null;
+    }
+    Matcher quoted = CONTENT_DISPOSITION_QUOTED.matcher(disposition);
+    if (quoted.find()) {
+      return cleanFilename(quoted.group(1));
+    }
+    Matcher plain = CONTENT_DISPOSITION_PLAIN.matcher(disposition);
+    if (plain.find()) {
+      return cleanFilename(plain.group(1));
+    }
+    return null;
+  }
+
+  private static @Nullable String cleanFilename(String raw) {
+    String trimmed = raw.strip();
+    int slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+    String name = slash >= 0 ? trimmed.substring(slash + 1).strip() : trimmed;
+    if (name.isEmpty()) {
+      return null;
+    }
+    return name.length() > 512 ? name.substring(0, 512) : name;
   }
 
   private static Response bad(int status, String code, String message) {

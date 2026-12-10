@@ -239,4 +239,61 @@ class WireContractTest {
     });
     assertThat(mapper.readValue(without, PollAnswer.class).traceList()).isEmpty();
   }
+
+  @Test
+  void aPollAnswerWithSignatureVerificationIsRead() {
+    String json =
+        """
+        {"asOf":"2026-10-24T10:00:00Z","leaseFor":"PT3M","ingestions":[
+          {"id":"ing_sig","version":1,"clientId":"clt_0HZ","clientIdentifier":"acme","applicationCode":"logistics",
+           "code":"sap-orders","name":"SAP Orders",
+           "source":{"kind":"sftp","host":"sftp.example","port":22,"directory":"/in","username":"u","credential":{"name":"sftp"},"every":"PT1M"},
+           "split":{"kind":"csv","header":true},
+           "target":{"code":"logistics:orders:row:map","targetUrl":"https://f.example/map","pool":"p","mode":"BLOCK_ON_ERROR","batchSize":50},
+           "keepFailedPayloads":false,
+           "signatureVerification":{"format":"cms","attached":false,"detachedSuffix":".p7s","trustSecret":{"name":"sap-ca"},"trustAsCa":true,"pinFingerprint":"aabbcc","allowLegacySha1":false}}]}
+        """;
+
+    PollAnswer answer = mapper.readValue(json, PollAnswer.class);
+
+    Ingestion ing = answer.ingestions().getFirst();
+    assertThat(ing.signatureVerification()).isNotNull();
+    assertThat(ing.signatureVerification().format()).isEqualTo("cms");
+    assertThat(ing.signatureVerification().attached()).isFalse();
+    assertThat(ing.signatureVerification().detachedSuffix()).isEqualTo(".p7s");
+    assertThat(ing.signatureVerification().trustSecret()).isEqualTo(new SecretRef("sap-ca"));
+    assertThat(ing.signatureVerification().trustAsCa()).isTrue();
+    assertThat(ing.signatureVerification().pinFingerprint()).isEqualTo("aabbcc");
+    assertThat(ing.signatureVerification().allowLegacySha1()).isFalse();
+  }
+
+  @Test
+  void aVerifySignatureRequestAndAnswerMatchTheWireContract() {
+    JsonNode detached =
+        mapper.readTree(mapper.writeValueAsString(new VerifySignatureRequest("cGF5bG9hZA==", "c2ln", "orders.csv")));
+    assertThat(detached.propertyNames()).containsExactlyInAnyOrder("payloadBase64", "signatureBase64", "filename");
+    assertThat(detached.get("payloadBase64").asString()).isEqualTo("cGF5bG9hZA==");
+    assertThat(detached.get("signatureBase64").asString()).isEqualTo("c2ln");
+    assertThat(detached.get("filename").asString()).isEqualTo("orders.csv");
+
+    JsonNode attached = mapper.readTree(mapper.writeValueAsString(new VerifySignatureRequest("cGF5bG9hZA==", null, null)));
+    assertThat(attached.propertyNames()).containsExactly("payloadBase64");
+
+    VerifySignatureAnswer answer =
+        mapper.readValue(
+            "{\"valid\":true,\"format\":\"fcsig-v1\",\"hybrid\":true,\"signerIdentity\":\"key-1\",\"algorithms\":[\"EdDSA\",\"ML-DSA-65\"],\"contentBase64\":\"aW5uZXI=\"}",
+            VerifySignatureAnswer.class);
+    assertThat(answer.valid()).isTrue();
+    assertThat(answer.format()).isEqualTo("fcsig-v1");
+    assertThat(answer.hybrid()).isTrue();
+    assertThat(answer.signerIdentity()).isEqualTo("key-1");
+    assertThat(answer.algorithms()).containsExactly("EdDSA", "ML-DSA-65");
+    assertThat(answer.contentBase64()).isEqualTo("aW5uZXI=");
+
+    VerifySignatureAnswer minimal = mapper.readValue("{\"valid\":true,\"format\":\"pgp\"}", VerifySignatureAnswer.class);
+    assertThat(minimal.valid()).isTrue();
+    assertThat(minimal.hybrid()).isFalse();
+    assertThat(minimal.algorithms()).isEmpty();
+    assertThat(minimal.contentBase64()).isNull();
+  }
 }

@@ -22,10 +22,13 @@ import io.flowcatalyst.ingestor.contract.TraceAccepted;
 import io.flowcatalyst.ingestor.contract.TraceBatch;
 import io.flowcatalyst.ingestor.contract.TraceRecord;
 import io.flowcatalyst.ingestor.contract.TraceWindow;
+import io.flowcatalyst.ingestor.contract.VerifySignatureAnswer;
+import io.flowcatalyst.ingestor.contract.VerifySignatureRequest;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,7 +51,7 @@ import tools.jackson.databind.ObjectMapper;
  * request did not make. Every poll and release carries this process's instance id, made once per
  * process start.
  */
-final class PlatformApi implements RuntimeApi, StateStore, JobSink, SecretSource, TraceUplink {
+final class PlatformApi implements RuntimeApi, StateStore, JobSink, SecretSource, TraceUplink, SignatureVerifier {
 
   private static final Logger LOG = LoggerFactory.getLogger(PlatformApi.class);
 
@@ -60,6 +63,7 @@ final class PlatformApi implements RuntimeApi, StateStore, JobSink, SecretSource
   private static final String STATE = BASE + "/state/{ingestion}/{key}";
   private static final String JOBS = BASE + "/ingestions/{ingestion}/jobs";
   private static final String SECRET = BASE + "/ingestions/{ingestion}/secrets/{name}";
+  private static final String VERIFY_SIGNATURE = BASE + "/ingestions/{ingestion}/verify-signature";
 
   /**
    * Reads the platform's answers. Not the framework's strict mapper: the platform adds a {@code $schema}
@@ -319,6 +323,67 @@ final class PlatformApi implements RuntimeApi, StateStore, JobSink, SecretSource
     return Optional.of(read(failed(response, "GET " + BASE + "/ingestions/{id}/secrets/{name}"), SecretValue.class, "the platform's secret cannot be read").value());
   }
 
+  @Override
+  public VerifySignatureAnswer verify(
+      Ingestion ingestion, byte[] payload, byte @Nullable [] signature, @Nullable String filename)
+      throws SignatureRejectedException, PlatformUnavailableException, InterruptedException {
+    Base64.Encoder b64 = Base64.getEncoder();
+    VerifySignatureRequest request =
+        new VerifySignatureRequest(
+            b64.encodeToString(payload),
+            signature != null && signature.length > 0 ? b64.encodeToString(signature) : null,
+            filename != null && !filename.isBlank() ? filename : null);
+    ClientResponse response;
+    try {
+      response =
+          ServiceCalls.send(
+              client
+                  .post(VERIFY_SIGNATURE)
+                  .pathParam("ingestion", ingestion.id())
+                  .query("runtimeId", runtimeId)
+                  .json(request));
+    } catch (PlatformUnavailableException e) {
+      throw e;
+    } catch (IOException e) {
+      throw new PlatformUnavailableException("signature verification could not reach the platform: " + e.getMessage(), 0, null, e);
+    }
+    int status = response.status();
+    if (response.isSuccess()) {
+      VerifySignatureAnswer answer;
+      try {
+        answer = read(response, VerifySignatureAnswer.class, "the platform's signature verification answer cannot be read");
+      } catch (IOException e) {
+        throw new PlatformUnavailableException("the platform's signature verification answer cannot be read", status, null, e);
+      }
+      if (!answer.valid()) {
+        throw new SignatureRejectedException("signature verification failed");
+      }
+      return answer;
+    }
+    if (status == 401 || status == 403) {
+      forgetToken.run();
+      throw new PlatformUnavailableException(
+          "POST " + BASE + "/ingestions/{id}/verify-signature answered " + status + said(response),
+          status,
+          retryAfter(response),
+          null);
+    }
+    if (status == 422 || status == 400) {
+      String detail = said(response);
+      String message =
+          detail.isEmpty()
+              ? "signature verification failed (status " + status + ")"
+              : "signature verification failed" + ExchangeCounters.clean(detail);
+      throw new SignatureRejectedException(message);
+    }
+    // Fail closed for 404, 409, 429, 5xx, or any other unexpected status.
+    throw new PlatformUnavailableException(
+        "POST " + BASE + "/ingestions/{id}/verify-signature answered " + status + said(response),
+        status,
+        retryAfter(response),
+        null);
+  }
+
   private static <T> T read(ClientResponse response, Class<T> type, String otherwise) throws IOException {
     try {
       return ANSWERS.readValue(response.bodyBytes(), type);
@@ -401,7 +466,13 @@ final class PlatformApi implements RuntimeApi, StateStore, JobSink, SecretSource
       return "";
     }
     String code = body.path("error").asString("");
+    if (code.isEmpty()) {
+      code = body.path("code").asString("");
+    }
     String message = body.path("message").asString("");
+    if (message.isEmpty()) {
+      message = body.path("detail").asString("");
+    }
     String said = code.isEmpty() ? message : message.isEmpty() ? code : code + ", " + message;
     if (said.isEmpty()) {
       return "";

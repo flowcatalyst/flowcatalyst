@@ -18,6 +18,7 @@ import io.flowcatalyst.ingestor.contract.Source;
 import io.flowcatalyst.ingestor.contract.Split;
 import io.flowcatalyst.ingestor.contract.Target;
 import io.flowcatalyst.ingestor.contract.TraceRecord;
+import io.flowcatalyst.ingestor.contract.VerifySignatureAnswer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -25,6 +26,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -512,5 +514,79 @@ class PlatformApiTest {
     answer = "{\"error\":\"RUNTIME_ID_IN_USE\",\"message\":\"runtime id runtime 1 is in use by another live process\"}";
     assertThatThrownBy(() -> api.release(List.of("ing_1"), true, T)).isInstanceOf(RuntimeIdInUseException.class);
     assertThat(seen).hasSize(2);
+  }
+
+  @Test
+  void verifySignatureSendsBase64PayloadAndReadsValidAnswer() throws Exception {
+    byte[] payload = "{\"order\":1}".getBytes(StandardCharsets.UTF_8);
+    byte[] sig = "{\"version\":\"fc-file-sig/v1\"}".getBytes(StandardCharsets.UTF_8);
+    answer =
+        "{\"valid\":true,\"format\":\"fcsig-v1\",\"hybrid\":false,\"signerIdentity\":\"kid-1\",\"algorithms\":[\"EdDSA\"],\"contentBase64\":\"aW5uZXI=\"}";
+
+    VerifySignatureAnswer res = api.verify(ingestion, payload, sig, "orders.json");
+
+    assertThat(res.valid()).isTrue();
+    assertThat(res.format()).isEqualTo("fcsig-v1");
+    assertThat(res.hybrid()).isFalse();
+    assertThat(res.signerIdentity()).isEqualTo("kid-1");
+    assertThat(res.algorithms()).containsExactly("EdDSA");
+    assertThat(res.contentBase64()).isEqualTo("aW5uZXI=");
+
+    Seen call = seen.getFirst();
+    assertThat(call.method()).isEqualTo("POST");
+    assertThat(call.target()).isEqualTo("/api/ingestion-runtime/v1/ingestions/ing_1/verify-signature?runtimeId=runtime%201");
+    assertThat(call.authorization()).isEqualTo("Bearer runtime-token");
+    JsonNode body = Json.mapper().readTree(call.body());
+    assertThat(body.get("payloadBase64").asString()).isEqualTo(Base64.getEncoder().encodeToString(payload));
+    assertThat(body.get("signatureBase64").asString()).isEqualTo(Base64.getEncoder().encodeToString(sig));
+    assertThat(body.get("filename").asString()).isEqualTo("orders.json");
+  }
+
+  @Test
+  void verifySignatureRejects422And400AndValidFalseAndFailsClosedOn503Or404Or409Or403() {
+    byte[] payload = "data".getBytes(StandardCharsets.UTF_8);
+
+    statuses.add(422);
+    answer = "{\"code\":\"SIGNATURE_INVALID\",\"message\":\"digest mismatch\"}";
+    assertThatThrownBy(() -> api.verify(ingestion, payload, "sig".getBytes(StandardCharsets.UTF_8), null))
+        .isInstanceOf(SignatureRejectedException.class)
+        .hasMessageContaining("SIGNATURE_INVALID")
+        .hasMessageContaining("digest mismatch");
+
+    statuses.add(400);
+    answer = "{\"error\":\"SIGNATURE_INVALID\",\"message\":\"malformed envelope\"}";
+    assertThatThrownBy(() -> api.verify(ingestion, payload, "sig".getBytes(StandardCharsets.UTF_8), null))
+        .isInstanceOf(SignatureRejectedException.class)
+        .hasMessageContaining("malformed envelope");
+
+    statuses.add(200);
+    answer = "{\"valid\":false,\"format\":\"fcsig-v1\"}";
+    assertThatThrownBy(() -> api.verify(ingestion, payload, "sig".getBytes(StandardCharsets.UTF_8), null))
+        .isInstanceOf(SignatureRejectedException.class);
+
+    statuses.addAll(List.of(503, 404, 409));
+    answer = "{\"error\":\"UNAVAILABLE\",\"message\":\"jwks unreachable\"}";
+    for (int expected : new int[] {503, 404, 409}) {
+      assertThatThrownBy(() -> api.verify(ingestion, payload, null, null))
+          .isInstanceOfSatisfying(PlatformUnavailableException.class, e -> assertThat(e.status()).isEqualTo(expected));
+    }
+
+    int[] forgotten = {0};
+    PlatformApi forgetting =
+        new PlatformApi(
+            clients.service(
+                ServiceOptions.builder("platform-sig-403", URI.create("http://127.0.0.1:" + platform.getAddress().getPort()))
+                    .requestTimeout(Duration.ofSeconds(5))
+                    .retry(RetryPolicy.defaults().withBackoff(Duration.ofMillis(1), Duration.ofMillis(1)))
+                    .auth(Auth.bearer(() -> "runtime-token"))
+                    .build()),
+            "runtime 1",
+            null,
+            List.of(),
+            () -> forgotten[0]++);
+    statuses.add(403);
+    assertThatThrownBy(() -> forgetting.verify(ingestion, payload, null, null))
+        .isInstanceOfSatisfying(PlatformUnavailableException.class, e -> assertThat(e.status()).isEqualTo(403));
+    assertThat(forgotten[0]).isEqualTo(1);
   }
 }
