@@ -36,7 +36,10 @@ or OpenPGP (.asc/.sig).`,
 }
 
 func newFileSignKeygenCmd() *cobra.Command {
-	var alg, kid, outDir string
+	var (
+		alg, kid, outDir string
+		force            bool
+	)
 	cmd := &cobra.Command{
 		Use:   "keygen",
 		Short: "Generate a file-signing keypair (ed25519, rsa, or ml-dsa-65) and public JWKS",
@@ -81,7 +84,7 @@ func newFileSignKeygenCmd() *cobra.Command {
 			}
 			privPath := filepath.Join(outDir, kid+".key.pem")
 			jwksPath := filepath.Join(outDir, kid+".jwks.json")
-			if err := os.WriteFile(privPath, pemBytes, 0o600); err != nil {
+			if err := writePrivateKeyFile(privPath, pemBytes, force); err != nil {
 				return err
 			}
 			if err := os.WriteFile(jwksPath, append(jwksBytes, '\n'), 0o600); err != nil {
@@ -94,7 +97,34 @@ func newFileSignKeygenCmd() *cobra.Command {
 	cmd.Flags().StringVar(&alg, "alg", "ed25519", "Key algorithm: ed25519, rsa, or ml-dsa-65")
 	cmd.Flags().StringVar(&kid, "kid", "", "Key identifier (e.g. export-ed-2026)")
 	cmd.Flags().StringVar(&outDir, "out", ".", "Output directory for <kid>.key.pem and <kid>.jwks.json")
+	cmd.Flags().BoolVar(&force, "force", false, "Overwrite existing <kid>.key.pem if present")
 	return cmd
+}
+
+func writePrivateKeyFile(path string, data []byte, force bool) error {
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if force {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flags, 0o600)
+	if err != nil {
+		if !force && errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("refusing to overwrite existing private key %s (pass --force to overwrite)", path)
+		}
+		return err
+	}
+	if force {
+		if err := f.Chmod(0o600); err != nil {
+			_ = f.Close()
+			return err
+		}
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 func newFileSignSignCmd() *cobra.Command {
@@ -214,11 +244,16 @@ func newFileSignVerifyCmd() *cobra.Command {
 
 			var vm *filesign.VerifiedManifest
 			if zipPath != "" {
-				zb, err := os.ReadFile(zipPath)
+				f, err := os.Open(zipPath)
 				if err != nil {
 					return err
 				}
-				vm, err = filesign.VerifySignedZipBytes(cmd.Context(), zb, ks, opts)
+				defer func() { _ = f.Close() }()
+				st, err := f.Stat()
+				if err != nil {
+					return err
+				}
+				vm, err = filesign.VerifySignedZip(cmd.Context(), f, st.Size(), ks, opts)
 				if err != nil {
 					return err
 				}
@@ -239,7 +274,8 @@ func newFileSignVerifyCmd() *cobra.Command {
 						return err
 					}
 					defer func() { _ = f.Close() }()
-					vm, err = filesign.VerifyFile(cmd.Context(), ks, envBytes, "", f, opts)
+					targetPath := resolveSingleFileVerifyPath(envBytes, args[0])
+					vm, err = filesign.VerifyFile(cmd.Context(), ks, envBytes, targetPath, f, opts)
 					if err != nil {
 						return err
 					}
@@ -378,11 +414,12 @@ func newFileSignVerifyCMSCmd() *cobra.Command {
 
 func newFileSignVerifyPGPCmd() *cobra.Command {
 	var (
-		keyPath    string
-		sigPath    string
-		inline     bool
-		outPayload string
-		pinFP      []string
+		keyPath         string
+		sigPath         string
+		inline          bool
+		outPayload      string
+		allowLegacySHA1 bool
+		pinFP           []string
 	)
 	cmd := &cobra.Command{
 		Use:   "verify-pgp [flags] <file>",
@@ -403,6 +440,7 @@ func newFileSignVerifyPGPCmd() *cobra.Command {
 			opts := pgp.VerifyOptions{
 				KeyRing:             kr,
 				AllowedFingerprints: pinFP,
+				AllowLegacySHA1:     allowLegacySHA1,
 			}
 
 			var v *pgp.Verified
@@ -447,15 +485,40 @@ func newFileSignVerifyPGPCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sigPath, "sig", "", "Detached OpenPGP signature file (.asc or .sig)")
 	cmd.Flags().BoolVar(&inline, "inline", false, "Input file is inline signed (clearsigned or binary PGP message)")
 	cmd.Flags().StringVar(&outPayload, "out", "", "When --inline, write verified payload to this path")
+	cmd.Flags().BoolVar(&allowLegacySHA1, "allow-legacy-sha1", false, "Allow SHA-1 for legacy OpenPGP signers")
 	cmd.Flags().StringArrayVar(&pinFP, "pin-fingerprint", nil, "Optional required 40-char hex primary key fingerprint")
 	return cmd
+}
+
+func resolveSingleFileVerifyPath(envBytes []byte, argPath string) string {
+	_, payloadBytes, err := filesign.ParseEnvelope(envBytes)
+	if err != nil {
+		return ""
+	}
+	var payload filesign.Payload
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil || len(payload.Files) <= 1 {
+		return ""
+	}
+	cleaned := filepath.ToSlash(filepath.Clean(argPath))
+	for _, fd := range payload.Files {
+		if fd.Path == cleaned {
+			return cleaned
+		}
+	}
+	return filepath.Base(argPath)
 }
 
 func loadSigningKeys(specs []string) ([]*filesign.SigningKey, error) {
 	out := make([]*filesign.SigningKey, 0, len(specs))
 	for _, spec := range specs {
-		kid, path, hasEq := strings.Cut(spec, "=")
-		if !hasEq {
+		var kid, path string
+		if st, err := os.Stat(spec); err == nil && !st.IsDir() {
+			path = spec
+			base := filepath.Base(path)
+			kid = strings.TrimSuffix(strings.TrimSuffix(base, ".pem"), ".key")
+		} else if k, p, hasEq := strings.Cut(spec, "="); hasEq {
+			kid, path = k, p
+		} else {
 			path = spec
 			base := filepath.Base(path)
 			kid = strings.TrimSuffix(strings.TrimSuffix(base, ".pem"), ".key")
