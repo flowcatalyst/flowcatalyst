@@ -59,6 +59,10 @@ func AssignApplicationAccess(repo *principal.Repository, applications *applicati
 			if p.Type != principal.TypeUser && p.Type != principal.TypeService {
 				return nil, usecase.BusinessRule("NOT_ASSIGNABLE", "Application access can only be assigned to users or service accounts")
 			}
+			if p.Synthetic && cmd.AllApplications != nil && *cmd.AllApplications {
+				return nil, usecase.BusinessRule("SYNTHETIC_ALL_APPLICATIONS_FORBIDDEN",
+					"Synthetic users cannot be granted access to all applications")
+			}
 
 			for _, appID := range cmd.ApplicationIDs {
 				app, err := applications.FindByID(ctx, appID)

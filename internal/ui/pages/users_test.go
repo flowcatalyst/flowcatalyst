@@ -206,10 +206,10 @@ func (f *fakeUsers) DeactivatePrincipal(_ context.Context, id string) error {
 	return f.err
 }
 
-func (f *fakeUsers) ResetPrincipalPassword(_ context.Context, id string, body principalapi.ResetPasswordRequest) error {
+func (f *fakeUsers) ResetPrincipalPassword(_ context.Context, id string, body principalapi.ResetPasswordRequest) (principalapi.ResetPasswordResponse, error) {
 	f.rec("reset-password:" + id)
 	f.passwordReset = body
-	return f.err
+	return principalapi.ResetPasswordResponse{Message: "Password reset successfully"}, f.err
 }
 
 func (f *fakeUsers) SendPrincipalPasswordReset(_ context.Context, id string) error {

@@ -155,7 +155,7 @@ type resetPasswordInput struct {
 	Body ResetPasswordRequest
 }
 
-func (s *State) resetPassword(ctx context.Context, in *resetPasswordInput) (*apicommon.Out[apicommon.StatusChangeResponse], error) {
+func (s *State) resetPassword(ctx context.Context, in *resetPasswordInput) (*apicommon.Out[ResetPasswordResponse], error) {
 	ac := auth.FromContext(ctx)
 	if err := auth.CanUpdatePrincipals(ac); err != nil {
 		return nil, err
@@ -176,11 +176,16 @@ func (s *State) resetPassword(ctx context.Context, in *resetPasswordInput) (*api
 		operations.ResetPasswordCommand{
 			ID:                        in.ID,
 			NewPassword:               in.Body.NewPassword,
+			GeneratePassword:          boolOrFalse(in.Body.GeneratePassword),
 			EnforcePasswordComplexity: in.Body.EnforcePasswordComplexity,
 		}, ec); err != nil {
 		return nil, err
 	}
-	return &apicommon.Out[apicommon.StatusChangeResponse]{Body: apicommon.StatusChangeResponse{Message: "Password reset successfully"}}, nil
+	resp := ResetPasswordResponse{Message: "Password reset successfully"}
+	if pw, ok := operations.PopGeneratedPassword(string(in.ID)); ok {
+		resp.GeneratedPassword = &pw
+	}
+	return &apicommon.Out[ResetPasswordResponse]{Body: resp}, nil
 }
 
 func (s *State) delete(ctx context.Context, in *apicommon.IDInput) (*apicommon.Empty, error) {

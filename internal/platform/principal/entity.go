@@ -153,7 +153,12 @@ type Principal struct {
 	// principal is restricted to AccessibleApplicationIDs. Stored (not derived
 	// from Scope) so an anchor-tier service account can be pinned to a single
 	// application. See migration 034.
-	AllApplications  bool              `json:"allApplications"`
+	AllApplications bool `json:"allApplications"`
+	// Synthetic marks a non-human test / smoke-test USER principal (migration
+	// 186). Synthetic users never receive platform email, cannot hold ANCHOR
+	// scope, platform roles, or all-applications access, and emit
+	// `"synthetic": true` on minted tokens.
+	Synthetic        bool              `json:"synthetic,omitempty"`
 	ExternalIdentity *ExternalIdentity `json:"externalIdentity,omitempty"`
 	CreatedAt        time.Time         `json:"createdAt"`
 	UpdatedAt        time.Time         `json:"updatedAt"`
@@ -195,6 +200,9 @@ func (p Principal) IsUser() bool { return p.Type == TypeUser }
 
 // IsService reports whether this principal is a SERVICE account.
 func (p Principal) IsService() bool { return p.Type == TypeService }
+
+// IsSynthetic reports whether this principal is a synthetic (test/smoke) user.
+func (p Principal) IsSynthetic() bool { return p.Synthetic }
 
 // NewUser constructs a USER-type Principal with the supplied email/scope.
 //

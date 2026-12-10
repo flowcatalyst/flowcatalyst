@@ -14,6 +14,10 @@ Read `CONVENTIONS.md` first — it is the binding contract for aggregates, `usec
   - Range-partition unbounded operational/audit/event/log tables on their timestamp and drop expired partitions rather than running unbounded `DELETE` sweeps.
 - **Relational columns vs. JSONB:**
   - Promote fields used in `WHERE`, `ORDER BY`, joins, or tenant/app scoping to real indexed relational columns; keep `JSONB` for cohesive rule/payload documents only.
+- **Synthetic (test / smoke) users (`iam_principals.synthetic`, `docs/synthetic-users.md`):**
+  - Use `synthetic: true` (with `generatePassword: true` or via `fcdev synthetic-user create` / `/ui/users`) for non-human smoke/QA accounts on a dedicated owned non-SSO subdomain — never build custom `/smoke-login` bypasses or use unowned third-party domains.
+  - Platform use cases enforce zero outbound email (invite, welcome, reset, forgot-password), forbid `ANCHOR` scope, forbid platform roles / `platform:*` permissions, and forbid `allApplications: true`; minted ID and access tokens emit `"synthetic": true` (omitted when false).
+  - Generated passwords are 32 random URL-safe chars stored hashed only and returned once (`PopGeneratedPassword`, never logged or persisted in plaintext).
 - **Verification before committing:**
   - `go test -race ./...` (plus `-tags=integration` for Postgres suites), `make analyze` (`uowseal` + `idconv`), `make vet`, `make api-diff`, and pinned `golangci-lint`.
 

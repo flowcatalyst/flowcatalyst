@@ -23,6 +23,15 @@ type CreateCommand struct {
 	ClientID *string `json:"clientId,omitempty"`
 	Password *string `json:"password,omitempty"`
 	IDPType  *string `json:"idpType,omitempty"`
+	// Synthetic marks this user as a non-human test / smoke-test principal.
+	// Synthetic users cannot have ANCHOR scope or OIDC auth, never receive
+	// email, and auto-generate a strong one-time password when Password is
+	// omitted.
+	Synthetic bool `json:"synthetic,omitempty"`
+	// GeneratePassword asks the platform to generate a strong random password
+	// and return it once on the create response (via PopGeneratedPassword).
+	// Mutually exclusive with Password; refused for OIDC users.
+	GeneratePassword bool `json:"generatePassword,omitempty"`
 }
 
 // CreateUser creates a user principal and emits [UserCreated].
@@ -52,6 +61,18 @@ func CreateUser(repo *principal.Repository) usecaseop.Operation[CreateCommand, U
 			}
 			if (cmd.Scope == "CLIENT" || cmd.Scope == "PARTNER") && cmd.ClientID == nil {
 				return usecase.Validation("CLIENT_REQUIRED", "clientId is required for PARTNER or CLIENT scope")
+			}
+			if cmd.Synthetic && cmd.Scope == "ANCHOR" {
+				return usecase.Validation("SYNTHETIC_ANCHOR_FORBIDDEN", "synthetic users cannot have ANCHOR scope; assign them to a specific client")
+			}
+			if cmd.Synthetic && cmd.IDPType != nil && *cmd.IDPType == "OIDC" {
+				return usecase.Validation("SYNTHETIC_OIDC_FORBIDDEN", "synthetic users must use internal password authentication, not OIDC")
+			}
+			if cmd.GeneratePassword && cmd.Password != nil && *cmd.Password != "" {
+				return usecase.Validation("PASSWORD_CONFLICT", "cannot specify both password and generatePassword")
+			}
+			if cmd.GeneratePassword && cmd.IDPType != nil && *cmd.IDPType == "OIDC" {
+				return usecase.Validation("PASSWORD_NOT_ALLOWED_FOR_OIDC", "cannot generate a password for an OIDC user")
 			}
 			if cmd.Password != nil && *cmd.Password != "" {
 				name := ""
@@ -86,10 +107,24 @@ func CreateUser(repo *principal.Repository) usecaseop.Operation[CreateCommand, U
 			}
 			p := principal.NewUser(email, scope)
 			p.ClientID = ids.PtrOf[ids.ClientID](cmd.ClientID)
+			p.Synthetic = cmd.Synthetic
 			if cmd.Name != nil {
 				p.Name = strings.TrimSpace(*cmd.Name)
 			}
-			if cmd.Password != nil && *cmd.Password != "" {
+			shouldGenerate := cmd.GeneratePassword || (cmd.Synthetic && (cmd.Password == nil || *cmd.Password == ""))
+			switch {
+			case shouldGenerate:
+				plaintext, gerr := GenerateStrongPassword()
+				if gerr != nil {
+					return nil, usecase.Internal("PASSWORD_GEN", "generate password failed", gerr)
+				}
+				hash, herr := passwordhash.Hash(plaintext)
+				if herr != nil {
+					return nil, usecase.Internal("HASH", "password hash failed", herr)
+				}
+				p.SetPasswordHash(hash)
+				stashGeneratedPassword(string(p.ID), plaintext)
+			case cmd.Password != nil && *cmd.Password != "":
 				hash, err := passwordhash.Hash(*cmd.Password)
 				if err != nil {
 					return nil, usecase.Internal("HASH", "password hash failed", err)

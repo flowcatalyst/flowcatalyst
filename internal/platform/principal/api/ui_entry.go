@@ -84,9 +84,12 @@ func (s *State) DeactivatePrincipal(ctx context.Context, id string) error {
 }
 
 // ResetPrincipalPassword is POST /api/principals/{id}/reset-password.
-func (s *State) ResetPrincipalPassword(ctx context.Context, id string, body ResetPasswordRequest) error {
-	_, err := s.resetPassword(ctx, &resetPasswordInput{ID: ids.PrincipalID(id), Body: body})
-	return err
+func (s *State) ResetPrincipalPassword(ctx context.Context, id string, body ResetPasswordRequest) (ResetPasswordResponse, error) {
+	out, err := s.resetPassword(ctx, &resetPasswordInput{ID: ids.PrincipalID(id), Body: body})
+	if err != nil {
+		return ResetPasswordResponse{}, err
+	}
+	return out.Body, nil
 }
 
 // SendPrincipalPasswordReset is POST /api/principals/{id}/send-password-reset

@@ -800,6 +800,7 @@ type IamPrincipal struct {
 	DevClientSecretRef       *string            `db:"dev_client_secret_ref"`
 	DevClientSecretUpdatedAt *time.Time         `db:"dev_client_secret_updated_at"`
 	SessionsValidAfter       *time.Time         `db:"sessions_valid_after"`
+	Synthetic                bool               `db:"synthetic"`
 }
 
 type IamPrincipalApplicationAccess struct {

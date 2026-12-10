@@ -77,6 +77,10 @@ func SetClientAssociation(repo *principal.Repository, clients *client.Repository
 
 			switch {
 			case clientID == AnchorClientWildcard:
+				if p.Synthetic {
+					return nil, usecase.BusinessRule("SYNTHETIC_ANCHOR_FORBIDDEN",
+						"Synthetic users cannot be promoted to ANCHOR scope")
+				}
 				p.Scope = principal.ScopeAnchor
 				p.ClientID = nil
 			case cmd.Mode == ModeChangeClient:

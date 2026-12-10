@@ -15,7 +15,7 @@ const principalSelectCols = `
 	p.id, p.type, p.scope, p.client_id, p.application_id, p.name, p.active,
 	p.email, p.email_domain, p.idp_type, p.external_idp_id, p.password_hash,
 	p.last_login_at, p.service_account_id, p.created_at, p.updated_at, p.all_applications,
-	p.dev_client_secret_ref, p.dev_client_secret_updated_at, p.sessions_valid_after`
+	p.dev_client_secret_ref, p.dev_client_secret_updated_at, p.sessions_valid_after, p.synthetic`
 
 // VisibilityScope encodes the caller's row-level visibility over iam_principals
 // (matching api.PrincipalVisible):
@@ -34,6 +34,7 @@ type ListFilter struct {
 	Visibility VisibilityScope
 	Type       string   // "" (all) or upper-cased type ("USER", "SERVICE", ...)
 	Active     *bool    // nil = both true and false
+	Synthetic  *bool    // nil = both real and synthetic
 	ClientID   string   // matches p.client_id OR iam_client_access_grants.client_id
 	Query      string   // lower-cased literal substring matched on name or USER email
 	Roles      []string // non-empty: principal holds at least one role in iam_principal_roles
@@ -153,6 +154,10 @@ func buildListWhere(f ListFilter) (string, []any) {
 	if f.Active != nil {
 		p := nextParam(&args, *f.Active)
 		conds = append(conds, `p.active = `+p)
+	}
+	if f.Synthetic != nil {
+		p := nextParam(&args, *f.Synthetic)
+		conds = append(conds, `p.synthetic = `+p)
 	}
 	if f.ClientID != "" {
 		p := nextParam(&args, f.ClientID)

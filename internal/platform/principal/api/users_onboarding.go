@@ -66,9 +66,13 @@ func (s *State) create(ctx context.Context, in *apicommon.In[CreatePrincipalRequ
 		return nil, err
 	}
 	resp := CreatePrincipalResponse{ID: string(event.UserID)}
+	if pw, ok := operations.PopGeneratedPassword(string(event.UserID)); ok {
+		resp.GeneratedPassword = &pw
+	}
 	if created, ferr := s.Repo.FindByID(ctx, event.UserID); ferr == nil && created != nil {
+		sendInvite := boolDefaultTrue(in.Body.SendInvitation) && resp.GeneratedPassword == nil
 		resp.InviteLink = s.notifyNewUser(ctx, created, in.Body.Password,
-			boolDefaultTrue(in.Body.SendInvitation), boolOrFalse(in.Body.ReturnInviteLink), inviteRedirect)
+			sendInvite, boolOrFalse(in.Body.ReturnInviteLink), inviteRedirect)
 	}
 	return &apicommon.Out[CreatePrincipalResponse]{Body: resp}, nil
 }
@@ -293,12 +297,14 @@ func (s *State) createUser(ctx context.Context, in *apicommon.In[CreateUserReque
 
 	name := in.Body.Name
 	event, err := usecaseop.Run(ctx, s.UoW, operations.CreateUser(s.Repo), operations.CreateCommand{
-		Email:    email,
-		Name:     &name,
-		Scope:    scope,
-		ClientID: clientID,
-		Password: in.Body.Password,
-		IDPType:  &idpType,
+		Email:            email,
+		Name:             &name,
+		Scope:            scope,
+		ClientID:         clientID,
+		Password:         in.Body.Password,
+		IDPType:          &idpType,
+		Synthetic:        boolOrFalse(in.Body.Synthetic),
+		GeneratePassword: boolOrFalse(in.Body.GeneratePassword),
 	}, ec)
 	if err != nil {
 		return nil, err
@@ -316,10 +322,13 @@ func (s *State) createUser(ctx context.Context, in *apicommon.In[CreateUserReque
 	if err != nil || created == nil {
 		return nil, httperror.NotFound("Principal", string(event.UserID))
 	}
-	inviteLink := s.notifyNewUser(ctx, created, in.Body.Password,
-		boolDefaultTrue(in.Body.SendInvitation), boolOrFalse(in.Body.ReturnInviteLink), inviteRedirect)
 	resp := fromEntity(created)
-	resp.InviteLink = inviteLink
+	if pw, ok := operations.PopGeneratedPassword(string(event.UserID)); ok {
+		resp.GeneratedPassword = &pw
+	}
+	sendInvite := boolDefaultTrue(in.Body.SendInvitation) && resp.GeneratedPassword == nil
+	resp.InviteLink = s.notifyNewUser(ctx, created, in.Body.Password,
+		sendInvite, boolOrFalse(in.Body.ReturnInviteLink), inviteRedirect)
 	return &apicommon.Out[PrincipalResponse]{Body: resp}, nil
 }
 
@@ -345,8 +354,8 @@ func (s *State) createUser(ctx context.Context, in *apicommon.In[CreateUserReque
 //
 // Returns the invite link when one was minted-and-returned, else nil.
 func (s *State) notifyNewUser(ctx context.Context, p *principal.Principal, password *string, sendInvitation, returnInviteLink bool, inviteRedirect *string) *string {
-	if p == nil || p.UserIdentity == nil {
-		return nil // service account
+	if p == nil || p.UserIdentity == nil || p.Synthetic {
+		return nil // service account or synthetic test user (never emailed)
 	}
 	// Skip federated/OIDC users — they manage credentials at their IdP. NB:
 	// the repo loads UserIdentity.Provider from idp_type for ALL users (so it's

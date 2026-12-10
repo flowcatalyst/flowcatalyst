@@ -18,6 +18,7 @@ type listInput struct {
 	Type      string `query:"type" doc:"Filter by principal type (USER or SERVICE)"`
 	ClientID  string `query:"clientId" doc:"Filter to principals homed at, or granted access to, this client"`
 	Active    string `query:"active" doc:"Filter by active status (true/false); absent = both"`
+	Synthetic string `query:"synthetic" doc:"Filter by synthetic test-user flag (true/false); absent = both"`
 	Q         string `query:"q" doc:"Case-insensitive substring search across name and email"`
 	Roles     string `query:"roles" doc:"CSV of role names; matches principals holding any of them"`
 	Page      int    `query:"page" doc:"0-based page index (default 0)"`
@@ -143,10 +144,20 @@ func toListFilter(ac *auth.AuthContext, in *listInput) principal.ListFilter {
 		v := false
 		active = &v
 	}
+	var synthetic *bool
+	switch in.Synthetic {
+	case "true":
+		v := true
+		synthetic = &v
+	case "false":
+		v := false
+		synthetic = &v
+	}
 	return principal.ListFilter{
 		Visibility: visibilityFor(ac),
 		Type:       strings.ToUpper(strings.TrimSpace(in.Type)),
 		Active:     active,
+		Synthetic:  synthetic,
 		ClientID:   strings.TrimSpace(in.ClientID),
 		Query:      strings.ToLower(strings.TrimSpace(in.Q)),
 		Roles:      splitCSV(in.Roles),

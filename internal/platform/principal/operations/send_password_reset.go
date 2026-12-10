@@ -61,6 +61,10 @@ func SendPasswordReset(
 	if !p.IsUser() {
 		return usecase.Validation("NOT_USER", "Password reset only applies to user accounts")
 	}
+	if p.Synthetic {
+		return usecase.BusinessRule("SYNTHETIC_USER_NO_EMAIL",
+			"Cannot send password-reset emails to synthetic users — reset their password directly")
+	}
 	if p.ExternalIdentity != nil {
 		return usecase.Validation("OIDC_USER",
 			"Cannot send password reset for OIDC-federated users — they manage credentials at their IDP")

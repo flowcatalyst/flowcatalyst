@@ -38,7 +38,7 @@ type UserService interface {
 	UpdatePrincipal(ctx context.Context, id string, body principalapi.UpdatePrincipalRequest) (principalapi.PrincipalResponse, error)
 	ActivatePrincipal(ctx context.Context, id string) error
 	DeactivatePrincipal(ctx context.Context, id string) error
-	ResetPrincipalPassword(ctx context.Context, id string, body principalapi.ResetPasswordRequest) error
+	ResetPrincipalPassword(ctx context.Context, id string, body principalapi.ResetPasswordRequest) (principalapi.ResetPasswordResponse, error)
 	SendPrincipalPasswordReset(ctx context.Context, id string) error
 	ResetPrincipalTwoFactor(ctx context.Context, id string) error
 	DeletePrincipal(ctx context.Context, id string) error
@@ -91,8 +91,9 @@ const (
 
 	usrLiveGet = "@get('/ui/users', {contentType: 'form'})"
 
-	usrFacetClient = "client"
-	usrFacetRoles  = "roles"
+	usrFacetClient    = "client"
+	usrFacetRoles     = "roles"
+	usrFacetSynthetic = "synthetic"
 
 	usrSendResetDialog = "usr-send-reset"
 	usrReset2FADialog  = "usr-reset-2fa"
@@ -107,7 +108,7 @@ var usrList = &listSpec{
 	path:        usersPath,
 	sortKeys:    []string{"created", "name", "email"},
 	statusOK:    func(s string) bool { return s == "active" || s == "inactive" },
-	facets:      []string{usrFacetClient, usrFacetRoles},
+	facets:      []string{usrFacetClient, usrFacetRoles, usrFacetSynthetic},
 	rows:        []int{50, 100, 250, 500},
 	defaultRows: 100,
 }
@@ -282,6 +283,7 @@ type usrRow struct {
 	TypeBadge kit.BadgeVariant
 	TypeTip   string
 	Anchor    bool
+	Synthetic bool
 	Client    usrCell
 	Active    bool
 	// ClientUser: a CLIENT user, the only kind a client administrator manages.
@@ -349,13 +351,23 @@ func (h *Users) listView(ctx context.Context, ac *auth.AuthContext, q listQuery)
 	if v.Roles, err = h.roleOptions(ctx, ac); err != nil {
 		return usrView{}, err
 	}
-	q = q.withFacet(usrFacetClient, prune(q.facet(usrFacetClient), v.Clients)).withFacet(usrFacetRoles, prune(q.facet(usrFacetRoles), v.Roles))
+	q = q.withFacet(usrFacetClient, prune(q.facet(usrFacetClient), v.Clients)).
+		withFacet(usrFacetRoles, prune(q.facet(usrFacetRoles), v.Roles)).
+		withFacet(usrFacetSynthetic, prune(q.facet(usrFacetSynthetic), usrSyntheticOptions))
 	query := principalapi.ListQuery{
 		Type: "USER", Q: q.Q, Roles: strings.Join(q.facet(usrFacetRoles), ","),
 		SortField: usrSortField(q.Sort), SortOrder: string(q.Dir), PageSize: q.Rows,
 	}
 	if c := q.facet(usrFacetClient); len(c) > 0 {
 		query.ClientID = c[0]
+	}
+	if syn := q.facet(usrFacetSynthetic); len(syn) > 0 {
+		switch syn[0] {
+		case "synthetic":
+			query.Synthetic = "true"
+		case "real":
+			query.Synthetic = "false"
+		}
 	}
 	switch q.Status {
 	case "active":
@@ -430,7 +442,7 @@ func roleShort(name string) string {
 
 func toUsrRow(u *principalapi.PrincipalResponse, names usrClients) usrRow {
 	row := usrRow{
-		ID: u.ID, Name: u.Name, Email: deref(u.Email), Anchor: u.IsAnchorUser, Client: usrClientCell(u, names), Active: u.Active,
+		ID: u.ID, Name: u.Name, Email: deref(u.Email), Anchor: u.IsAnchorUser, Synthetic: u.Synthetic, Client: usrClientCell(u, names), Active: u.Active,
 		Created: u.CreatedAt.Underlying().UTC().Format("2006-01-02"), CreatedISO: u.CreatedAt.Underlying().UTC().Format("2006-01-02T15:04:05Z"),
 		DetailHref: usrURL(u.ID), EditHref: usrURL(u.ID) + "/edit",
 		ClientUser: u.Scope == "CLIENT",

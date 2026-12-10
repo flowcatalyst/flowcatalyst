@@ -595,6 +595,7 @@ func (r *Repository) Persist(ctx context.Context, p *Principal, tx *usecasepgx.D
 		UpdatedAt:                now,
 		DevClientSecretRef:       devClientSecretRef,
 		DevClientSecretUpdatedAt: devClientSecretUpdatedAt,
+		Synthetic:                p.Synthetic,
 	}); err != nil {
 		return err
 	}
@@ -988,6 +989,7 @@ func rowToPrincipal(row dbq.IamPrincipal) (*Principal, error) {
 		Active:                   row.Active,
 		ServiceAccountID:         row.ServiceAccountID,
 		AllApplications:          row.AllApplications,
+		Synthetic:                row.Synthetic,
 		CreatedAt:                row.CreatedAt,
 		UpdatedAt:                row.UpdatedAt,
 		SessionsValidAfter:       row.SessionsValidAfter,

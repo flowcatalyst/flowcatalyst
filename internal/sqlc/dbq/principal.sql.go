@@ -66,7 +66,8 @@ const principalFindAll = `-- name: PrincipalFindAll :many
 SELECT id, type, scope, client_id, application_id, name, active,
        email, email_domain, idp_type, external_idp_id, password_hash,
        last_login_at, service_account_id, created_at, updated_at, all_applications,
-       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after
+       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after,
+       synthetic
 FROM iam_principals
 ORDER BY created_at DESC
 `
@@ -101,6 +102,7 @@ func (q *Queries) PrincipalFindAll(ctx context.Context) ([]IamPrincipal, error) 
 			&i.DevClientSecretRef,
 			&i.DevClientSecretUpdatedAt,
 			&i.SessionsValidAfter,
+			&i.Synthetic,
 		); err != nil {
 			return nil, err
 		}
@@ -116,7 +118,8 @@ const principalFindByEmail = `-- name: PrincipalFindByEmail :one
 SELECT id, type, scope, client_id, application_id, name, active,
        email, email_domain, idp_type, external_idp_id, password_hash,
        last_login_at, service_account_id, created_at, updated_at, all_applications,
-       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after
+       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after,
+       synthetic
 FROM iam_principals
 WHERE type = 'USER' AND LOWER(email) = $1
 `
@@ -149,6 +152,7 @@ func (q *Queries) PrincipalFindByEmail(ctx context.Context, email *string) (IamP
 		&i.DevClientSecretRef,
 		&i.DevClientSecretUpdatedAt,
 		&i.SessionsValidAfter,
+		&i.Synthetic,
 	)
 	return i, err
 }
@@ -158,7 +162,8 @@ const principalFindByID = `-- name: PrincipalFindByID :one
 SELECT id, type, scope, client_id, application_id, name, active,
        email, email_domain, idp_type, external_idp_id, password_hash,
        last_login_at, service_account_id, created_at, updated_at, all_applications,
-       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after
+       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after,
+       synthetic
 FROM iam_principals
 WHERE id = $1
 `
@@ -197,6 +202,7 @@ func (q *Queries) PrincipalFindByID(ctx context.Context, id ids.PrincipalID) (Ia
 		&i.DevClientSecretRef,
 		&i.DevClientSecretUpdatedAt,
 		&i.SessionsValidAfter,
+		&i.Synthetic,
 	)
 	return i, err
 }
@@ -205,7 +211,8 @@ const principalFindByRole = `-- name: PrincipalFindByRole :many
 SELECT p.id, p.type, p.scope, p.client_id, p.application_id, p.name, p.active,
        p.email, p.email_domain, p.idp_type, p.external_idp_id, p.password_hash,
        p.last_login_at, p.service_account_id, p.created_at, p.updated_at, p.all_applications,
-       p.dev_client_secret_ref, p.dev_client_secret_updated_at, p.sessions_valid_after
+       p.dev_client_secret_ref, p.dev_client_secret_updated_at, p.sessions_valid_after,
+       p.synthetic
 FROM iam_principals p
 JOIN iam_principal_roles pr ON pr.principal_id = p.id
 WHERE pr.role_name = $1
@@ -244,6 +251,7 @@ func (q *Queries) PrincipalFindByRole(ctx context.Context, roleName string) ([]I
 			&i.DevClientSecretRef,
 			&i.DevClientSecretUpdatedAt,
 			&i.SessionsValidAfter,
+			&i.Synthetic,
 		); err != nil {
 			return nil, err
 		}
@@ -259,7 +267,8 @@ const principalFindByServiceAccount = `-- name: PrincipalFindByServiceAccount :o
 SELECT id, type, scope, client_id, application_id, name, active,
        email, email_domain, idp_type, external_idp_id, password_hash,
        last_login_at, service_account_id, created_at, updated_at, all_applications,
-       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after
+       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after,
+       synthetic
 FROM iam_principals
 WHERE type = 'SERVICE' AND service_account_id = $1
 `
@@ -288,6 +297,7 @@ func (q *Queries) PrincipalFindByServiceAccount(ctx context.Context, serviceAcco
 		&i.DevClientSecretRef,
 		&i.DevClientSecretUpdatedAt,
 		&i.SessionsValidAfter,
+		&i.Synthetic,
 	)
 	return i, err
 }
@@ -296,7 +306,8 @@ const principalFindUsersByEmailDomain = `-- name: PrincipalFindUsersByEmailDomai
 SELECT id, type, scope, client_id, application_id, name, active,
        email, email_domain, idp_type, external_idp_id, password_hash,
        last_login_at, service_account_id, created_at, updated_at, all_applications,
-       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after
+       dev_client_secret_ref, dev_client_secret_updated_at, sessions_valid_after,
+       synthetic
 FROM iam_principals
 WHERE type = 'USER' AND email_domain = $1
 ORDER BY email
@@ -335,6 +346,7 @@ func (q *Queries) PrincipalFindUsersByEmailDomain(ctx context.Context, emailDoma
 			&i.DevClientSecretRef,
 			&i.DevClientSecretUpdatedAt,
 			&i.SessionsValidAfter,
+			&i.Synthetic,
 		); err != nil {
 			return nil, err
 		}
@@ -382,8 +394,8 @@ INSERT INTO iam_principals
     (id, type, scope, client_id, application_id, name, active,
      email, email_domain, idp_type, external_idp_id, password_hash,
      last_login_at, service_account_id, all_applications, created_at, updated_at,
-     dev_client_secret_ref, dev_client_secret_updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+     dev_client_secret_ref, dev_client_secret_updated_at, synthetic)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 ON CONFLICT (id) DO UPDATE SET
     type = EXCLUDED.type,
     scope = EXCLUDED.scope,
@@ -401,7 +413,8 @@ ON CONFLICT (id) DO UPDATE SET
     all_applications = EXCLUDED.all_applications,
     updated_at = EXCLUDED.updated_at,
     dev_client_secret_ref = EXCLUDED.dev_client_secret_ref,
-    dev_client_secret_updated_at = EXCLUDED.dev_client_secret_updated_at
+    dev_client_secret_updated_at = EXCLUDED.dev_client_secret_updated_at,
+    synthetic = EXCLUDED.synthetic
 `
 
 type PrincipalUpsertParams struct {
@@ -424,6 +437,7 @@ type PrincipalUpsertParams struct {
 	UpdatedAt                time.Time          `db:"updated_at"`
 	DevClientSecretRef       *string            `db:"dev_client_secret_ref"`
 	DevClientSecretUpdatedAt *time.Time         `db:"dev_client_secret_updated_at"`
+	Synthetic                bool               `db:"synthetic"`
 }
 
 func (q *Queries) PrincipalUpsert(ctx context.Context, arg PrincipalUpsertParams) error {
@@ -447,6 +461,7 @@ func (q *Queries) PrincipalUpsert(ctx context.Context, arg PrincipalUpsertParams
 		arg.UpdatedAt,
 		arg.DevClientSecretRef,
 		arg.DevClientSecretUpdatedAt,
+		arg.Synthetic,
 	)
 	return err
 }

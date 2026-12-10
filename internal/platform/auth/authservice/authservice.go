@@ -123,6 +123,10 @@ type AccessTokenClaims struct {
 	// treats an absent marker permissively and rejects only an explicit
 	// "identity". See the TokenUse* constants.
 	TokenUse string `json:"token_use,omitempty"`
+
+	// Synthetic marks a non-human test / smoke-test principal. Omitted when
+	// false so normal user and service tokens stay wire-identical.
+	Synthetic bool `json:"synthetic,omitempty"`
 }
 
 // IDTokenClaims is the JWT payload for OIDC ID tokens. It
@@ -158,6 +162,9 @@ type IDTokenClaims struct {
 	// AllApplications — see AccessTokenClaims.AllApplications.
 	AllApplications bool     `json:"all_applications"`
 	Clients         []string `json:"clients"`
+	// Synthetic marks a non-human test / smoke-test principal. Omitted when
+	// false so normal user ID tokens stay wire-identical.
+	Synthetic bool `json:"synthetic,omitempty"`
 
 	// Portal-plane logins through an app-linked portal OAuth client report
 	// which portal the user signed in to (omitted otherwise).
@@ -685,6 +692,9 @@ func (s *AuthService) mintAccessTokenFor(sub subject, expirySecs int64, scope []
 	if azp != "" {
 		claims.AZP = &azp
 	}
+	if sub.p != nil && sub.p.Synthetic {
+		claims.Synthetic = true
+	}
 	if authoritative {
 		claims.TokenUse = TokenUseAPI
 		claims.Scope = strings.Join(scope, " ")
@@ -810,6 +820,7 @@ func (s *AuthService) idTokenClaims(sub subject, clientID string, nonce *string,
 		Applications:    apps,
 		AllApplications: allApps,
 		Clients:         clients,
+		Synthetic:       sub.p != nil && sub.p.Synthetic,
 	}
 	return claims
 }

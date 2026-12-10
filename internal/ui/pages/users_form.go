@@ -166,6 +166,7 @@ type usrCreateForm struct {
 	ClientMode            bool
 	Name, Email, ClientID string
 	ShowLink              bool
+	Synthetic             bool
 	// Check is the email domain's check (platform form); CheckErr why it
 	// could not be made.
 	Check    *principalapi.CheckEmailDomainResponse
@@ -191,6 +192,7 @@ func submittedUsrCreateForm(r *http.Request, clientMode bool) usrCreateForm {
 	f.Email = strings.TrimSpace(r.PostFormValue("email"))
 	f.ClientID = strings.TrimSpace(r.PostFormValue("clientId"))
 	f.ShowLink = r.PostFormValue("returnLink") != ""
+	f.Synthetic = r.PostFormValue("synthetic") != ""
 	return f
 }
 
@@ -207,9 +209,21 @@ func (f usrCreateForm) needsClient() bool {
 	return f.Check != nil && f.Check.RequiresClientID
 }
 
+// syntheticOffered is whether the synthetic/test-user switch is shown: for an
+// internal non-anchor user.
+func (f usrCreateForm) syntheticOffered() bool {
+	if f.ClientMode {
+		return true
+	}
+	return f.Check != nil && !f.Check.EmailExists && f.internal() && f.Check.DerivedScope != "ANCHOR"
+}
+
 // linkOffered is whether the sign-in link switch is shown: for a user who will
-// set a password of their own.
+// set a password of their own (never for a synthetic user).
 func (f usrCreateForm) linkOffered() bool {
+	if f.Synthetic {
+		return false
+	}
 	if f.ClientMode {
 		return true
 	}
@@ -324,7 +338,7 @@ func (h *Users) checkEmail(w http.ResponseWriter, r *http.Request) {
 	f := newUsrCreateForm(false)
 	f.Open = true
 	f.Name, f.Email = strings.TrimSpace(q.Get("name")), strings.TrimSpace(q.Get("email"))
-	f.ClientID, f.ShowLink, f.DropStale = strings.TrimSpace(q.Get("clientId")), q.Get("returnLink") != "", true
+	f.ClientID, f.ShowLink, f.Synthetic, f.DropStale = strings.TrimSpace(q.Get("clientId")), q.Get("returnLink") != "", q.Get("synthetic") != "", true
 	switch {
 	case f.Email == "":
 		f.Errs.field("email", "Email is required.")
@@ -393,11 +407,15 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body := principalapi.CreatePrincipalRequest{Email: f.Email, Name: &f.Name, Scope: "CLIENT", ClientID: &f.ClientID}
+		if f.Synthetic {
+			yes := true
+			body.Synthetic = &yes
+		}
 		if password != "" {
 			body.Password = &password
 		}
-		// The link is for a user who sets their own password.
-		if f.ShowLink && password == "" {
+		// The link is for a non-synthetic user who sets their own password.
+		if f.ShowLink && password == "" && !f.Synthetic {
 			yes := true
 			body.ReturnInviteLink = &yes
 		}
@@ -407,7 +425,13 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 			fail()
 			return
 		}
-		created = createdUser{ID: res.ID, Link: deref(res.InviteLink), Detail: f.Name + " was added"}
+		created = createdUser{
+			ID: res.ID, Email: f.Email, Link: deref(res.InviteLink),
+			GeneratedPassword: deref(res.GeneratedPassword), Detail: f.Name + " was added",
+		}
+		if created.GeneratedPassword != "" {
+			created.Detail = "Synthetic user created with a generated password (shown once)."
+		}
 	} else {
 		if f.Errs.any() {
 			fail()
@@ -438,7 +462,10 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 		if check.RequiresClientID {
 			body.ClientID = &f.ClientID
 		}
-		if f.ShowLink && f.internal() {
+		if f.Synthetic {
+			yes := true
+			body.Synthetic = &yes
+		} else if f.ShowLink && f.internal() {
 			yes := true
 			body.ReturnInviteLink = &yes
 		}
@@ -448,8 +475,13 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 			fail()
 			return
 		}
-		created = createdUser{ID: u.ID, Link: deref(u.InviteLink), Detail: "They can sign in via their identity provider."}
-		if f.internal() {
+		created = createdUser{
+			ID: u.ID, Email: f.Email, Link: deref(u.InviteLink),
+			GeneratedPassword: deref(u.GeneratedPassword), Detail: "They can sign in via their identity provider.",
+		}
+		if created.GeneratedPassword != "" {
+			created.Detail = "Synthetic user created with a generated password (shown once; no email sent)."
+		} else if f.internal() {
 			created.Detail = "We've emailed them a one-time sign-in link to set their password."
 			if created.Link != "" {
 				created.Detail = "Give them the sign-in link to set their password."
@@ -461,33 +493,40 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 
 // createdUser is what a successful create reports.
 type createdUser struct {
-	ID string
+	ID    string
+	Email string
 	// Link is the sign-in link, when one was asked for.
-	Link   string
-	Detail string
+	Link string
+	// GeneratedPassword is the one-time generated password, when asked for.
+	GeneratedPassword string
+	Detail            string
 }
 
 // created answers a successful create as the SPA does: the new user's
-// drawer opens over the refreshed list. A sign-in link is shown in a dialog
-// in this answer only (no-store, nothing in a URL, signal or flash).
+// drawer opens over the refreshed list. A sign-in link or generated password
+// is shown in a dialog in this answer only (no-store, nothing in a URL, signal
+// or flash).
 func (h *Users) created(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, c createdUser) {
 	ctx := r.Context()
-	var link templ.Component
-	if c.Link != "" {
-		link = usrLinkDialogC(c.Link)
+	var secret templ.Component
+	switch {
+	case c.GeneratedPassword != "":
+		secret = usrPasswordOnceDialogC(c.Email, c.GeneratedPassword)
+	case c.Link != "":
+		secret = usrLinkDialogC(c.Link)
 	}
 	if !ds.IsDatastar(r) {
-		if link == nil {
+		if secret == nil {
 			h.nativeDone(w, r, c.ID, flashUsrCreated, false)
 			return
 		}
-		// Post/redirect/get would lose the link: the page itself answers.
+		// Post/redirect/get would lose the one-time secret: the page itself answers.
 		view, err := h.listView(ctx, ac, parseListQuery(nil, usrList))
 		if err != nil {
 			h.Shell.Fail(w, r, err)
 			return
 		}
-		view.Secret = link
+		view.Secret = secret
 		h.renderPage(w, r, http.StatusOK, view)
 		return
 	}
@@ -503,9 +542,9 @@ func (h *Users) created(w http.ResponseWriter, r *http.Request, ac *auth.AuthCon
 			slog.DebugContext(ctx, "ui: user drawer patch not delivered", "err", err)
 		}
 	}
-	if link != nil {
-		if err := patchDialogSlot(sse, usrSecretSlot, link); err != nil {
-			slog.DebugContext(ctx, "ui: sign-in link dialog not delivered", "err", err)
+	if secret != nil {
+		if err := patchDialogSlot(sse, usrSecretSlot, secret); err != nil {
+			slog.DebugContext(ctx, "ui: one-time secret dialog not delivered", "err", err)
 		}
 	}
 	if err := usrFlash(sse, flashUsrCreated, c.Detail); err != nil {

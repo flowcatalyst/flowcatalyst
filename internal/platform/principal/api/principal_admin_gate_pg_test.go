@@ -293,7 +293,7 @@ func TestCredentialTakeover_BoundedByCallersPermissions(t *testing.T) {
 	const high = "prn_pg_tb1_high"
 	seedCredTarget(t, s, high, cid, power)
 
-	err := s.ResetPrincipalPassword(admin, high, ResetPasswordRequest{NewPassword: strong})
+	_, err := s.ResetPrincipalPassword(admin, high, ResetPasswordRequest{NewPassword: strong})
 	requireRoleAboveCaller(t, err, "reset-password", power)
 	assert.Equal(t, "original-hash", pwHash(t, s, high), "password hash unchanged")
 
@@ -310,7 +310,8 @@ func TestCredentialTakeover_BoundedByCallersPermissions(t *testing.T) {
 	// Target at or below the administrator.
 	const low = "prn_pg_tb1_low"
 	seedCredTarget(t, s, low, cid, viewer)
-	require.NoError(t, s.ResetPrincipalPassword(admin, low, ResetPasswordRequest{NewPassword: strong}))
+	_, err = s.ResetPrincipalPassword(admin, low, ResetPasswordRequest{NewPassword: strong})
+	require.NoError(t, err)
 	assert.NotEqual(t, "original-hash", pwHash(t, s, low))
 	require.NoError(t, s.ResetPrincipalTwoFactor(admin, low))
 	assert.Zero(t, mfaCount(t, low))
@@ -326,7 +327,8 @@ func TestCredentialTakeover_BoundedByCallersPermissions(t *testing.T) {
 	require.NoError(t, err)
 
 	// A super-admin passes for every target.
-	require.NoError(t, s.ResetPrincipalPassword(super, high, ResetPasswordRequest{NewPassword: strong}))
+	_, err = s.ResetPrincipalPassword(super, high, ResetPasswordRequest{NewPassword: strong})
+	require.NoError(t, err)
 	assert.NotEqual(t, "original-hash", pwHash(t, s, high))
 	require.NoError(t, s.ResetPrincipalTwoFactor(super, high))
 	assert.Zero(t, mfaCount(t, high))

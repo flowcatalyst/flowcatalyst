@@ -17,6 +17,10 @@ import (
 type ResetPasswordCommand struct {
 	ID          ids.PrincipalID `json:"id"`
 	NewPassword string          `json:"newPassword"`
+	// GeneratePassword generates a strong 32-char random password, stores its
+	// hash, and stashes the plaintext for one-time disclosure on the response
+	// (PopGeneratedPassword). Mutually exclusive with NewPassword.
+	GeneratePassword bool `json:"generatePassword,omitempty"`
 	// EnforcePasswordComplexity defaults to true when nil: the full
 	// passwordpolicy runs (length bounds, common-password blocklist, not
 	// derived from the user's email/name). When false the caller owns its own
@@ -40,6 +44,12 @@ func ResetPassword(repo *principal.Repository) usecaseop.Operation[ResetPassword
 		Validate: func(_ context.Context, cmd ResetPasswordCommand) error {
 			if strings.TrimSpace(string(cmd.ID)) == "" {
 				return usecase.Validation("ID_REQUIRED", "id is required")
+			}
+			if cmd.GeneratePassword {
+				if cmd.NewPassword != "" {
+					return usecase.Validation("PASSWORD_CONFLICT", "cannot specify both newPassword and generatePassword")
+				}
+				return nil
 			}
 			// The relaxed (SDK) path checks only its minimal floor here; the strict
 			// path's cheap length bounds run here too, with the identity-aware
@@ -69,22 +79,35 @@ func ResetPassword(repo *principal.Repository) usecaseop.Operation[ResetPassword
 			if p.Type != principal.TypeUser {
 				return nil, usecase.Conflict("NOT_A_USER", "Password reset only applies to USER principals")
 			}
-			// Strict path: full policy, now that the principal's identity is
-			// known. The relaxed SDK path skips it (the caller owns its policy).
-			if cmd.EnforcePasswordComplexity == nil || *cmd.EnforcePasswordComplexity {
+			passwordToHash := cmd.NewPassword
+			if cmd.GeneratePassword {
+				if p.ExternalIdentity != nil || (p.UserIdentity != nil && p.UserIdentity.Provider != nil && *p.UserIdentity.Provider == "OIDC") {
+					return nil, usecase.BusinessRule("OIDC_USER", "Cannot generate a password for OIDC-federated users")
+				}
+				generated, gerr := GenerateStrongPassword()
+				if gerr != nil {
+					return nil, usecase.Internal("PASSWORD_GEN", "generate password failed", gerr)
+				}
+				passwordToHash = generated
+			} else if cmd.EnforcePasswordComplexity == nil || *cmd.EnforcePasswordComplexity {
+				// Strict path: full policy, now that the principal's identity is
+				// known. The relaxed SDK path skips it (the caller owns its policy).
 				email := ""
 				if p.UserIdentity != nil {
 					email = p.UserIdentity.Email
 				}
-				if v := passwordpolicy.Validate(cmd.NewPassword, email, p.Name); v != nil {
+				if v := passwordpolicy.Validate(passwordToHash, email, p.Name); v != nil {
 					return nil, usecase.Validation(v.Code, v.Message)
 				}
 			}
-			hash, err := passwordhash.Hash(cmd.NewPassword)
+			hash, err := passwordhash.Hash(passwordToHash)
 			if err != nil {
 				return nil, usecase.Internal("HASH", "password hash failed", err)
 			}
 			p.SetPasswordHash(hash)
+			if cmd.GeneratePassword {
+				stashGeneratedPassword(string(p.ID), passwordToHash)
+			}
 			// A reset must cut off whoever held the old credential, sessions included.
 			p.InvalidateSessions = true
 

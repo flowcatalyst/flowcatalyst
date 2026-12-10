@@ -47,8 +47,9 @@ type usrDetail struct {
 	// compares against them.
 	Scope, ClientID string
 	// Auth is the SPA's Authentication field: "Internal" or the provider.
-	Auth   string
-	Active bool
+	Auth      string
+	Active    bool
+	Synthetic bool
 	// Type is the SPA's userType(); empty when the record has no scope.
 	TypeLabel string
 	TypeBadge kit.BadgeVariant
@@ -153,7 +154,7 @@ func (h *Users) buildDetail(ctx context.Context, ac *auth.AuthContext, id string
 		return usrDetail{}, err
 	}
 	d := usrDetail{
-		ID: u.ID, Name: u.Name, Email: deref(u.Email), Scope: u.Scope, ClientID: deref(u.ClientID), Active: u.Active, AnchorUser: u.IsAnchorUser,
+		ID: u.ID, Name: u.Name, Email: deref(u.Email), Scope: u.Scope, ClientID: deref(u.ClientID), Active: u.Active, Synthetic: u.Synthetic, AnchorUser: u.IsAnchorUser,
 		Internal: deref(u.IdpType) == "INTERNAL", HasEmail: deref(u.Email) != "",
 		Created: u.CreatedAt.Underlying().UTC().Format("2006-01-02"), AllApps: apps.AllApplications,
 		Self: ac != nil && ac.PrincipalID == u.ID, Perms: usrPermsFor(ac), Base: usrURL(u.ID),

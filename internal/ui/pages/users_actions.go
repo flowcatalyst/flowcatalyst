@@ -131,6 +131,7 @@ func (h *Users) delete(w http.ResponseWriter, r *http.Request) {
 type usrPasswordForm struct {
 	usrBase
 	UserID, Name, Email string
+	Generate            bool
 	Open                bool
 }
 
@@ -180,12 +181,14 @@ func (h *Users) passwordForm(w http.ResponseWriter, r *http.Request) {
 func (h *Users) resetPassword(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ac := auth.FromContext(ctx)
+	w = noStore{w}
 	id, ok := h.requireID(w, r)
 	if !ok {
 		return
 	}
 	f := newUsrPasswordForm(id)
 	f.Open = true
+	f.Generate = r.PostFormValue("generatePassword") != ""
 	password, confirm := r.PostFormValue("newPassword"), r.PostFormValue("confirmPassword")
 	if u, err := h.Users.GetPrincipal(ctx, id); err == nil {
 		f.Name, f.Email = u.Name, deref(u.Email)
@@ -195,22 +198,56 @@ func (h *Users) resetPassword(w http.ResponseWriter, r *http.Request) {
 		h.formFailed(w, r, ac, id, f)
 		return
 	}
-	switch {
-	case password == "":
-		f.Errs.field("newPassword", "Password is required.")
-	case password != confirm:
-		f.Errs.field("confirmPassword", "Passwords do not match.")
+	req := principalapi.ResetPasswordRequest{}
+	if f.Generate {
+		yes := true
+		req.GeneratePassword = &yes
+	} else {
+		switch {
+		case password == "":
+			f.Errs.field("newPassword", "Password is required.")
+		case password != confirm:
+			f.Errs.field("confirmPassword", "Passwords do not match.")
+		}
+		if f.Errs.any() {
+			h.formFailed(w, r, ac, id, f)
+			return
+		}
+		req.NewPassword = password
 	}
-	if f.Errs.any() {
-		h.formFailed(w, r, ac, id, f)
-		return
-	}
-	if err := h.Users.ResetPrincipalPassword(ctx, id, principalapi.ResetPasswordRequest{NewPassword: password}); err != nil {
+	res, err := h.Users.ResetPrincipalPassword(ctx, id, req)
+	if err != nil {
 		f.Errs.apply(r, err, usrPasswordCodes)
 		h.formFailed(w, r, ac, id, f)
 		return
 	}
-	h.done(w, r, ac, id, usrPwdDialog, flashUsrPasswordReset, "", false)
+	gen := deref(res.GeneratedPassword)
+	if gen == "" {
+		h.done(w, r, ac, id, usrPwdDialog, flashUsrPasswordReset, "", false)
+		return
+	}
+	secret := usrPasswordOnceDialogC(f.Email, gen)
+	if !ds.IsDatastar(r) {
+		view, err := h.listView(ctx, ac, parseListQuery(nil, usrList))
+		if err != nil {
+			h.Shell.Fail(w, r, err)
+			return
+		}
+		view.Secret = secret
+		h.renderPage(w, r, http.StatusOK, view)
+		return
+	}
+	sse := ds.NewSSE(w, r)
+	if err := sse.CloseDialog(usrPwdDialog); err != nil {
+		slog.DebugContext(ctx, "ui: password dialog close not delivered", "err", err)
+	}
+	h.afterChange(sse, r, ac, id, false)
+	if err := patchDialogSlot(sse, usrSecretSlot, secret); err != nil {
+		slog.DebugContext(ctx, "ui: generated password dialog not delivered", "err", err)
+	}
+	if err := usrFlash(sse, flashUsrPasswordReset, "A strong password was generated (shown once)."); err != nil {
+		slog.DebugContext(ctx, "ui: password flash not delivered", "err", err)
+	}
 }
 
 // ── roles ──────────────────────────────────────────────────────────────

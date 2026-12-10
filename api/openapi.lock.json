@@ -5143,6 +5143,9 @@
           "email": {
             "type": "string"
           },
+          "generatePassword": {
+            "type": "boolean"
+          },
           "idpType": {
             "type": "string"
           },
@@ -5164,6 +5167,9 @@
           },
           "sendInvitation": {
             "type": "boolean"
+          },
+          "synthetic": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -5182,6 +5188,9 @@
             ],
             "format": "uri",
             "readOnly": true,
+            "type": "string"
+          },
+          "generatedPassword": {
             "type": "string"
           },
           "id": {
@@ -5555,6 +5564,9 @@
           "enforcePasswordComplexity": {
             "type": "boolean"
           },
+          "generatePassword": {
+            "type": "boolean"
+          },
           "inviteRedirectUri": {
             "type": "string"
           },
@@ -5576,6 +5588,9 @@
             "type": "string"
           },
           "sendInvitation": {
+            "type": "boolean"
+          },
+          "synthetic": {
             "type": "boolean"
           }
         },
@@ -14494,6 +14509,9 @@
           "email": {
             "type": "string"
           },
+          "generatedPassword": {
+            "type": "string"
+          },
           "grantedClientIds": {
             "items": {
               "type": "string"
@@ -14530,6 +14548,9 @@
           "serviceAccountId": {
             "type": "string"
           },
+          "synthetic": {
+            "type": "boolean"
+          },
           "twoFactorMethods": {
             "items": {
               "type": "string"
@@ -14552,6 +14573,7 @@
           "active",
           "roles",
           "isAnchorUser",
+          "synthetic",
           "grantedClientIds",
           "createdAt",
           "updatedAt",
@@ -16641,12 +16663,36 @@
           "enforcePasswordComplexity": {
             "type": "boolean"
           },
+          "generatePassword": {
+            "type": "boolean"
+          },
           "newPassword": {
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ResetPasswordResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ResetPasswordResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "generatedPassword": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
         "required": [
-          "newPassword"
+          "message"
         ],
         "type": "object"
       },
@@ -41754,6 +41800,16 @@
             }
           },
           {
+            "description": "Filter by synthetic test-user flag (true/false); absent = both",
+            "explode": false,
+            "in": "query",
+            "name": "synthetic",
+            "schema": {
+              "description": "Filter by synthetic test-user flag (true/false); absent = both",
+              "type": "string"
+            }
+          },
+          {
             "description": "Case-insensitive substring search across name and email",
             "explode": false,
             "in": "query",
@@ -42802,7 +42858,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatusChangeResponse"
+                  "$ref": "#/components/schemas/ResetPasswordResponse"
                 }
               }
             },

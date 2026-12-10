@@ -41,16 +41,35 @@ templ usrDomainRegion(f usrCreateForm) {
 			@usrField(f, "clientId")
 		}
 		if f.Check != nil && !f.Check.EmailExists {
-			if f.internal() {
+			if f.Synthetic {
+				@kit.Alert(kit.AlertProps{Icon: "info", Title: "Synthetic test user — no email will be sent.", Description: "A strong 32-character password will be generated and shown once. Synthetic users cannot hold Anchor scope, platform roles, or all-applications access."})
+			} else if f.internal() {
 				@kit.Alert(kit.AlertProps{Icon: "mail", Title: "The user will be emailed a one-time sign-in link to set their own password.", Description: "We never see or store an admin-set password. Scope: " + f.Check.DerivedScope + "."})
 			} else {
 				@kit.Alert(kit.AlertProps{Icon: "info", Title: "This user will authenticate via their organization's identity provider (" + f.Check.AuthProvider + ").", Description: "There is no password to set. Scope: " + f.Check.DerivedScope + "."})
 			}
 		}
+		if f.syntheticOffered() {
+			@usrSyntheticSwitch(f)
+		}
 		if f.linkOffered() {
 			@usrLinkSwitch(f)
 		}
 	</div>
+}
+
+// usrSyntheticSwitch marks a non-human test / smoke-test user.
+templ usrSyntheticSwitch(f usrCreateForm) {
+	@kit.Field(kit.FieldProps{Label: "Synthetic (test) user", Description: "Non-human account for smoke/QA tests: never emailed, cannot hold Anchor scope or platform roles, and generates a strong password shown once if left blank.", Attrs: templ.Attributes{"id": "usr-form-synthetic-field"}}) {
+		@kit.Switch(kit.SwitchProps{ID: f.id("synthetic"), Name: "synthetic", Value: "1", Checked: f.Synthetic, Label: "Mark as synthetic test user", Attrs: usrSyntheticAttrs(f)})
+	}
+}
+
+func usrSyntheticAttrs(f usrCreateForm) templ.Attributes {
+	if !f.ClientMode {
+		return templ.Attributes{"data-on:change": usrCheckGet}
+	}
+	return nil
 }
 
 // usrLinkSwitch asks for the sign-in link: off by default, so nothing is shown
@@ -138,6 +157,44 @@ templ usrLinkFooter() {
 // usrLinkCopyExpr copies the link and says so in the dialog.
 const usrLinkCopyExpr = "navigator.clipboard.writeText(document.getElementById('usr-link-value').textContent).then(() => $usrLinkCopied = 'Copied to the clipboard')"
 
+// usrPasswordOnceDialogC shows a platform-generated password once, right after
+// create or reset. Like usrLinkDialogC it lives only in this response (no-store,
+// nothing in a URL, signal or flash) and removes itself on close or Escape.
+templ usrPasswordOnceDialogC(email, password string) {
+	@kit.Dialog(kit.DialogProps{
+		ID:          "usr-pwd-once-dialog",
+		Title:       "Generated password",
+		Description: "Store this password in your secrets manager (e.g. AWS SSM Parameter Store). It is shown only once and cannot be retrieved again.",
+		Persistent:  true,
+		Footer:      usrPwdOnceFooter(),
+		Attrs: templ.Attributes{
+			"open":           true,
+			"data-init":      "el.removeAttribute('open'); el.showModal()",
+			"data-on:cancel": "evt.preventDefault(); el.remove()",
+			"data-signals":   "{usrPwdCopied: ''}",
+		},
+	}) {
+		<div class="flex flex-col gap-3">
+			if email != "" {
+				<p class="text-sm text-muted-foreground">Account: <strong class="text-foreground">{ email }</strong></p>
+			}
+			<code id="usr-pwd-once-value" class="fc-mono-chip block break-all p-3 select-all">{ password }</code>
+			<p class="text-xs text-muted-foreground" role="status" data-text="$usrPwdCopied"></p>
+		</div>
+	}
+}
+
+templ usrPwdOnceFooter() {
+	@kit.Button(kit.ButtonProps{Variant: kit.ButtonGhost, Icon: "copy", Attrs: templ.Attributes{"data-on:click": usrPwdCopyExpr}}) {
+		Copy
+	}
+	@kit.Button(kit.ButtonProps{Attrs: templ.Attributes{"data-on:click": "const d = el.closest('dialog'); d.close(); d.remove()"}}) {
+		Close
+	}
+}
+
+const usrPwdCopyExpr = "navigator.clipboard.writeText(document.getElementById('usr-pwd-once-value').textContent).then(() => $usrPwdCopied = 'Copied to the clipboard')"
+
 // ── edit ───────────────────────────────────────────────────────────────
 
 var usrScopeOptions = []kit.Option{
@@ -192,10 +249,21 @@ templ usrPasswordDialogC(f usrPasswordForm) {
 		ID: usrPwdDialog, Signal: "usrPwd", Action: usrURL(f.UserID) + "/reset-password", Open: f.Open, Error: f.Errs.Form,
 		Title: "Reset Password", Description: usrPasswordWho(f), SubmitLabel: "Set Password", Hidden: usrHidden(),
 	}) {
-		@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Title: "The user will need to sign in with this new password immediately.", Description: "Only use this when the user can't receive the password-reset email (e.g. lost inbox access)."})
-		@usrPasswordField(f, "newPassword")
-		@usrPasswordField(f, "confirmPassword")
+		<div class="flex flex-col gap-4" data-signals={ usrPwdGenSignal(f.Generate) }>
+			@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Title: "The user will need to sign in with this new password immediately.", Description: "Only use this when the user can't receive the password-reset email (e.g. lost inbox access) or when rotating a synthetic user's password."})
+			@kit.Field(kit.FieldProps{Label: "Generate password", Description: "Creates a strong 32-character random password and shows it once."}) {
+				@kit.Switch(kit.SwitchProps{ID: f.id("generatePassword"), Name: "generatePassword", Value: "1", Checked: f.Generate, Label: "Generate a strong password (shown once)", Attrs: templ.Attributes{"data-bind:usr-pwd-gen": true}})
+			}
+			<div class="flex flex-col gap-4" data-show="!$usrPwdGen">
+				@usrPasswordField(f, "newPassword")
+				@usrPasswordField(f, "confirmPassword")
+			</div>
+		</div>
 	}
+}
+
+func usrPwdGenSignal(gen bool) string {
+	return "{usrPwdGen: " + strconv.FormatBool(gen) + "}"
 }
 
 func usrPasswordWho(f usrPasswordForm) string {

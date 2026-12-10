@@ -690,7 +690,7 @@ func (s *State) tryIssuePasswordSetupInvite(ctx context.Context, email string, r
 // in lockstep with login.Endpoint.withPasswordSetupRequired's rule — the two
 // endpoints must agree on who gets the "create your password" offer.
 func passwordSetupEligible(p *principal.Principal) bool {
-	if p == nil || !p.Active || !p.IsUser() || p.UserIdentity == nil {
+	if p == nil || !p.Active || !p.IsUser() || p.Synthetic || p.UserIdentity == nil {
 		return false
 	}
 	if p.UserIdentity.PasswordHash != nil || p.ExternalIdentity != nil {
@@ -746,6 +746,8 @@ func ineligibleForReset(p *principal.Principal) string {
 	switch {
 	case !p.IsUser():
 		return "not a USER principal"
+	case p.Synthetic:
+		return "synthetic test account (emails suppressed)"
 	case p.ExternalIdentity != nil:
 		return "OIDC-federated (signs in through an external identity provider; has no platform password)"
 	case p.UserIdentity == nil || strings.TrimSpace(p.UserIdentity.Email) == "":
