@@ -58,6 +58,14 @@ func TestWriteGatesCheckTheOperationsPermission(t *testing.T) {
 			_, err := s.resume(ctx, &apicommon.IDInput{ID: "sub_x"})
 			return err
 		}},
+		"disable": {update, func(ctx context.Context) error {
+			_, err := s.disable(ctx, &apicommon.IDInput{ID: "sub_x"})
+			return err
+		}},
+		"enable": {update, func(ctx context.Context) error {
+			_, err := s.enable(ctx, &apicommon.IDInput{ID: "sub_x"})
+			return err
+		}},
 		"delete": {del, func(ctx context.Context) error {
 			_, err := s.delete(ctx, &apicommon.IDInput{ID: "sub_x"})
 			return err

@@ -40,7 +40,7 @@ type UpdateConnectionRequest struct {
 	ApplicationCode *string `json:"applicationCode,omitempty"`
 	Description     *string `json:"description,omitempty"`
 	ExternalID      *string `json:"externalId,omitempty"`
-	Status          *string `json:"status,omitempty"`
+	Status          *string `json:"status,omitempty" doc:"ACTIVE, PAUSED or DISABLED. Superseded by the pause, activate, disable and enable routes; kept for compatibility."`
 	// ServiceAccountID is set-if-provided: omitted leaves the signing
 	// service account alone; it must name an existing service account.
 	ServiceAccountID *string `json:"serviceAccountId,omitempty"`
@@ -66,7 +66,7 @@ type ConnectionResponse struct {
 	Name             string          `json:"name"`
 	Description      *string         `json:"description,omitempty"`
 	ExternalID       *string         `json:"externalId,omitempty"`
-	Status           string          `json:"status"`
+	Status           string          `json:"status" doc:"ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)"`
 	ServiceAccountID string          `json:"serviceAccountId"`
 	ClientID         *string         `json:"clientId,omitempty"`
 	ClientIdentifier *string         `json:"clientIdentifier,omitempty"`

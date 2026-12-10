@@ -25,7 +25,9 @@ type UpdateCommand struct {
 	ApplicationCode *string `json:"applicationCode,omitempty"`
 	Description     *string `json:"description,omitempty"`
 	ExternalID      *string `json:"externalId,omitempty"`
-	Status          *string `json:"status,omitempty"`
+	// Status is set-if-provided. Superseded by the pause, activate, disable
+	// and enable routes, which say what was done; kept for compatibility.
+	Status *string `json:"status,omitempty"`
 	// ServiceAccountID is set-if-provided: the service account (sac_...)
 	// that signs this connection's deliveries. It must name an existing
 	// service account; omitted leaves it alone.
@@ -114,7 +116,7 @@ func UpdateConnection(repo *connection.Repository, apps *application.Repository,
 			if cmd.Status != nil {
 				status, ok := connection.ParseStatus(strings.TrimSpace(*cmd.Status))
 				if !ok {
-					return nil, usecase.Validation("INVALID_STATUS", "status must be ACTIVE or PAUSED")
+					return nil, usecase.Validation("INVALID_STATUS", "status must be ACTIVE, PAUSED or DISABLED")
 				}
 				c.Status = status
 			}
@@ -135,64 +137,4 @@ func strPtrEqual(a, b *string) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-// statusCommand is the input DTO for the pause/activate status-flip ops.
-type statusCommand struct {
-	ID string `json:"id"`
-}
-
-// PauseCommand flips a connection to PAUSED.
-type PauseCommand = statusCommand
-
-// ActivateCommand flips a connection to ACTIVE.
-type ActivateCommand = statusCommand
-
-// flipStatus builds a status-flip Operation: load the connection, apply the
-// supplied mutator, emit a [ConnectionUpdated] event. Shared body for
-// PauseConnection / ActivateConnection.
-func flipStatus(
-	name string,
-	repo *connection.Repository,
-	apply func(*connection.Connection),
-) usecaseop.Operation[statusCommand, ConnectionUpdated] {
-	return usecaseop.Operation[statusCommand, ConnectionUpdated]{
-		Name: name,
-		Validate: func(_ context.Context, cmd statusCommand) error {
-			if strings.TrimSpace(cmd.ID) == "" {
-				return usecase.Validation("ID_REQUIRED", "id is required")
-			}
-			return nil
-		},
-		Authorize: usecaseop.Public[statusCommand],
-		Execute: func(ctx context.Context, cmd statusCommand, ec usecase.ExecutionContext) (usecaseop.Plan[ConnectionUpdated], error) {
-			c, err := repo.FindByID(ctx, cmd.ID)
-			if err != nil {
-				return nil, usecase.Internal("REPO", "find_by_id failed", err)
-			}
-			if c == nil {
-				return nil, httperror.NotFound("Connection", cmd.ID)
-			}
-			if err := auth.CheckScopeAccess(auth.FromContext(ctx), ids.StringPtr(c.ClientID)); err != nil {
-				return nil, err
-			}
-			apply(c)
-			event := ConnectionUpdated{
-				Metadata:     usecase.NewEventMetadata(ec, ConnectionUpdatedType, Source, subjectFor(c.ID)),
-				ConnectionID: c.ID,
-				Name:         c.Name,
-			}
-			return usecaseop.Save(c, repo, event), nil
-		},
-	}
-}
-
-// PauseConnection flips the connection's status to PAUSED.
-func PauseConnection(repo *connection.Repository) usecaseop.Operation[PauseCommand, ConnectionUpdated] {
-	return flipStatus("PauseConnection", repo, func(c *connection.Connection) { c.Pause() })
-}
-
-// ActivateConnection flips the connection's status back to ACTIVE.
-func ActivateConnection(repo *connection.Repository) usecaseop.Operation[ActivateCommand, ConnectionUpdated] {
-	return flipStatus("ActivateConnection", repo, func(c *connection.Connection) { c.Activate() })
 }

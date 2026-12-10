@@ -13,8 +13,12 @@ const (
 	SubscriptionDeletedType = "platform:admin:subscription:deleted"
 	SubscriptionPausedType  = "platform:admin:subscription:paused"
 	SubscriptionResumedType = "platform:admin:subscription:resumed"
-	SubscriptionsSyncedType = "platform:admin:subscription:synced"
-	Source                  = "platform:admin"
+	// SubscriptionDisabledType / SubscriptionEnabledType: turned off (no
+	// jobs are made) and back on (owner's ruling 2026-12-10).
+	SubscriptionDisabledType = "platform:admin:subscription:disabled"
+	SubscriptionEnabledType  = "platform:admin:subscription:enabled"
+	SubscriptionsSyncedType  = "platform:admin:subscription:synced"
+	Source                   = "platform:admin"
 )
 
 const (
@@ -102,7 +106,8 @@ func (e SubscriptionDeleted) ToDataJSON() ([]byte, error) {
 	}{e.SubscriptionID, e.Code})
 }
 
-// SubscriptionPaused emitted on pause.
+// SubscriptionPaused is emitted when a subscription is paused: its jobs are
+// still made and are held PENDING until it is resumed.
 type SubscriptionPaused struct {
 	Metadata       usecase.EventMetadata
 	SubscriptionID string
@@ -125,7 +130,8 @@ func (e SubscriptionPaused) ToDataJSON() ([]byte, error) {
 	}{e.SubscriptionID})
 }
 
-// SubscriptionResumed emitted on resume.
+// SubscriptionResumed is emitted when a paused subscription is resumed: its
+// held jobs are released.
 type SubscriptionResumed struct {
 	Metadata       usecase.EventMetadata
 	SubscriptionID string
@@ -247,4 +253,51 @@ func (e SubscriptionReplayCancelled) ToDataJSON() ([]byte, error) {
 		SubscriptionID string `json:"subscriptionId"`
 		ReplayID       string `json:"replayId"`
 	}{e.SubscriptionID, e.ReplayID})
+}
+
+// SubscriptionDisabled is emitted when a subscription is disabled: its events make no
+// jobs until it is enabled; jobs already pending stay held.
+type SubscriptionDisabled struct {
+	Metadata       usecase.EventMetadata
+	SubscriptionID string
+}
+
+func (e SubscriptionDisabled) EventID() string       { return e.Metadata.EventID }
+func (e SubscriptionDisabled) EventType() string     { return SubscriptionDisabledType }
+func (e SubscriptionDisabled) SpecVersion() string   { return "1.0" }
+func (e SubscriptionDisabled) Source() string        { return Source }
+func (e SubscriptionDisabled) Subject() string       { return subjectFor(e.SubscriptionID) }
+func (e SubscriptionDisabled) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e SubscriptionDisabled) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e SubscriptionDisabled) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e SubscriptionDisabled) CausationID() string   { return e.Metadata.CausationID }
+func (e SubscriptionDisabled) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e SubscriptionDisabled) MessageGroup() string  { return groupFor(e.SubscriptionID) }
+func (e SubscriptionDisabled) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		SubscriptionID string `json:"subscriptionId"`
+	}{e.SubscriptionID})
+}
+
+// SubscriptionEnabled is emitted when a disabled subscription is enabled again.
+type SubscriptionEnabled struct {
+	Metadata       usecase.EventMetadata
+	SubscriptionID string
+}
+
+func (e SubscriptionEnabled) EventID() string       { return e.Metadata.EventID }
+func (e SubscriptionEnabled) EventType() string     { return SubscriptionEnabledType }
+func (e SubscriptionEnabled) SpecVersion() string   { return "1.0" }
+func (e SubscriptionEnabled) Source() string        { return Source }
+func (e SubscriptionEnabled) Subject() string       { return subjectFor(e.SubscriptionID) }
+func (e SubscriptionEnabled) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e SubscriptionEnabled) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e SubscriptionEnabled) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e SubscriptionEnabled) CausationID() string   { return e.Metadata.CausationID }
+func (e SubscriptionEnabled) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e SubscriptionEnabled) MessageGroup() string  { return groupFor(e.SubscriptionID) }
+func (e SubscriptionEnabled) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		SubscriptionID string `json:"subscriptionId"`
+	}{e.SubscriptionID})
 }

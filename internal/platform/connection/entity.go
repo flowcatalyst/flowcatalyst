@@ -3,28 +3,44 @@
 package connection
 
 import (
+	"errors"
 	"time"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
 
-// Status is the connection lifecycle state.
+// Status is the connection lifecycle state (owner's ruling 2026-12-10).
 type Status string
 
 const (
+	// StatusActive: its jobs are delivered.
 	StatusActive Status = "ACTIVE"
+	// StatusPaused holds: its subscriptions still make jobs and a direct job
+	// naming it is still created; they wait PENDING until it is activated.
 	StatusPaused Status = "PAUSED"
+	// StatusDisabled is off: its subscriptions make no jobs and a new direct
+	// job naming it is refused (CONNECTION_DISABLED). Jobs already PENDING on
+	// it are held, not deleted.
+	StatusDisabled Status = "DISABLED"
 )
 
+// ErrDisabled refuses activating a DISABLED connection (it is turned back on
+// with Enable), and a new direct job naming one.
+var ErrDisabled = errors.New("the connection is disabled")
+
+// ErrPaused refuses enabling a PAUSED connection: it is released with
+// Activate, not Enable.
+var ErrPaused = errors.New("the connection is paused; activate it instead")
+
 // ParseStatus parses a stored/wire status value. Returns ok=false for
-// anything other than ACTIVE or PAUSED — callers MUST reject on ok=false
+// anything other than ACTIVE, PAUSED or DISABLED — callers MUST reject on ok=false
 // rather than coerce an unrecognised value to ACTIVE (X-06: a loud read
 // error, never a silent default). Follows the (T, bool) shape of
 // common.ParseOutboxItemType.
 func ParseStatus(s string) (Status, bool) {
 	switch Status(s) {
-	case StatusActive, StatusPaused:
+	case StatusActive, StatusPaused, StatusDisabled:
 		return Status(s), true
 	default:
 		return "", false
@@ -95,16 +111,50 @@ func New(code, name, serviceAccountID string) *Connection {
 	}
 }
 
-// Pause flips the status to PAUSED.
+// Pause holds the connection's jobs: status PAUSED, from any status.
 func (c *Connection) Pause() {
 	c.Status = StatusPaused
 	c.UpdatedAt = time.Now().UTC()
 }
 
-// Activate flips the status back to ACTIVE.
-func (c *Connection) Activate() {
+// Activate releases a hold: PAUSED (or already ACTIVE) becomes ACTIVE. A
+// DISABLED connection is refused with ErrDisabled.
+func (c *Connection) Activate() error {
+	if c.Status == StatusDisabled {
+		return ErrDisabled
+	}
 	c.Status = StatusActive
 	c.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// Disable turns the connection off: status DISABLED, from any status.
+func (c *Connection) Disable() {
+	c.Status = StatusDisabled
+	c.UpdatedAt = time.Now().UTC()
+}
+
+// Enable turns a DISABLED (or already ACTIVE) connection on. A PAUSED one is
+// refused with ErrPaused.
+func (c *Connection) Enable() error {
+	if c.Status == StatusPaused {
+		return ErrPaused
+	}
+	c.Status = StatusActive
+	c.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// AcceptsNewJobs reports whether a new direct dispatch job may name the
+// connection: ACTIVE and PAUSED do (PAUSED holds it), DISABLED does not.
+func (c *Connection) AcceptsNewJobs() bool {
+	switch c.Status {
+	case StatusActive, StatusPaused:
+		return true
+	case StatusDisabled:
+		return false
+	}
+	return false
 }
 
 // ScopeProblem reports why the connection may not deliver work of the given

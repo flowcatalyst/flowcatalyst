@@ -13,21 +13,49 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
 
-// Status is the subscription lifecycle state.
+// Status is the subscription lifecycle state (owner's ruling 2026-12-10).
 type Status string
 
 const (
+	// StatusActive: its events make jobs, and they are delivered.
 	StatusActive Status = "ACTIVE"
+	// StatusPaused holds: its events still make jobs, which wait PENDING
+	// until the subscription is resumed (as for a paused connection).
 	StatusPaused Status = "PAUSED"
+	// StatusDisabled is off: its events make no jobs. Jobs already PENDING
+	// for it are held, not deleted; missed events can be replayed after it
+	// is enabled.
+	StatusDisabled Status = "DISABLED"
 )
 
+// MakesJobs reports whether events matching a subscription in this status
+// make dispatch jobs: ACTIVE and PAUSED do (PAUSED holds them), DISABLED
+// does not.
+func (s Status) MakesJobs() bool {
+	switch s {
+	case StatusActive, StatusPaused:
+		return true
+	case StatusDisabled:
+		return false
+	}
+	return false
+}
+
+// ErrDisabled refuses resuming a DISABLED subscription: it is turned back on
+// with Enable, not Resume.
+var ErrDisabled = errors.New("the subscription is disabled; enable it instead")
+
+// ErrPaused refuses enabling a PAUSED subscription: it is released with
+// Resume, not Enable.
+var ErrPaused = errors.New("the subscription is paused; resume it instead")
+
 // ParseStatus parses a stored status value. Returns ok=false for anything
-// other than ACTIVE or PAUSED — callers MUST reject on ok=false rather than
+// other than ACTIVE, PAUSED or DISABLED — callers MUST reject on ok=false rather than
 // coerce an unrecognised value to ACTIVE (X-06: a loud read error, never a
 // silent default). Follows the (T, bool) shape of common.ParseOutboxItemType.
 func ParseStatus(s string) (Status, bool) {
 	switch Status(s) {
-	case StatusActive, StatusPaused:
+	case StatusActive, StatusPaused, StatusDisabled:
 		return Status(s), true
 	default:
 		return "", false
@@ -198,20 +226,40 @@ func New(code, name, endpoint string) *Subscription {
 	}
 }
 
-// Pause flips status to PAUSED.
+// Pause holds the subscription's jobs: status PAUSED, from any status (a
+// DISABLED subscription paused starts making jobs again, held).
 func (s *Subscription) Pause() {
 	s.Status = StatusPaused
 	s.UpdatedAt = time.Now().UTC()
 }
 
-// Resume flips status to ACTIVE.
-func (s *Subscription) Resume() {
+// Resume releases a hold: PAUSED (or already ACTIVE) becomes ACTIVE. A
+// DISABLED subscription is refused with ErrDisabled.
+func (s *Subscription) Resume() error {
+	if s.Status == StatusDisabled {
+		return ErrDisabled
+	}
 	s.Status = StatusActive
+	s.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// Disable turns the subscription off: status DISABLED, from any status.
+func (s *Subscription) Disable() {
+	s.Status = StatusDisabled
 	s.UpdatedAt = time.Now().UTC()
 }
 
-// IsActive reports whether the subscription is currently active.
-func (s *Subscription) IsActive() bool { return s.Status == StatusActive }
+// Enable turns a DISABLED (or already ACTIVE) subscription on. A PAUSED one
+// is refused with ErrPaused.
+func (s *Subscription) Enable() error {
+	if s.Status == StatusPaused {
+		return ErrPaused
+	}
+	s.Status = StatusActive
+	s.UpdatedAt = time.Now().UTC()
+	return nil
+}
 
 // MatchesEventType reports whether any binding matches.
 func (s *Subscription) MatchesEventType(eventTypeCode string) bool {

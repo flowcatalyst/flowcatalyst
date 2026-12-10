@@ -272,6 +272,9 @@ func platformEventSchemas() map[string]json.RawMessage {
 	)
 	m["platform:admin:connection:updated"] = obj(reqStr("connectionId"), reqStr("name"))
 	m["platform:admin:connection:deleted"] = obj(reqStr("connectionId"), reqStr("code"))
+	for _, ev := range []string{"paused", "activated", "disabled", "enabled"} {
+		m["platform:admin:connection:"+ev] = obj(reqStr("connectionId"))
+	}
 	m["platform:admin:connection:synced"] = obj(
 		reqStr("applicationCode"), optStr("clientId"),
 		reqU32("created"), reqU32("updated"), reqU32("deleted"),
@@ -309,6 +312,8 @@ func platformEventSchemas() map[string]json.RawMessage {
 	m["platform:admin:subscription:updated"] = obj(reqStr("subscriptionId"), reqStr("name"))
 	m["platform:admin:subscription:paused"] = obj(reqStr("subscriptionId"))
 	m["platform:admin:subscription:resumed"] = obj(reqStr("subscriptionId"))
+	m["platform:admin:subscription:disabled"] = obj(reqStr("subscriptionId"))
+	m["platform:admin:subscription:enabled"] = obj(reqStr("subscriptionId"))
 	m["platform:admin:subscription:deleted"] = obj(reqStr("subscriptionId"), reqStr("code"))
 	m["platform:admin:subscription:replay-requested"] = obj(
 		reqStr("subscriptionId"), reqStr("replayId"), reqDateTime("from"),

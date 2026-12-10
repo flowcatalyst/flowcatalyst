@@ -207,6 +207,8 @@ admin	POST /api/clients/{id}/offboardings/{offboardingId}/cancel	cancelClientOff
 admin	POST /api/clients/{id}/suspend	suspendClient
 admin	POST /api/connections	createConnection
 admin	POST /api/connections/{id}/activate	activateConnection
+admin	POST /api/connections/{id}/disable	disableConnection
+admin	POST /api/connections/{id}/enable	enableConnection
 admin	POST /api/connections/{id}/pause	pauseConnection
 admin	POST /api/dispatch-job-descriptors	createDispatchJobDescriptor
 admin	POST /api/dispatch-jobs/requeue	requeueDispatchJobs
@@ -300,6 +302,8 @@ admin	POST /api/service-accounts/{id}/regenerate-auth-token	regenerateServiceAcc
 admin	POST /api/service-accounts/{id}/regenerate-signing-secret	regenerateServiceAccountSigningSecret_regenerate-signing-secret
 admin	POST /api/service-accounts/{id}/token	mintServiceAccountToken
 admin	POST /api/subscriptions	createSubscription
+admin	POST /api/subscriptions/{id}/disable	disableSubscription
+admin	POST /api/subscriptions/{id}/enable	enableSubscription
 admin	POST /api/subscriptions/{id}/pause	pauseSubscription
 admin	POST /api/subscriptions/{id}/resume	resumeSubscription
 admin	POST /api/usage/adjustments	recordUsageAdjustment

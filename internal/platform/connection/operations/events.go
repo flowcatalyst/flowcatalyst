@@ -12,7 +12,15 @@ const (
 	ConnectionUpdatedType = "platform:admin:connection:updated"
 	ConnectionDeletedType = "platform:admin:connection:deleted"
 	ConnectionsSyncedType = "platform:admin:connection:synced"
-	Source                = "platform:admin"
+	// The status changes (owner's ruling 2026-12-10): pause holds the
+	// connection's jobs, activate releases them, disable turns it off (its
+	// subscriptions make no jobs and a new direct job is refused), enable
+	// turns it back on.
+	ConnectionPausedType    = "platform:admin:connection:paused"
+	ConnectionActivatedType = "platform:admin:connection:activated"
+	ConnectionDisabledType  = "platform:admin:connection:disabled"
+	ConnectionEnabledType   = "platform:admin:connection:enabled"
+	Source                  = "platform:admin"
 )
 
 func subjectFor(id string) string { return "platform.connection." + id }
@@ -140,4 +148,100 @@ func (e ConnectionsSynced) ToDataJSON() ([]byte, error) {
 		Deleted         uint32   `json:"deleted"`
 		SyncedCodes     []string `json:"syncedCodes"`
 	}{e.ApplicationCode, e.ClientID, e.Created, e.Updated, e.Deleted, e.SyncedCodes})
+}
+
+// ConnectionPaused is emitted when a connection is paused: its jobs are still made
+// and are held PENDING until it is activated.
+type ConnectionPaused struct {
+	Metadata     usecase.EventMetadata
+	ConnectionID string
+}
+
+func (e ConnectionPaused) EventID() string       { return e.Metadata.EventID }
+func (e ConnectionPaused) EventType() string     { return ConnectionPausedType }
+func (e ConnectionPaused) SpecVersion() string   { return "1.0" }
+func (e ConnectionPaused) Source() string        { return Source }
+func (e ConnectionPaused) Subject() string       { return subjectFor(e.ConnectionID) }
+func (e ConnectionPaused) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e ConnectionPaused) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e ConnectionPaused) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e ConnectionPaused) CausationID() string   { return e.Metadata.CausationID }
+func (e ConnectionPaused) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e ConnectionPaused) MessageGroup() string  { return groupFor(e.ConnectionID) }
+func (e ConnectionPaused) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ConnectionID string `json:"connectionId"`
+	}{e.ConnectionID})
+}
+
+// ConnectionActivated is emitted when a paused connection is activated: its held
+// jobs are released.
+type ConnectionActivated struct {
+	Metadata     usecase.EventMetadata
+	ConnectionID string
+}
+
+func (e ConnectionActivated) EventID() string       { return e.Metadata.EventID }
+func (e ConnectionActivated) EventType() string     { return ConnectionActivatedType }
+func (e ConnectionActivated) SpecVersion() string   { return "1.0" }
+func (e ConnectionActivated) Source() string        { return Source }
+func (e ConnectionActivated) Subject() string       { return subjectFor(e.ConnectionID) }
+func (e ConnectionActivated) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e ConnectionActivated) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e ConnectionActivated) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e ConnectionActivated) CausationID() string   { return e.Metadata.CausationID }
+func (e ConnectionActivated) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e ConnectionActivated) MessageGroup() string  { return groupFor(e.ConnectionID) }
+func (e ConnectionActivated) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ConnectionID string `json:"connectionId"`
+	}{e.ConnectionID})
+}
+
+// ConnectionDisabled is emitted when a connection is disabled: its subscriptions make no
+// jobs and a new direct job naming it is refused; jobs already pending stay
+// held.
+type ConnectionDisabled struct {
+	Metadata     usecase.EventMetadata
+	ConnectionID string
+}
+
+func (e ConnectionDisabled) EventID() string       { return e.Metadata.EventID }
+func (e ConnectionDisabled) EventType() string     { return ConnectionDisabledType }
+func (e ConnectionDisabled) SpecVersion() string   { return "1.0" }
+func (e ConnectionDisabled) Source() string        { return Source }
+func (e ConnectionDisabled) Subject() string       { return subjectFor(e.ConnectionID) }
+func (e ConnectionDisabled) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e ConnectionDisabled) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e ConnectionDisabled) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e ConnectionDisabled) CausationID() string   { return e.Metadata.CausationID }
+func (e ConnectionDisabled) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e ConnectionDisabled) MessageGroup() string  { return groupFor(e.ConnectionID) }
+func (e ConnectionDisabled) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ConnectionID string `json:"connectionId"`
+	}{e.ConnectionID})
+}
+
+// ConnectionEnabled is emitted when a disabled connection is enabled again.
+type ConnectionEnabled struct {
+	Metadata     usecase.EventMetadata
+	ConnectionID string
+}
+
+func (e ConnectionEnabled) EventID() string       { return e.Metadata.EventID }
+func (e ConnectionEnabled) EventType() string     { return ConnectionEnabledType }
+func (e ConnectionEnabled) SpecVersion() string   { return "1.0" }
+func (e ConnectionEnabled) Source() string        { return Source }
+func (e ConnectionEnabled) Subject() string       { return subjectFor(e.ConnectionID) }
+func (e ConnectionEnabled) Time() time.Time       { return e.Metadata.OccurredAt }
+func (e ConnectionEnabled) PrincipalID() string   { return e.Metadata.PrincipalID }
+func (e ConnectionEnabled) CorrelationID() string { return e.Metadata.CorrelationID }
+func (e ConnectionEnabled) CausationID() string   { return e.Metadata.CausationID }
+func (e ConnectionEnabled) ExecutionID() string   { return e.Metadata.ExecutionID }
+func (e ConnectionEnabled) MessageGroup() string  { return groupFor(e.ConnectionID) }
+func (e ConnectionEnabled) ToDataJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ConnectionID string `json:"connectionId"`
+	}{e.ConnectionID})
 }

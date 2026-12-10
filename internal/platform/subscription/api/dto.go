@@ -185,7 +185,7 @@ type SubscriptionResponse struct {
 	Queue            *string               `json:"queue,omitempty"`
 	CustomConfig     []ConfigEntryDTO      `json:"customConfig"`
 	Source           string                `json:"source"`
-	Status           string                `json:"status"`
+	Status           string                `json:"status" doc:"ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)"`
 	MaxAgeSeconds    int32                 `json:"maxAgeSeconds"`
 	DispatchPoolID   *string               `json:"dispatchPoolId,omitempty"`
 	DispatchPoolCode *string               `json:"dispatchPoolCode,omitempty"`

@@ -44,8 +44,14 @@ func Register(api huma.API, s *State) {
 	apiroute.Get(g, "getConnection", "/api/connections/{id}", "Get a connection by id", s.getByID)
 	apiroute.Put(g, "updateConnection", "/api/connections/{id}", "Update a connection", http.StatusNoContent, s.update)
 	apiroute.Delete(g, "deleteConnection", "/api/connections/{id}", "Delete a connection", http.StatusNoContent, s.delete)
-	apiroute.Post(g, "pauseConnection", "/api/connections/{id}/pause", "Pause a connection", http.StatusOK, s.pause)
-	apiroute.Post(g, "activateConnection", "/api/connections/{id}/activate", "Activate a connection", http.StatusOK, s.activate)
+	// The status changes (owner's ruling 2026-12-10): pause holds the jobs,
+	// activate releases them; disable turns the connection off (its
+	// subscriptions make no jobs, a new direct job is refused), enable turns
+	// it back on.
+	apiroute.Post(g, "pauseConnection", "/api/connections/{id}/pause", "Pause a connection (its jobs are made and held)", http.StatusOK, s.pause)
+	apiroute.Post(g, "activateConnection", "/api/connections/{id}/activate", "Activate a paused connection", http.StatusOK, s.activate)
+	apiroute.Post(g, "disableConnection", "/api/connections/{id}/disable", "Disable a connection (no jobs are made)", http.StatusOK, s.disable)
+	apiroute.Post(g, "enableConnection", "/api/connections/{id}/enable", "Enable a disabled connection", http.StatusOK, s.enable)
 }
 
 type listInput struct {
@@ -157,6 +163,28 @@ func (s *State) activate(ctx context.Context, in *apicommon.IDInput) (*apicommon
 	}
 	ec := auth.NewExecutionContext(ctx)
 	if _, err := usecaseop.Run(ctx, s.UoW, operations.ActivateConnection(s.Repo), operations.ActivateCommand{ID: in.ID}, ec); err != nil {
+		return nil, err
+	}
+	return s.reload(ctx, in.ID)
+}
+
+func (s *State) disable(ctx context.Context, in *apicommon.IDInput) (*apicommon.Out[ConnectionResponse], error) {
+	if err := auth.CanUpdateConnections(auth.FromContext(ctx)); err != nil {
+		return nil, err
+	}
+	ec := auth.NewExecutionContext(ctx)
+	if _, err := usecaseop.Run(ctx, s.UoW, operations.DisableConnection(s.Repo), operations.DisableCommand{ID: in.ID}, ec); err != nil {
+		return nil, err
+	}
+	return s.reload(ctx, in.ID)
+}
+
+func (s *State) enable(ctx context.Context, in *apicommon.IDInput) (*apicommon.Out[ConnectionResponse], error) {
+	if err := auth.CanUpdateConnections(auth.FromContext(ctx)); err != nil {
+		return nil, err
+	}
+	ec := auth.NewExecutionContext(ctx)
+	if _, err := usecaseop.Run(ctx, s.UoW, operations.EnableConnection(s.Repo), operations.EnableCommand{ID: in.ID}, ec); err != nil {
 		return nil, err
 	}
 	return s.reload(ctx, in.ID)

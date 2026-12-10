@@ -110,7 +110,8 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 		"schema-added", "schema-finalised", "schema-deprecated")
 	push("platform:admin:eventtypes:synced", "Event Types Synced")
 
-	group("platform:admin:connection", "created", "updated", "deleted", "synced")
+	group("platform:admin:connection", "created", "updated", "deleted", "synced",
+		"paused", "activated", "disabled", "enabled")
 
 	group("platform:admin:dispatch-pool",
 		"created", "updated", "suspended", "activated", "archived", "deleted")
@@ -121,7 +122,7 @@ func PlatformEventTypes() []PlatformEventTypeDef {
 	groupAs("platform:admin:searchable-key", "Searchable Key", "declared", "removed", "synced")
 
 	group("platform:admin:subscription",
-		"created", "updated", "paused", "resumed", "deleted", "synced",
+		"created", "updated", "paused", "resumed", "disabled", "enabled", "deleted", "synced",
 		"replay-requested", "replay-cancelled")
 
 	// Identity and access administration (the auth, identity-provider,

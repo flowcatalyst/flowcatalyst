@@ -38,8 +38,13 @@ func Register(api huma.API, s *State) {
 	apiroute.Get(g, "getSubscription", "/api/subscriptions/{id}", "Get a subscription by id", s.getByID)
 	apiroute.Put(g, "updateSubscription", "/api/subscriptions/{id}", "Update a subscription", http.StatusNoContent, s.update)
 	apiroute.Delete(g, "deleteSubscription", "/api/subscriptions/{id}", "Delete a subscription", http.StatusNoContent, s.delete)
-	apiroute.Post(g, "pauseSubscription", "/api/subscriptions/{id}/pause", "Pause a subscription", http.StatusNoContent, s.pause)
-	apiroute.Post(g, "resumeSubscription", "/api/subscriptions/{id}/resume", "Resume a subscription", http.StatusNoContent, s.resume)
+	// The status changes (owner's ruling 2026-12-10): pause holds the jobs,
+	// resume releases them; disable turns the subscription off (no jobs),
+	// enable turns it back on.
+	apiroute.Post(g, "pauseSubscription", "/api/subscriptions/{id}/pause", "Pause a subscription (its jobs are made and held)", http.StatusNoContent, s.pause)
+	apiroute.Post(g, "resumeSubscription", "/api/subscriptions/{id}/resume", "Resume a paused subscription", http.StatusNoContent, s.resume)
+	apiroute.Post(g, "disableSubscription", "/api/subscriptions/{id}/disable", "Disable a subscription (no jobs are made)", http.StatusNoContent, s.disable)
+	apiroute.Post(g, "enableSubscription", "/api/subscriptions/{id}/enable", "Enable a disabled subscription", http.StatusNoContent, s.enable)
 }
 
 type listInput struct {
@@ -140,6 +145,28 @@ func (s *State) resume(ctx context.Context, in *apicommon.IDInput) (*apicommon.E
 	}
 	ec := auth.NewExecutionContext(ctx)
 	if _, err := usecaseop.Run(ctx, s.UoW, operations.ResumeSubscription(s.Repo), operations.ResumeCommand{ID: in.ID}, ec); err != nil {
+		return nil, err
+	}
+	return &apicommon.Empty{}, nil
+}
+
+func (s *State) disable(ctx context.Context, in *apicommon.IDInput) (*apicommon.Empty, error) {
+	if err := auth.CanUpdateSubscriptions(auth.FromContext(ctx)); err != nil {
+		return nil, err
+	}
+	ec := auth.NewExecutionContext(ctx)
+	if _, err := usecaseop.Run(ctx, s.UoW, operations.DisableSubscription(s.Repo), operations.DisableCommand{ID: in.ID}, ec); err != nil {
+		return nil, err
+	}
+	return &apicommon.Empty{}, nil
+}
+
+func (s *State) enable(ctx context.Context, in *apicommon.IDInput) (*apicommon.Empty, error) {
+	if err := auth.CanUpdateSubscriptions(auth.FromContext(ctx)); err != nil {
+		return nil, err
+	}
+	ec := auth.NewExecutionContext(ctx)
+	if _, err := usecaseop.Run(ctx, s.UoW, operations.EnableSubscription(s.Repo), operations.EnableCommand{ID: in.ID}, ec); err != nil {
 		return nil, err
 	}
 	return &apicommon.Empty{}, nil

@@ -491,7 +491,7 @@ func TestPauseAndActivateConnection_HappyPath(t *testing.T) {
 		operations.PauseCommand{ID: seeded.ConnectionID})
 	require.NoError(t, err)
 	assert.Equal(t, seeded.ConnectionID, paused.ConnectionID)
-	assert.Equal(t, "Flip Me", paused.Name)
+	assert.Equal(t, operations.ConnectionPausedType, paused.EventType(), "pause says what was done, not that columns changed")
 
 	got, err := repo.FindByID(ctx, seeded.ConnectionID)
 	require.NoError(t, err)
