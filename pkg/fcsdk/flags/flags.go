@@ -13,9 +13,21 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/flowcatalyst/go-sdk/client"
 )
+
+// DefaultWatchIdleTimeout is the maximum time Watch waits without receiving any
+// SSE line (including keepalive comments) before treating the connection as
+// half-open and returning ErrWatchIdleTimeout. Set above 2x the platform's 25s
+// keepalive interval.
+const DefaultWatchIdleTimeout = 65 * time.Second
+
+// ErrWatchIdleTimeout is returned by Watch when no SSE frame or keepalive line
+// arrives within IdleTimeout.
+var ErrWatchIdleTimeout = errors.New("flags watch stream idle timeout")
 
 // ValueType is the constrained value kind of a feature flag (BOOL or ENUM).
 type ValueType string
@@ -165,6 +177,10 @@ type ClientOverrideResponse struct {
 // authenticated *client.FlowCatalystClient.
 type Client struct {
 	c *client.FlowCatalystClient
+	// IdleTimeout bounds how long Watch waits for any SSE line (including
+	// ": keepalive" comments) before closing the stream with ErrWatchIdleTimeout.
+	// Zero uses DefaultWatchIdleTimeout (65s).
+	IdleTimeout time.Duration
 }
 
 // New returns a feature-flags client backed by c.
@@ -213,8 +229,16 @@ func (f *Client) FetchSnapshot(ctx context.Context, appCode, sinceRevision strin
 // Returns nil when ctx is cancelled; otherwise returns an error so callers can
 // back off and reconnect.
 func (f *Client) Watch(ctx context.Context, appCode string, onRevision func(revision string)) error {
+	idleTimeout := f.IdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = DefaultWatchIdleTimeout
+	}
+
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+
 	path := "/api/applications/" + url.PathEscape(appCode) + "/flags/watch"
-	resp, err := f.c.OpenStream(ctx, path, "text/event-stream")
+	resp, err := f.c.OpenStream(watchCtx, path, "text/event-stream")
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -223,7 +247,21 @@ func (f *Client) Watch(ctx context.Context, appCode string, onRevision func(revi
 	}
 	defer resp.Body.Close()
 
-	return parseSSEStream(ctx, resp.Body, onRevision)
+	var timedOut atomic.Bool
+	timer := time.AfterFunc(idleTimeout, func() {
+		timedOut.Store(true)
+		cancelWatch()
+		_ = resp.Body.Close()
+	})
+	defer timer.Stop()
+
+	err = parseSSEStream(ctx, resp.Body, onRevision, func() {
+		timer.Reset(idleTimeout)
+	})
+	if timedOut.Load() && ctx.Err() == nil {
+		return ErrWatchIdleTimeout
+	}
+	return err
 }
 
 // SetClientOverride creates or updates one client's override on a flag
@@ -265,7 +303,7 @@ func formatIfNoneMatch(sinceRevision string) string {
 	return `"` + s + `"`
 }
 
-func parseSSEStream(ctx context.Context, r io.Reader, onRevision func(string)) error {
+func parseSSEStream(ctx context.Context, r io.Reader, onRevision func(string), onActivity func()) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 4096), 64*1024)
 
@@ -293,6 +331,9 @@ func parseSSEStream(ctx context.Context, r io.Reader, onRevision func(string)) e
 	}
 
 	for scanner.Scan() {
+		if onActivity != nil {
+			onActivity()
+		}
 		line := scanner.Text()
 		if line == "" {
 			flushEvent()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -12,12 +13,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/sqlc/dbq"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
 
 // NotifyChannel is the PostgreSQL LISTEN/NOTIFY channel fired inside the
 // committing transaction of every feature-flag or client-override write.
 const NotifyChannel = "fc_flags_changed"
+
+// Default SSE /flags/watch stream concurrency limits per platform process.
+const (
+	DefaultMaxWatchStreams       = 1000
+	DefaultMaxWatchStreamsPerApp = 100
+)
 
 // Snapshot is the compact, revisioned runtime ruleset delivered to an
 // application by GET /api/applications/{appCode}/flags/snapshot. Wire field
@@ -50,22 +58,49 @@ type SnapshotClientOverride struct {
 	SubRules         []Rule `json:"subRules,omitempty"`
 }
 
-// BuildSnapshot builds the compact revisioned Snapshot for one application.
+// BuildSnapshot builds the compact revisioned Snapshot for one application
+// inside a single REPEATABLE READ READ ONLY transaction so revision, flags,
+// and enabled client overrides are always mutually consistent.
 // Client overrides are filtered to clients that are ACTIVE in tnt_clients AND
 // enabled for the application in app_client_configs, with clientIdentifier
 // attached for O(1) alias evaluation on the consumer side.
 func (r *Repository) BuildSnapshot(ctx context.Context, appID ids.ApplicationID, appCode string) (*Snapshot, error) {
-	rev, err := r.CurrentRevision(ctx, appID)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("feature_flags BuildSnapshot begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	q := r.q.WithTx(tx)
+
+	revVal, err := q.FeatureFlagRevisionGet(ctx, appID)
+	rev := "0"
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("feature_flags BuildSnapshot revision: %w", err)
+	}
+	if err == nil {
+		rev = strconv.FormatInt(revVal, 10)
+	}
+
+	flagRows, err := q.FeatureFlagListByApp(ctx, appID)
+	if err != nil {
+		return nil, fmt.Errorf("feature_flags BuildSnapshot flags: %w", err)
+	}
+	flags, err := rowsToFlags(flagRows)
 	if err != nil {
 		return nil, err
 	}
-	flags, err := r.ListByApplication(ctx, appID)
-	if err != nil {
-		return nil, err
-	}
-	ovRows, err := r.q.FeatureFlagOverrideListEnabledForAppSnapshot(ctx, appID)
+
+	ovRows, err := q.FeatureFlagOverrideListEnabledForAppSnapshot(ctx, appID)
 	if err != nil {
 		return nil, fmt.Errorf("feature_flags BuildSnapshot overrides: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("feature_flags BuildSnapshot commit: %w", err)
 	}
 
 	ovByFlag := make(map[ids.FeatureFlagID]map[string]SnapshotClientOverride, len(flags))
@@ -127,14 +162,23 @@ func (r *Repository) BuildSnapshot(ctx context.Context, appID ids.ApplicationID,
 // wake-ups to every in-process SSE watch handler. One dedicated LISTEN
 // connection per platform process (never one LISTEN connection per request),
 // mirroring internal/platform/function/control/listener.go.
+//
+// On each NOTIFY, Watcher fetches the application's latest revision once and
+// caches it in memory so N connected SSE streams for the same app do not issue
+// N identical DB queries simultaneously.
 type Watcher struct {
 	pool *pgxpool.Pool
+	q    *dbq.Queries
 	log  *slog.Logger
 
-	mu      sync.Mutex
-	nextID  uint64
-	subs    map[ids.ApplicationID]map[uint64]chan struct{} // appID -> subID -> buffered(1) wakeup chan; owned & closed by unsubscribe
-	onReady func()
+	mu        sync.Mutex
+	nextID    uint64
+	totalSubs int
+	maxGlobal int
+	maxPerApp int
+	subs      map[ids.ApplicationID]map[uint64]chan struct{} // appID -> subID -> buffered(1) wakeup chan; owned by Watcher, removed by unsubscribe
+	revs      map[ids.ApplicationID]string                   // appID -> latest revision fetched once per NOTIFY
+	onReady   func()
 }
 
 // NewWatcher builds a Watcher. Call Run(ctx) in a background goroutine to
@@ -144,10 +188,31 @@ func NewWatcher(pool *pgxpool.Pool, log *slog.Logger) *Watcher {
 	if log == nil {
 		log = slog.Default()
 	}
+	var q *dbq.Queries
+	if pool != nil {
+		q = dbq.New(pool)
+	}
 	return &Watcher{
-		pool: pool,
-		log:  log,
-		subs: make(map[ids.ApplicationID]map[uint64]chan struct{}),
+		pool:      pool,
+		q:         q,
+		log:       log,
+		maxGlobal: DefaultMaxWatchStreams,
+		maxPerApp: DefaultMaxWatchStreamsPerApp,
+		subs:      make(map[ids.ApplicationID]map[uint64]chan struct{}),
+		revs:      make(map[ids.ApplicationID]string),
+	}
+}
+
+// SetLimits updates the global and per-application active subscriber caps
+// enforced by TrySubscribe. Non-positive values keep the default limits.
+func (w *Watcher) SetLimits(maxGlobal, maxPerApp int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if maxGlobal > 0 {
+		w.maxGlobal = maxGlobal
+	}
+	if maxPerApp > 0 {
+		w.maxPerApp = maxPerApp
 	}
 }
 
@@ -155,8 +220,34 @@ func NewWatcher(pool *pgxpool.Pool, log *slog.Logger) *Watcher {
 // function that MUST be called when the stream exits. Notifications coalesce
 // in a 1-element buffered channel so slow readers never block the LISTEN loop.
 func (w *Watcher) Subscribe(appID ids.ApplicationID) (<-chan struct{}, func()) {
+	ch, unsub, _ := w.subscribe(appID, false)
+	return ch, unsub
+}
+
+// TrySubscribe registers a wake-up channel for appID if both the global and
+// per-application active stream caps permit it. Returns (nil, nil, false) when
+// either cap would be exceeded.
+func (w *Watcher) TrySubscribe(appID ids.ApplicationID) (<-chan struct{}, func(), bool) {
+	return w.subscribe(appID, true)
+}
+
+func (w *Watcher) subscribe(appID ids.ApplicationID, enforceLimits bool) (<-chan struct{}, func(), bool) {
 	ch := make(chan struct{}, 1)
 	w.mu.Lock()
+	if enforceLimits {
+		maxGlobal := w.maxGlobal
+		if maxGlobal <= 0 {
+			maxGlobal = DefaultMaxWatchStreams
+		}
+		maxPerApp := w.maxPerApp
+		if maxPerApp <= 0 {
+			maxPerApp = DefaultMaxWatchStreamsPerApp
+		}
+		if w.totalSubs >= maxGlobal || len(w.subs[appID]) >= maxPerApp {
+			w.mu.Unlock()
+			return nil, nil, false
+		}
+	}
 	w.nextID++
 	id := w.nextID
 	m := w.subs[appID]
@@ -165,6 +256,7 @@ func (w *Watcher) Subscribe(appID ids.ApplicationID) (<-chan struct{}, func()) {
 		w.subs[appID] = m
 	}
 	m[id] = ch
+	w.totalSubs++
 	w.mu.Unlock()
 
 	var once sync.Once
@@ -172,15 +264,78 @@ func (w *Watcher) Subscribe(appID ids.ApplicationID) (<-chan struct{}, func()) {
 		once.Do(func() {
 			w.mu.Lock()
 			if m := w.subs[appID]; m != nil {
-				delete(m, id)
+				if _, existed := m[id]; existed {
+					delete(m, id)
+					w.totalSubs--
+				}
 				if len(m) == 0 {
 					delete(w.subs, appID)
+					delete(w.revs, appID)
 				}
 			}
 			w.mu.Unlock()
 		})
 	}
-	return ch, unsub
+	return ch, unsub, true
+}
+
+// CachedRevision returns the latest revision cached by the LISTEN loop for
+// appID, avoiding a per-subscriber DB query storm on NOTIFY.
+func (w *Watcher) CachedRevision(appID ids.ApplicationID) (string, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	rev, ok := w.revs[appID]
+	return rev, ok
+}
+
+func (w *Watcher) hasSubscribers(appID ids.ApplicationID) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.subs[appID]) > 0
+}
+
+func (w *Watcher) subscribedApps() []ids.ApplicationID {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	apps := make([]ids.ApplicationID, 0, len(w.subs))
+	for appID := range w.subs {
+		apps = append(apps, appID)
+	}
+	return apps
+}
+
+func (w *Watcher) refreshRevision(ctx context.Context, appID ids.ApplicationID) {
+	if w.q == nil || !w.hasSubscribers(appID) {
+		return
+	}
+	qCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	revVal, err := w.q.FeatureFlagRevisionGet(qCtx, appID)
+	rev := "0"
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		w.mu.Lock()
+		delete(w.revs, appID)
+		w.mu.Unlock()
+		return
+	}
+	if err == nil {
+		rev = strconv.FormatInt(revVal, 10)
+	}
+	w.mu.Lock()
+	if len(w.subs[appID]) > 0 {
+		w.revs[appID] = rev
+	}
+	w.mu.Unlock()
+}
+
+func (w *Watcher) refreshAllSubscribed(ctx context.Context) {
+	w.mu.Lock()
+	clear(w.revs)
+	w.mu.Unlock()
+	for _, appID := range w.subscribedApps() {
+		w.refreshRevision(ctx, appID)
+	}
 }
 
 // wake notifies every subscriber registered for appID.
@@ -229,6 +384,7 @@ func (w *Watcher) Run(ctx context.Context) {
 		err := w.listenOnce(ctx, func() {
 			backoff = time.Second
 			if connectedBefore {
+				w.refreshAllSubscribed(ctx)
 				w.wakeAll()
 			}
 			connectedBefore = true
@@ -281,7 +437,9 @@ func (w *Watcher) listenOnce(ctx context.Context, ready func()) error {
 			return err
 		}
 		if n.Payload != "" {
-			w.wake(ids.ApplicationID(n.Payload))
+			appID := ids.ApplicationID(n.Payload)
+			w.refreshRevision(ctx, appID)
+			w.wake(appID)
 		}
 	}
 }

@@ -173,7 +173,7 @@ func SyncFlags(repo *featureflag.Repository) usecaseop.Operation[SyncFlagsComman
 				Orphaned:        orphaned,
 				SyncedKeys:      syncedKeys,
 			}
-			return usecaseop.SaveAll(toSave, repo, event), nil
+			return usecaseop.SaveAll(toSave, repo.SyncPersister(), event), nil
 		},
 	}
 }

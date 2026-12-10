@@ -166,3 +166,67 @@ func TestClientOverrideSetAndDeleteWithOnBehalfOf(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "alice@acme.com", delOBO)
 }
+
+func TestWatchIdleTimeoutTerminatesStalledStream(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fl, _ := w.(http.Flusher)
+		_, _ = fmt.Fprint(w, "event: rev\ndata: {\"revision\":\"1\"}\n\n")
+		fl.Flush()
+		// Stall indefinitely until client closes/cancels.
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	fc := flags.New(client.New(srv.URL, client.WithToken("tok")))
+	fc.IdleTimeout = 80 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	var revs []string
+	start := time.Now()
+	err := fc.Watch(ctx, "orders", func(rev string) {
+		revs = append(revs, rev)
+	})
+	elapsed := time.Since(start)
+	assert.ErrorIs(t, err, flags.ErrWatchIdleTimeout)
+	assert.Equal(t, []string{"1"}, revs)
+	assert.Less(t, elapsed, time.Second)
+}
+
+func TestWatchIdleTimeoutResetsOnKeepalive(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fl, _ := w.(http.Flusher)
+		for range 4 {
+			_, _ = fmt.Fprint(w, ": keepalive\n\n")
+			fl.Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(35 * time.Millisecond):
+			}
+		}
+		_, _ = fmt.Fprint(w, "event: rev\ndata: {\"revision\":\"9\"}\n\n")
+		fl.Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	fc := flags.New(client.New(srv.URL, client.WithToken("tok")))
+	fc.IdleTimeout = 100 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	var got string
+	err := fc.Watch(ctx, "orders", func(rev string) {
+		got = rev
+		cancel()
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "9", got)
+}

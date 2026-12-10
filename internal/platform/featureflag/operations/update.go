@@ -117,7 +117,7 @@ func UpdateFlag(repo *featureflag.Repository) usecaseop.Operation[UpdateFlagComm
 					Version:         fl.Version,
 				}
 			}
-			return usecaseop.Save[featureflag.Flag, usecase.DomainEvent](fl, repo, ev), nil
+			return usecaseop.Save[featureflag.Flag, usecase.DomainEvent](fl, repo.RuntimeUpdater(), ev), nil
 		},
 	}
 }

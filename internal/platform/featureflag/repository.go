@@ -37,9 +37,31 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 // Pool returns the underlying pool (for snapshot watcher / tests).
 func (r *Repository) Pool() *pgxpool.Pool { return r.pool }
 
-// Overrides returns a usecasepgx.Persist[ClientOverride] backed by this repo.
+// Overrides returns a usecasepgx.Persist[ClientOverride] backed by this repo
+// for platform operators (optimistic concurrency on updates, unrestricted on locks).
 func (r *Repository) Overrides() *OverrideRepository {
 	return &OverrideRepository{r: r}
+}
+
+// DelegatedOverrides returns a usecasepgx.Persist[ClientOverride] that enforces
+// locked = FALSE in SQL so delegated callers cannot overwrite or delete a row
+// concurrently locked by a platform operator.
+func (r *Repository) DelegatedOverrides() *DelegatedOverrideRepository {
+	return &DelegatedOverrideRepository{r: r}
+}
+
+// SyncPersister returns a usecasepgx.Persist[Flag] that uses the metadata-only
+// sync upsert (ON CONFLICT (application_id, key) DO UPDATE), so code sync
+// structurally cannot clobber runtime state (killed, default_override, rules,
+// salt) and concurrent multi-replica boots converge idempotently.
+func (r *Repository) SyncPersister() *SyncRepository {
+	return &SyncRepository{r: r}
+}
+
+// RuntimeUpdater returns a usecasepgx.Persist[Flag] that updates only
+// operator-controlled runtime fields with optimistic concurrency on version.
+func (r *Repository) RuntimeUpdater() *RuntimeUpdateRepository {
+	return &RuntimeUpdateRepository{r: r}
 }
 
 // FindByID loads a single flag by ID, returning (nil, nil) when absent.
@@ -83,6 +105,18 @@ func (r *Repository) ListByApplication(ctx context.Context, appID ids.Applicatio
 	return rowsToFlags(rows)
 }
 
+// ListByApplications returns all flags belonging to any application in appIDs.
+func (r *Repository) ListByApplications(ctx context.Context, appIDs []ids.ApplicationID) ([]Flag, error) {
+	if len(appIDs) == 0 {
+		return []Flag{}, nil
+	}
+	rows, err := r.q.FeatureFlagListByApps(ctx, ids.Strings(appIDs))
+	if err != nil {
+		return nil, fmt.Errorf("feature_flags ListByApplications: %w", err)
+	}
+	return rowsToFlags(rows)
+}
+
 // FindOverride loads one client override by (flagID, clientID), returning (nil, nil) when absent.
 func (r *Repository) FindOverride(ctx context.Context, flagID ids.FeatureFlagID, clientID ids.ClientID) (*ClientOverride, error) {
 	res, err := r.q.FeatureFlagOverrideFindByFlagAndClient(ctx, dbq.FeatureFlagOverrideFindByFlagAndClientParams{
@@ -103,6 +137,85 @@ func (r *Repository) ListOverridesByFlag(ctx context.Context, flagID ids.Feature
 		return nil, fmt.Errorf("feature_flag_overrides ListByFlag: %w", err)
 	}
 	return rowsToOverrides(rows)
+}
+
+// ListOverridesByFlagWithClient returns all client overrides for flagID with
+// client identifier and name hydrated in a single joined query.
+func (r *Repository) ListOverridesByFlagWithClient(ctx context.Context, flagID ids.FeatureFlagID) ([]ClientOverride, error) {
+	rows, err := r.q.FeatureFlagOverrideListByFlagWithClient(ctx, flagID)
+	if err != nil {
+		return nil, fmt.Errorf("feature_flag_overrides ListByFlagWithClient: %w", err)
+	}
+	out := make([]ClientOverride, 0, len(rows))
+	for _, row := range rows {
+		o, err := overrideFromFields(row.ID, row.FlagID, row.ApplicationID, row.ClientID,
+			row.ClientIdentifier, row.ClientName, row.Value, row.SubRules, row.Locked,
+			row.Version, row.CreatedAt, row.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *o)
+	}
+	return out, nil
+}
+
+// ListEnabledOverridesByFlag returns overrides for flagID filtered to ACTIVE
+// clients enabled for the application in app_client_configs (matching
+// BuildSnapshot semantics), with client identifier and name hydrated.
+func (r *Repository) ListEnabledOverridesByFlag(ctx context.Context, flagID ids.FeatureFlagID) ([]ClientOverride, error) {
+	rows, err := r.q.FeatureFlagOverrideListEnabledByFlag(ctx, flagID)
+	if err != nil {
+		return nil, fmt.Errorf("feature_flag_overrides ListEnabledByFlag: %w", err)
+	}
+	out := make([]ClientOverride, 0, len(rows))
+	for _, row := range rows {
+		o, err := overrideFromFields(row.ID, row.FlagID, row.ApplicationID, row.ClientID,
+			row.ClientIdentifier, row.ClientName, row.Value, row.SubRules, row.Locked,
+			row.Version, row.CreatedAt, row.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *o)
+	}
+	return out, nil
+}
+
+// CountOverridesAll returns per-flag override counts across all applications.
+func (r *Repository) CountOverridesAll(ctx context.Context) (map[ids.FeatureFlagID]int, error) {
+	rows, err := r.q.FeatureFlagOverrideCountsAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("feature_flag_overrides CountAll: %w", err)
+	}
+	out := make(map[ids.FeatureFlagID]int, len(rows))
+	for _, row := range rows {
+		out[row.FlagID] = int(row.OverrideCount)
+	}
+	return out, nil
+}
+
+// CountOverridesByApplication returns per-flag override counts for one application.
+func (r *Repository) CountOverridesByApplication(ctx context.Context, appID ids.ApplicationID) (map[ids.FeatureFlagID]int, error) {
+	rows, err := r.q.FeatureFlagOverrideCountsByApp(ctx, appID)
+	if err != nil {
+		return nil, fmt.Errorf("feature_flag_overrides CountByApplication: %w", err)
+	}
+	out := make(map[ids.FeatureFlagID]int, len(rows))
+	for _, row := range rows {
+		out[row.FlagID] = int(row.OverrideCount)
+	}
+	return out, nil
+}
+
+// IsClientActive reports whether clientID exists in tnt_clients with status 'ACTIVE'.
+func (r *Repository) IsClientActive(ctx context.Context, clientID ids.ClientID) (bool, error) {
+	status, err := r.q.FeatureFlagClientStatusGet(ctx, clientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("feature_flags IsClientActive: %w", err)
+	}
+	return status == "ACTIVE", nil
 }
 
 // ListOverridesByApplication returns all client overrides across an application.
@@ -164,21 +277,109 @@ func (r *Repository) Delete(ctx context.Context, f *Flag, tx *usecasepgx.DbTx) e
 	return bumpRevisionAndNotify(ctx, q, f.ApplicationID)
 }
 
-// OverrideRepository implements usecasepgx.Persist[ClientOverride].
+// SyncRepository implements usecasepgx.Persist[Flag] for code sync using the
+// metadata-only ON CONFLICT (application_id, key) upsert so concurrent syncs
+// converge idempotently and never overwrite runtime state.
+type SyncRepository struct {
+	r *Repository
+}
+
+// Persist upserts code-declared flag metadata only, bumps revision, and notifies.
+func (sr *SyncRepository) Persist(ctx context.Context, f *Flag, tx *usecasepgx.DbTx) error {
+	q := sr.r.q.WithTx(tx.Inner())
+	up, err := flagUpsertParams(f)
+	if err != nil {
+		return err
+	}
+	rows, err := q.FeatureFlagSyncUpsert(ctx, dbq.FeatureFlagSyncUpsertParams(up))
+	if err != nil {
+		return fmt.Errorf("feature_flags sync persist: %w", err)
+	}
+	if rows == 0 {
+		return usecase.BusinessRule("FLAG_VALUE_TYPE_IMMUTABLE",
+			fmt.Sprintf("flag %q already exists with a different valueType", f.Key))
+	}
+	return bumpRevisionAndNotify(ctx, q, f.ApplicationID)
+}
+
+// Delete delegates to Repository.Delete.
+func (sr *SyncRepository) Delete(ctx context.Context, f *Flag, tx *usecasepgx.DbTx) error {
+	return sr.r.Delete(ctx, f, tx)
+}
+
+// RuntimeUpdateRepository implements usecasepgx.Persist[Flag] for operator
+// runtime mutations with optimistic concurrency on version.
+type RuntimeUpdateRepository struct {
+	r *Repository
+}
+
+// Persist updates only runtime columns guarded by WHERE id = $1 AND version = expected.
+func (ur *RuntimeUpdateRepository) Persist(ctx context.Context, f *Flag, tx *usecasepgx.DbTx) error {
+	q := ur.r.q.WithTx(tx.Inner())
+	up, err := flagUpsertParams(f)
+	if err != nil {
+		return err
+	}
+	rows, err := q.FeatureFlagUpdateRuntime(ctx, dbq.FeatureFlagUpdateRuntimeParams{
+		ID:              up.ID,
+		Killed:          up.Killed,
+		DefaultOverride: up.DefaultOverride,
+		Rules:           up.Rules,
+		Salt:            up.Salt,
+		Version:         up.Version,
+		UpdatedAt:       up.UpdatedAt,
+		Version_2:       up.Version - 1,
+	})
+	if err != nil {
+		return fmt.Errorf("feature_flags runtime update: %w", err)
+	}
+	if rows == 0 {
+		return usecase.Conflict("FEATURE_FLAG_VERSION_CONFLICT",
+			"Feature flag was modified concurrently; please retry")
+	}
+	return bumpRevisionAndNotify(ctx, q, f.ApplicationID)
+}
+
+// Delete delegates to Repository.Delete.
+func (ur *RuntimeUpdateRepository) Delete(ctx context.Context, f *Flag, tx *usecasepgx.DbTx) error {
+	return ur.r.Delete(ctx, f, tx)
+}
+
+// OverrideRepository implements usecasepgx.Persist[ClientOverride] for platform operators.
 type OverrideRepository struct {
 	r *Repository
 }
 
-// Persist upserts a client override, bumps the application's revision, and
-// notifies fc_flags_changed inside tx.
+// Persist upserts a client override (with optimistic concurrency when updating
+// an existing row), bumps the application's revision, and notifies
+// fc_flags_changed inside tx.
 func (or *OverrideRepository) Persist(ctx context.Context, o *ClientOverride, tx *usecasepgx.DbTx) error {
 	q := or.r.q.WithTx(tx.Inner())
 	params, err := overrideUpsertParams(o)
 	if err != nil {
 		return err
 	}
-	if err := q.FeatureFlagOverrideUpsert(ctx, params); err != nil {
-		return fmt.Errorf("feature_flag_overrides persist: %w", err)
+	if o.Version > 1 {
+		rows, err := q.FeatureFlagOverrideUpdateOptimistic(ctx, dbq.FeatureFlagOverrideUpdateOptimisticParams{
+			ID:        params.ID,
+			Value:     params.Value,
+			SubRules:  params.SubRules,
+			Locked:    params.Locked,
+			Version:   params.Version,
+			UpdatedAt: params.UpdatedAt,
+			Version_2: params.Version - 1,
+		})
+		if err != nil {
+			return fmt.Errorf("feature_flag_overrides persist: %w", err)
+		}
+		if rows == 0 {
+			return usecase.Conflict("CLIENT_OVERRIDE_VERSION_CONFLICT",
+				"Client override was modified concurrently; please retry")
+		}
+	} else {
+		if err := q.FeatureFlagOverrideUpsert(ctx, params); err != nil {
+			return fmt.Errorf("feature_flag_overrides persist: %w", err)
+		}
 	}
 	return bumpRevisionAndNotify(ctx, q, o.ApplicationID)
 }
@@ -189,6 +390,65 @@ func (or *OverrideRepository) Delete(ctx context.Context, o *ClientOverride, tx 
 	q := or.r.q.WithTx(tx.Inner())
 	if err := q.FeatureFlagOverrideDelete(ctx, o.ID); err != nil {
 		return fmt.Errorf("feature_flag_overrides delete: %w", err)
+	}
+	return bumpRevisionAndNotify(ctx, q, o.ApplicationID)
+}
+
+// DelegatedOverrideRepository implements usecasepgx.Persist[ClientOverride] for
+// non-operator callers, structurally preventing overwrites or deletes of rows
+// that are concurrently locked (locked = TRUE).
+type DelegatedOverrideRepository struct {
+	r *Repository
+}
+
+// Persist inserts an unlocked override or updates an existing unlocked override.
+// If the row was concurrently locked by an operator, returns 403 FLAG_LOCKED.
+func (dor *DelegatedOverrideRepository) Persist(ctx context.Context, o *ClientOverride, tx *usecasepgx.DbTx) error {
+	q := dor.r.q.WithTx(tx.Inner())
+	params, err := overrideUpsertParams(o)
+	if err != nil {
+		return err
+	}
+	rows, err := q.FeatureFlagOverrideUpsertUnlocked(ctx, dbq.FeatureFlagOverrideUpsertUnlockedParams{
+		ID:            params.ID,
+		FlagID:        params.FlagID,
+		ApplicationID: params.ApplicationID,
+		ClientID:      params.ClientID,
+		Value:         params.Value,
+		SubRules:      params.SubRules,
+		Version:       params.Version,
+		CreatedAt:     params.CreatedAt,
+		UpdatedAt:     params.UpdatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("feature_flag_overrides delegated persist: %w", err)
+	}
+	if rows == 0 {
+		return usecase.Authorization("FLAG_LOCKED", "Client override is locked by a platform operator")
+	}
+	return bumpRevisionAndNotify(ctx, q, o.ApplicationID)
+}
+
+// Delete removes an unlocked client override. If the row was concurrently
+// locked by an operator, returns 403 FLAG_LOCKED.
+func (dor *DelegatedOverrideRepository) Delete(ctx context.Context, o *ClientOverride, tx *usecasepgx.DbTx) error {
+	q := dor.r.q.WithTx(tx.Inner())
+	rows, err := q.FeatureFlagOverrideDeleteUnlocked(ctx, o.ID)
+	if err != nil {
+		return fmt.Errorf("feature_flag_overrides delegated delete: %w", err)
+	}
+	if rows == 0 {
+		cur, findErr := q.FeatureFlagOverrideFindByID(ctx, o.ID)
+		if errors.Is(findErr, pgx.ErrNoRows) {
+			return usecase.NotFound("CLIENT_OVERRIDE_NOT_FOUND", "Client override not found")
+		}
+		if findErr != nil {
+			return fmt.Errorf("feature_flag_overrides delegated delete recheck: %w", findErr)
+		}
+		if cur.Locked {
+			return usecase.Authorization("FLAG_LOCKED", "Client override is locked by a platform operator")
+		}
+		return usecase.Conflict("CLIENT_OVERRIDE_CONFLICT", "Client override was modified concurrently")
 	}
 	return bumpRevisionAndNotify(ctx, q, o.ApplicationID)
 }
@@ -308,29 +568,46 @@ func rowsToOverrides(rows []dbq.FfgClientOverride) ([]ClientOverride, error) {
 }
 
 func rowToOverride(row dbq.FfgClientOverride) (*ClientOverride, error) {
-	val, err := decodeOptionalFlagValue(row.Value)
+	return overrideFromFields(row.ID, row.FlagID, row.ApplicationID, row.ClientID,
+		"", "", row.Value, row.SubRules, row.Locked, row.Version, row.CreatedAt, row.UpdatedAt)
+}
+
+func overrideFromFields(
+	id ids.FeatureFlagOverrideID,
+	flagID ids.FeatureFlagID,
+	appID ids.ApplicationID,
+	clientID ids.ClientID,
+	clientIdent, clientName string,
+	rawVal, rawSubRules json.RawMessage,
+	locked bool,
+	version int64,
+	createdAt, updatedAt time.Time,
+) (*ClientOverride, error) {
+	val, err := decodeOptionalFlagValue(rawVal)
 	if err != nil {
-		slog.Error("feature flag override has corrupt value", "id", row.ID, "err", err)
+		slog.Error("feature flag override has corrupt value", "id", id, "err", err)
 		return nil, usecase.Internal("CORRUPT_FEATURE_FLAG_OVERRIDE_VALUE",
-			fmt.Sprintf("feature flag override %s has corrupt value", row.ID), err)
+			fmt.Sprintf("feature flag override %s has corrupt value", id), err)
 	}
-	subRules, err := decodeRules(row.SubRules)
+	subRules, err := decodeRules(rawSubRules)
 	if err != nil {
-		slog.Error("feature flag override has corrupt sub_rules", "id", row.ID, "err", err)
+		slog.Error("feature flag override has corrupt sub_rules", "id", id, "err", err)
 		return nil, usecase.Internal("CORRUPT_FEATURE_FLAG_OVERRIDE_SUB_RULES",
-			fmt.Sprintf("feature flag override %s has corrupt sub_rules", row.ID), err)
+			fmt.Sprintf("feature flag override %s has corrupt sub_rules", id), err)
 	}
 	return &ClientOverride{
-		ID:            row.ID,
-		FlagID:        row.FlagID,
-		ApplicationID: row.ApplicationID,
-		ClientID:      row.ClientID,
-		Value:         val,
-		SubRules:      subRules,
-		Locked:        row.Locked,
-		Version:       row.Version,
-		CreatedAt:     row.CreatedAt,
-		UpdatedAt:     row.UpdatedAt,
+		ID:               id,
+		FlagID:           flagID,
+		ApplicationID:    appID,
+		ClientID:         clientID,
+		ClientIdentifier: clientIdent,
+		ClientName:       clientName,
+		Value:            val,
+		SubRules:         subRules,
+		Locked:           locked,
+		Version:          version,
+		CreatedAt:        createdAt,
+		UpdatedAt:        updatedAt,
 	}, nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httpcompat"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/jsontime"
 	"github.com/flowcatalyst/go-sdk/usecase"
@@ -30,6 +32,10 @@ const tag = "feature-flags"
 
 // DefaultWatchKeepalive is the SSE keepalive / recheck interval on /flags/watch.
 const DefaultWatchKeepalive = 25 * time.Second
+
+// DefaultWatchWriteTimeout bounds each SSE frame write/flush so stalled TCP
+// clients fail fast instead of holding goroutines indefinitely.
+const DefaultWatchWriteTimeout = 10 * time.Second
 
 // ApplicationLookup narrows the application repository dependency.
 type ApplicationLookup interface {
@@ -60,6 +66,55 @@ type State struct {
 	UoW           *usecasepgx.UnitOfWork
 	// KeepaliveInterval overrides DefaultWatchKeepalive in tests.
 	KeepaliveInterval time.Duration
+	// WriteTimeout overrides DefaultWatchWriteTimeout in tests.
+	WriteTimeout time.Duration
+	// MaxWatchStreams caps total concurrent SSE /flags/watch streams across all apps
+	// (defaults to featureflag.DefaultMaxWatchStreams = 1000).
+	MaxWatchStreams int
+	// MaxWatchStreamsPerApp caps concurrent SSE /flags/watch streams for one app
+	// (defaults to featureflag.DefaultMaxWatchStreamsPerApp = 100).
+	MaxWatchStreamsPerApp int
+
+	watchMu     sync.Mutex
+	watchTotal  int
+	watchPerApp map[ids.ApplicationID]int
+}
+
+func (s *State) acquireWatchSlot(appID ids.ApplicationID) (func(), bool) {
+	maxGlobal := s.MaxWatchStreams
+	if maxGlobal <= 0 {
+		maxGlobal = featureflag.DefaultMaxWatchStreams
+	}
+	maxPerApp := s.MaxWatchStreamsPerApp
+	if maxPerApp <= 0 {
+		maxPerApp = featureflag.DefaultMaxWatchStreamsPerApp
+	}
+
+	s.watchMu.Lock()
+	if s.watchTotal >= maxGlobal || s.watchPerApp[appID] >= maxPerApp {
+		s.watchMu.Unlock()
+		return nil, false
+	}
+	if s.watchPerApp == nil {
+		s.watchPerApp = make(map[ids.ApplicationID]int)
+	}
+	s.watchTotal++
+	s.watchPerApp[appID]++
+	s.watchMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.watchMu.Lock()
+			s.watchTotal--
+			if s.watchPerApp[appID] <= 1 {
+				delete(s.watchPerApp, appID)
+			} else {
+				s.watchPerApp[appID]--
+			}
+			s.watchMu.Unlock()
+		})
+	}, true
 }
 
 // Register mounts all feature-flag API endpoints on api.
@@ -229,16 +284,30 @@ func (s *State) watchFlags(ctx context.Context, in *watchInput) (*huma.StreamRes
 		return nil, err
 	}
 
+	releaseSlot, ok := s.acquireWatchSlot(app.ID)
+	if !ok {
+		return nil, httpcompat.NewStatusError(http.StatusTooManyRequests, "TOO_MANY_STREAMS",
+			"Too many concurrent feature-flag watch streams")
+	}
+
 	keepalive := s.KeepaliveInterval
 	if keepalive <= 0 {
 		keepalive = DefaultWatchKeepalive
 	}
+	writeTimeout := s.WriteTimeout
+	if writeTimeout <= 0 {
+		writeTimeout = DefaultWatchWriteTimeout
+	}
 
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+		defer releaseSlot()
+
 		streamCtx := hctx.Context()
 		bw := hctx.BodyWriter()
+		var rc *http.ResponseController
 		if rw, ok := bw.(http.ResponseWriter); ok {
-			_ = http.NewResponseController(rw).SetWriteDeadline(time.Time{})
+			rc = http.NewResponseController(rw)
+			_ = rc.SetWriteDeadline(time.Time{})
 		}
 		flusher, _ := bw.(http.Flusher)
 
@@ -255,17 +324,25 @@ func (s *State) watchFlags(ctx context.Context, in *watchInput) (*huma.StreamRes
 			defer unsub()
 		}
 
-		writeRev := func(rev string) bool {
-			payload, _ := json.Marshal(struct {
-				Revision string `json:"revision"`
-			}{Revision: rev})
-			if _, err := fmt.Fprintf(bw, "event: rev\ndata: %s\n\n", payload); err != nil {
+		writeChunk := func(frame string) bool {
+			if rc != nil {
+				_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+				defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+			}
+			if _, err := fmt.Fprint(bw, frame); err != nil {
 				return false
 			}
 			if flusher != nil {
 				flusher.Flush()
 			}
 			return true
+		}
+
+		writeRev := func(rev string) bool {
+			payload, _ := json.Marshal(struct {
+				Revision string `json:"revision"`
+			}{Revision: rev})
+			return writeChunk(fmt.Sprintf("event: rev\ndata: %s\n\n", payload))
 		}
 
 		lastRev, err := s.Repo.CurrentRevision(streamCtx, app.ID)
@@ -284,9 +361,18 @@ func (s *State) watchFlags(ctx context.Context, in *watchInput) (*huma.StreamRes
 			case <-streamCtx.Done(): // client disconnected or server shutting down
 				return
 			case <-wake: // NOTIFY fc_flags_changed for this application
-				rev, err := s.Repo.CurrentRevision(streamCtx, app.ID)
-				if err != nil {
-					continue
+				var rev string
+				if s.Watcher != nil {
+					if cached, ok := s.Watcher.CachedRevision(app.ID); ok {
+						rev = cached
+					}
+				}
+				if rev == "" {
+					var err error
+					rev, err = s.Repo.CurrentRevision(streamCtx, app.ID)
+					if err != nil {
+						continue
+					}
 				}
 				if rev != lastRev {
 					if !writeRev(rev) {
@@ -303,11 +389,8 @@ func (s *State) watchFlags(ctx context.Context, in *watchInput) (*huma.StreamRes
 					lastRev = rev
 					continue
 				}
-				if _, err := fmt.Fprint(bw, ": keepalive\n\n"); err != nil {
+				if !writeChunk(": keepalive\n\n") {
 					return
-				}
-				if flusher != nil {
-					flusher.Flush()
 				}
 			}
 		}
@@ -339,6 +422,9 @@ func (s *State) setClientOverride(ctx context.Context, in *setClientOverrideInpu
 	}
 	clt, err := s.resolveClient(ctx, in.ClientID)
 	if err != nil {
+		if !auth.IsFeatureFlagOperator(ac) && httperror.IsNotFound(err) {
+			return nil, usecase.Authorization("CLIENT_NOT_ENABLED_FOR_APPLICATION", "Client is not active and enabled for this application")
+		}
 		return nil, err
 	}
 	cmd := operations.SetClientOverrideCommand{
@@ -399,6 +485,9 @@ func (s *State) deleteClientOverride(ctx context.Context, in *deleteClientOverri
 	}
 	clt, err := s.resolveClient(ctx, in.ClientID)
 	if err != nil {
+		if !auth.IsFeatureFlagOperator(ac) && httperror.IsNotFound(err) {
+			return nil, usecase.Authorization("CLIENT_NOT_ENABLED_FOR_APPLICATION", "Client is not active and enabled for this application")
+		}
 		return nil, err
 	}
 	cmd := operations.DeleteClientOverrideCommand{
@@ -448,34 +537,26 @@ func (s *State) listAll(ctx context.Context, in *listAllInput) (*apicommon.Out[F
 		return &apicommon.Out[FlagListResponse]{Body: FlagListResponse{Items: []FlagSummaryResponse{}}}, nil
 	}
 
-	var flags []featureflag.Flag
+	var (
+		flags    []featureflag.Flag
+		ovCounts map[ids.FeatureFlagID]int
+	)
 	if filterAppID != "" {
 		if ac.IsApplicationScoped() && !ac.CanAccessApplication(string(filterAppID)) {
 			return nil, httperror.Forbidden("Not authorised for application '" + in.ApplicationCode + "'")
 		}
 		flags, err = s.Repo.ListByApplication(ctx, filterAppID)
+		if err == nil {
+			ovCounts, err = s.Repo.CountOverridesByApplication(ctx, filterAppID)
+		}
 	} else {
 		flags, err = s.Repo.ListAll(ctx)
+		if err == nil {
+			ovCounts, err = s.Repo.CountOverridesAll(ctx)
+		}
 	}
 	if err != nil {
 		return nil, usecase.Internal("REPO", "list feature flags failed", err)
-	}
-
-	// Count overrides per flag by application.
-	ovCounts := make(map[ids.FeatureFlagID]int)
-	seenApps := make(map[ids.ApplicationID]bool)
-	for _, f := range flags {
-		if seenApps[f.ApplicationID] {
-			continue
-		}
-		seenApps[f.ApplicationID] = true
-		ovs, err := s.Repo.ListOverridesByApplication(ctx, f.ApplicationID)
-		if err != nil {
-			return nil, usecase.Internal("REPO", "list feature flag overrides failed", err)
-		}
-		for _, o := range ovs {
-			ovCounts[o.FlagID]++
-		}
 	}
 
 	now := time.Now().UTC()
@@ -525,13 +606,9 @@ func (s *State) listByApp(ctx context.Context, in *listByAppInput) (*apicommon.O
 	if err != nil {
 		return nil, usecase.Internal("REPO", "list feature flags failed", err)
 	}
-	ovs, err := s.Repo.ListOverridesByApplication(ctx, app.ID)
+	ovCounts, err := s.Repo.CountOverridesByApplication(ctx, app.ID)
 	if err != nil {
-		return nil, usecase.Internal("REPO", "list overrides failed", err)
-	}
-	ovCounts := make(map[ids.FeatureFlagID]int, len(flags))
-	for _, o := range ovs {
-		ovCounts[o.FlagID]++
+		return nil, usecase.Internal("REPO", "count overrides failed", err)
 	}
 	rev, err := s.Repo.CurrentRevision(ctx, app.ID)
 	if err != nil {
@@ -673,11 +750,24 @@ func (s *State) listByClient(ctx context.Context, in *listByClientInput) (*apico
 		return nil, usecase.Internal("REPO", "list client overrides failed", err)
 	}
 	ovByFlag := make(map[ids.FeatureFlagID]featureflag.ClientOverride, len(ovs))
+	relevantApps := make(map[ids.ApplicationID]bool, len(enabledApps)+len(ovs))
+	for appID := range enabledApps {
+		relevantApps[appID] = true
+	}
 	for _, o := range ovs {
 		ovByFlag[o.FlagID] = o
+		relevantApps[o.ApplicationID] = true
 	}
 
-	allFlags, err := s.Repo.ListAll(ctx)
+	appIDs := make([]ids.ApplicationID, 0, len(relevantApps))
+	for appID := range relevantApps {
+		if ac.IsApplicationScoped() && !ac.CanAccessApplication(string(appID)) {
+			continue
+		}
+		appIDs = append(appIDs, appID)
+	}
+
+	allFlags, err := s.Repo.ListByApplications(ctx, appIDs)
 	if err != nil {
 		return nil, usecase.Internal("REPO", "list feature flags failed", err)
 	}
@@ -777,19 +867,13 @@ func (s *State) loadFlagDetail(ctx context.Context, app *application.Application
 	if fl == nil {
 		return nil, httperror.NotFound("FeatureFlag", key)
 	}
-	ovs, err := s.Repo.ListOverridesByFlag(ctx, fl.ID)
+	ovs, err := s.Repo.ListOverridesByFlagWithClient(ctx, fl.ID)
 	if err != nil {
 		return nil, usecase.Internal("REPO", "list client overrides failed", err)
 	}
 	ovDTOs := make([]ClientOverrideResponse, 0, len(ovs))
 	for _, o := range ovs {
-		var ident, name string
-		if s.Clients != nil {
-			if c, err := s.Clients.FindByID(ctx, string(o.ClientID)); err == nil && c != nil {
-				ident, name = c.Identifier, c.Name
-			}
-		}
-		ovDTOs = append(ovDTOs, overrideToDTO(o, ident, name))
+		ovDTOs = append(ovDTOs, overrideToDTO(o, o.ClientIdentifier, o.ClientName))
 	}
 	now := time.Now().UTC()
 	return &FlagDetailResponse{

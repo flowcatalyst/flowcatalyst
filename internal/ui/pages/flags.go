@@ -39,6 +39,21 @@ const (
 	flagDefaultFormID = "flag-default-form"
 )
 
+// Optional optimized store interfaces implemented by *featureflag.Repository.
+// FeatureFlagsPage uses them when available and falls back to FeatureFlagStore
+// methods for lightweight test stubs.
+type flagOverrideCounter interface {
+	CountOverridesAll(ctx context.Context) (map[ids.FeatureFlagID]int, error)
+}
+
+type flagAppsBatchLister interface {
+	ListByApplications(ctx context.Context, appIDs []ids.ApplicationID) ([]featureflag.Flag, error)
+}
+
+type flagEnabledOverridesLister interface {
+	ListEnabledOverridesByFlag(ctx context.Context, flagID ids.FeatureFlagID) ([]featureflag.ClientOverride, error)
+}
+
 // FeatureFlagsPage serves /ui/flags and /ui/flags/{appCode}/{key} directly
 // in-process against the featureflag repository and operations (no HTTP
 // self-calls). It also implements ClientFlagsReader and AppFlagsReader so the
@@ -193,19 +208,27 @@ func (h *FeatureFlagsPage) buildListView(ctx context.Context, ac *auth.AuthConte
 		return flagsListView{}, usecase.Internal("REPO", "list feature flags failed", err)
 	}
 
-	ovCounts := make(map[ids.FeatureFlagID]int)
-	seenApps := make(map[ids.ApplicationID]bool)
-	for _, f := range flags {
-		if _, ok := appByID[f.ApplicationID]; !ok || seenApps[f.ApplicationID] {
-			continue
-		}
-		seenApps[f.ApplicationID] = true
-		ovs, err := h.Store.ListOverridesByApplication(ctx, f.ApplicationID)
+	var ovCounts map[ids.FeatureFlagID]int
+	if counter, ok := h.Store.(flagOverrideCounter); ok {
+		ovCounts, err = counter.CountOverridesAll(ctx)
 		if err != nil {
-			return flagsListView{}, usecase.Internal("REPO", "list overrides failed", err)
+			return flagsListView{}, usecase.Internal("REPO", "count overrides failed", err)
 		}
-		for _, o := range ovs {
-			ovCounts[o.FlagID]++
+	} else {
+		ovCounts = make(map[ids.FeatureFlagID]int)
+		seenApps := make(map[ids.ApplicationID]bool)
+		for _, f := range flags {
+			if _, ok := appByID[f.ApplicationID]; !ok || seenApps[f.ApplicationID] {
+				continue
+			}
+			seenApps[f.ApplicationID] = true
+			ovs, err := h.Store.ListOverridesByApplication(ctx, f.ApplicationID)
+			if err != nil {
+				return flagsListView{}, usecase.Internal("REPO", "list overrides failed", err)
+			}
+			for _, o := range ovs {
+				ovCounts[o.FlagID]++
+			}
 		}
 	}
 
@@ -619,9 +642,9 @@ func (h *FeatureFlagsPage) saveClientOverride(w http.ResponseWriter, r *http.Req
 		h.Shell.Fail(w, r, err)
 		return
 	}
-	clientID := strings.TrimSpace(r.FormValue("clientId"))
-	if clientID == "" {
-		h.respondDetailError(w, r, ac, app, fl, usecase.Validation("CLIENT_REQUIRED", "Select a client"))
+	clientID, err := h.validateClientID(ctx, strings.TrimSpace(r.FormValue("clientId")))
+	if err != nil {
+		h.respondDetailError(w, r, ac, app, fl, err)
 		return
 	}
 	locked := r.FormValue("locked") == "true" || r.FormValue("locked") == "on"
@@ -629,7 +652,7 @@ func (h *FeatureFlagsPage) saveClientOverride(w http.ResponseWriter, r *http.Req
 		ApplicationID:   app.ID,
 		ApplicationCode: app.Code,
 		Key:             fl.Key,
-		ClientID:        ids.ClientID(clientID),
+		ClientID:        clientID,
 		Locked:          &locked,
 	}
 	rawVal := strings.TrimSpace(r.FormValue("value"))
@@ -673,13 +696,17 @@ func (h *FeatureFlagsPage) toggleClientLock(w http.ResponseWriter, r *http.Reque
 		h.Shell.Fail(w, r, err)
 		return
 	}
-	clientID := chi.URLParam(r, "clientId")
+	clientID, err := h.validateClientID(ctx, strings.TrimSpace(chi.URLParam(r, "clientId")))
+	if err != nil {
+		h.respondDetailError(w, r, ac, app, fl, err)
+		return
+	}
 	locked := r.FormValue("locked") == "true"
 	if err := h.Ops.SetClientOverride(ctx, flagops.SetClientOverrideCommand{
 		ApplicationID:   app.ID,
 		ApplicationCode: app.Code,
 		Key:             fl.Key,
-		ClientID:        ids.ClientID(clientID),
+		ClientID:        clientID,
 		Locked:          &locked,
 	}); err != nil {
 		h.respondDetailError(w, r, ac, app, fl, err)
@@ -700,12 +727,16 @@ func (h *FeatureFlagsPage) deleteClientOverride(w http.ResponseWriter, r *http.R
 		h.Shell.Fail(w, r, err)
 		return
 	}
-	clientID := chi.URLParam(r, "clientId")
+	clientID, err := h.validateClientID(ctx, strings.TrimSpace(chi.URLParam(r, "clientId")))
+	if err != nil {
+		h.respondDetailError(w, r, ac, app, fl, err)
+		return
+	}
 	if err := h.Ops.DeleteClientOverride(ctx, flagops.DeleteClientOverrideCommand{
 		ApplicationID:   app.ID,
 		ApplicationCode: app.Code,
 		Key:             fl.Key,
-		ClientID:        ids.ClientID(clientID),
+		ClientID:        clientID,
 	}); err != nil {
 		h.respondDetailError(w, r, ac, app, fl, err)
 		return
@@ -754,18 +785,10 @@ func (h *FeatureFlagsPage) simulate(w http.ResponseWriter, r *http.Request) {
 		h.Shell.Fail(w, r, err)
 		return
 	}
-	ovs, err := h.Store.ListOverridesByFlag(ctx, fl.ID)
+	ovs, err := h.loadEnabledOverridesForSim(ctx, app.ID, fl.ID)
 	if err != nil {
 		h.Shell.Fail(w, r, usecase.Internal("REPO", "list overrides failed", err))
 		return
-	}
-	// Attach clientIdentifier so simulating by client slug matches snapshot behavior.
-	if h.Clients != nil {
-		for i := range ovs {
-			if c, err := h.Clients.FindByID(ctx, string(ovs[i].ClientID)); err == nil && c != nil {
-				ovs[i].ClientIdentifier = c.Identifier
-			}
-		}
 	}
 
 	simIn := flagSimInput{
@@ -857,10 +880,28 @@ func (h *FeatureFlagsPage) ListForClient(ctx context.Context, ac *auth.AuthConte
 		return nil, err
 	}
 	ovByFlag := make(map[ids.FeatureFlagID]featureflag.ClientOverride, len(ovs))
+	relevantApps := make(map[ids.ApplicationID]bool, len(enabledApps)+len(ovs))
+	for appID := range enabledApps {
+		relevantApps[appID] = true
+	}
 	for _, o := range ovs {
 		ovByFlag[o.FlagID] = o
+		relevantApps[o.ApplicationID] = true
 	}
-	flags, err := h.Store.ListAll(ctx)
+
+	var flags []featureflag.Flag
+	if batchLister, ok := h.Store.(flagAppsBatchLister); ok {
+		appIDs := make([]ids.ApplicationID, 0, len(relevantApps))
+		for appID := range relevantApps {
+			if ac.IsApplicationScoped() && !ac.CanAccessApplication(string(appID)) {
+				continue
+			}
+			appIDs = append(appIDs, appID)
+		}
+		flags, err = batchLister.ListByApplications(ctx, appIDs)
+	} else {
+		flags, err = h.Store.ListAll(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -930,6 +971,83 @@ func (h *FeatureFlagsPage) ListForApplication(ctx context.Context, ac *auth.Auth
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+
+func (h *FeatureFlagsPage) validateClientID(ctx context.Context, raw string) (ids.ClientID, error) {
+	if raw == "" {
+		return "", usecase.Validation("CLIENT_REQUIRED", "Select a client")
+	}
+	cid, err := ids.ParseClientID(raw)
+	if err != nil {
+		return "", usecase.Validation("INVALID_CLIENT_ID", "Invalid client ID")
+	}
+	if h.Clients != nil {
+		clt, err := h.Clients.FindByID(ctx, string(cid))
+		if err != nil {
+			return "", usecase.Internal("REPO", "find client failed", err)
+		}
+		if clt == nil {
+			return "", usecase.NotFound("CLIENT_NOT_FOUND", "Client not found")
+		}
+	}
+	return cid, nil
+}
+
+func (h *FeatureFlagsPage) loadEnabledOverridesForSim(ctx context.Context, appID ids.ApplicationID, flagID ids.FeatureFlagID) ([]featureflag.ClientOverride, error) {
+	if lister, ok := h.Store.(flagEnabledOverridesLister); ok {
+		return lister.ListEnabledOverridesByFlag(ctx, flagID)
+	}
+	rawOvs, err := h.Store.ListOverridesByFlag(ctx, flagID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rawOvs) == 0 {
+		return rawOvs, nil
+	}
+
+	var activeClients map[ids.ClientID]client.Client
+	if h.Clients != nil {
+		allClients, err := h.Clients.FindAll(ctx)
+		if err != nil {
+			return nil, err
+		}
+		activeClients = make(map[ids.ClientID]client.Client, len(allClients))
+		for _, c := range allClients {
+			if c.Status == client.StatusActive {
+				activeClients[c.ID] = c
+			}
+		}
+	}
+
+	filtered := make([]featureflag.ClientOverride, 0, len(rawOvs))
+	for _, o := range rawOvs {
+		if activeClients != nil {
+			c, ok := activeClients[o.ClientID]
+			if !ok {
+				continue // exclude unknown or non-ACTIVE clients (matching BuildSnapshot)
+			}
+			o.ClientIdentifier = c.Identifier
+			o.ClientName = c.Name
+		}
+		if h.Configs != nil {
+			cfgs, err := h.Configs.FindByClient(ctx, string(o.ClientID))
+			if err != nil {
+				return nil, err
+			}
+			enabled := false
+			for _, cfg := range cfgs {
+				if cfg.ApplicationID == appID && cfg.Enabled {
+					enabled = true
+					break
+				}
+			}
+			if !enabled {
+				continue // exclude clients disabled for this application (matching BuildSnapshot)
+			}
+		}
+		filtered = append(filtered, o)
+	}
+	return filtered, nil
+}
 
 func (h *FeatureFlagsPage) loadFlag(ctx context.Context, ac *auth.AuthContext, appCode, key string) (*application.Application, *featureflag.Flag, error) {
 	app, err := h.Apps.FindByCode(ctx, appCode)

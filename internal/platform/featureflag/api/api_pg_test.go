@@ -229,4 +229,27 @@ func TestEndToEndSyncSnapshotETagWatchAndOverrides(t *testing.T) {
 			assert.Equal(t, "KILLED", it.EffectiveReason)
 		}
 	}
+
+	// Non-operator client enumeration protection: unknown client returns the same
+	// 403 CLIENT_NOT_ENABLED_FOR_APPLICATION as an existing unenabled client.
+	unenabledCltID := ids.NewClientID()
+	_, err = pool.Exec(ctx, `INSERT INTO tnt_clients (id, name, identifier, status) VALUES ($1, 'Other Co', 'ff-e2e-other', 'ACTIVE')`, string(unenabledCltID))
+	require.NoError(t, err)
+
+	for _, clientRef := range []string{"ff-e2e-does-not-exist", "ff-e2e-other"} {
+		putReq, err := http.NewRequestWithContext(ctx, http.MethodPut,
+			srv.URL+"/api/applications/ff-e2e/flags/handover.pin/clients/"+clientRef,
+			bytes.NewBufferString(`{"value":true}`))
+		require.NoError(t, err)
+		putReq.Header.Set("Content-Type", "application/json")
+		putResp, err := http.DefaultClient.Do(putReq)
+		require.NoError(t, err)
+		var env struct {
+			Error string `json:"error"`
+		}
+		require.NoError(t, json.NewDecoder(putResp.Body).Decode(&env))
+		putResp.Body.Close()
+		assert.Equal(t, http.StatusForbidden, putResp.StatusCode, "clientRef=%s", clientRef)
+		assert.Equal(t, "CLIENT_NOT_ENABLED_FOR_APPLICATION", env.Error, "clientRef=%s", clientRef)
+	}
 }

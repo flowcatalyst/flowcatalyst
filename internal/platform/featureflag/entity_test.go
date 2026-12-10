@@ -15,7 +15,7 @@ import (
 )
 
 func TestKeyAndEnumValidation(t *testing.T) {
-	validKeys := []string{"locating.enabled", "a", "haul-link.auto_dispatch-2", strings.Repeat("a", 100)}
+	validKeys := []string{"locating.enabled", "a", "orders-api.auto_dispatch-2", strings.Repeat("a", 100)}
 	for _, k := range validKeys {
 		assert.True(t, IsValidKey(k), "expected valid key %q", k)
 	}
@@ -189,12 +189,9 @@ func TestEvaluationConformance(t *testing.T) {
 	assert.Equal(t, ReasonGlobalRule, res.Reason)
 	assert.Equal(t, "pct8", res.RuleID)
 
-	// If framework conformance file is present alongside repo, execute every single vector!
-	const conformancePath = "/Users/andrewgraaff/Developer/flowcatalyst-framework/conformance/flags/evaluation.json"
-	raw, err := os.ReadFile(conformancePath)
-	if err != nil {
-		return // skip external file check in isolated CI checkout
-	}
+	// Load committed conformance vectors and fail loudly if missing or malformed.
+	raw, err := os.ReadFile("testdata/evaluation.json")
+	require.NoError(t, err)
 	var suite struct {
 		KeyCases []struct {
 			Key   string `json:"key"`
@@ -242,4 +239,58 @@ func TestEvaluationConformance(t *testing.T) {
 			assert.Equal(t, tc.Expect.RuleID, got.RuleID)
 		})
 	}
+}
+
+func TestStrictSemverParsing(t *testing.T) {
+	valid := []string{
+		"0.0.0", "1.2.3", "v1.2.3", "1.0.0-0", "1.0.0-alpha.1",
+		"1.0.0-01a", "1.0.0-x-y-z.--", "1.0.0+build.1", "v1.4.0-rc.1+build.9",
+	}
+	for _, s := range valid {
+		_, ok := parseSemver(s)
+		assert.True(t, ok, "expected valid semver %q", s)
+	}
+
+	invalid := []string{
+		"", "v", "1.2", "1.2.3.4", "vv1.2.3",
+		"01.2.3", "1.02.3", "1.2.03",
+		"1.0.0-", "1.0.0+", "1.0.0-01", "1.0.0-alpha.01",
+		"1.0.0-alpha..1", "1.0.0+build..1", "1.0.0-alpha_1", "1.0.0+build_1",
+		"1.0.0-alpha!1", "1.0.0+a+b",
+	}
+	for _, s := range invalid {
+		_, ok := parseSemver(s)
+		assert.False(t, ok, "expected invalid semver %q", s)
+	}
+}
+
+func TestWatcherTrySubscribeLimitsAndRelease(t *testing.T) {
+	w := NewWatcher(nil, nil)
+	w.SetLimits(3, 2)
+
+	appA := ids.NewApplicationID()
+	appB := ids.NewApplicationID()
+
+	_, unsubA1, ok := w.TrySubscribe(appA)
+	require.True(t, ok)
+	_, unsubA2, ok := w.TrySubscribe(appA)
+	require.True(t, ok)
+	// Per-app cap (2) rejects 3rd subscriber for appA.
+	_, _, ok = w.TrySubscribe(appA)
+	assert.False(t, ok)
+
+	// Another app still fits under global cap (3).
+	_, unsubB1, ok := w.TrySubscribe(appB)
+	require.True(t, ok)
+	// Global cap (3) rejects 4th subscriber even for a fresh app.
+	_, _, ok = w.TrySubscribe(ids.NewApplicationID())
+	assert.False(t, ok)
+
+	// Releasing a slot frees capacity for both per-app and global caps.
+	unsubA1()
+	_, unsubA3, ok := w.TrySubscribe(appA)
+	require.True(t, ok)
+	unsubA2()
+	unsubA3()
+	unsubB1()
 }

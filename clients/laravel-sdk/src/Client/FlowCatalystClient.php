@@ -43,6 +43,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Exception\TransferException;
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Psr\Http\Message\ResponseInterface;
 
 class FlowCatalystClient
@@ -681,11 +682,15 @@ class FlowCatalystClient
     /**
      * Get the Feature Flags client (cached ETag snapshots, local deterministic
      * evaluation, sync, and delegated client overrides).
+     *
+     * Pass `$cache` (e.g. `Cache::store()`) when calling directly outside the
+     * Laravel container singleton so snapshots and error backoffs are shared
+     * across PHP-FPM workers.
      */
-    public function featureFlags(?string $appCode = null): FeatureFlagsClient
+    public function featureFlags(?string $appCode = null, ?CacheRepository $cache = null): FeatureFlagsClient
     {
-        if ($appCode !== null) {
-            return new FeatureFlagsClient($this, $appCode);
+        if ($appCode !== null || $cache !== null) {
+            return new FeatureFlagsClient($this, $appCode, $cache);
         }
 
         return $this->featureFlags ??= new FeatureFlagsClient($this);

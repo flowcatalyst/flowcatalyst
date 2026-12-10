@@ -11,26 +11,28 @@ use InvalidArgumentException;
 use Throwable;
 
 /**
- * FlowCatalyst Feature Flags client for Laravel applications (InhanceMono, etc.):
+ * FlowCatalyst Feature Flags client for Laravel applications:
  *
  * - Evaluates strictly locally in memory against an ETag-cached platform snapshot.
  * - Supports Laravel Cache (Redis/file/array) + per-request in-memory memoization.
  * - Fails closed to code-declared defaults on cold-start outage and retains the last
- *   known snapshot (staleIfError) on transient platform errors.
+ *   known snapshot (staleIfError) on transient platform errors with short backoff.
  * - Proxies delegated client-admin overrides with X-On-Behalf-Of.
  */
 class FeatureFlagsClient
 {
     private const DEFAULT_TTL_SECONDS = 30;
     private const STALE_TTL_SECONDS = 86400; // keep stale snapshot for 24h on platform outage
+    private const ERROR_BACKOFF_MAX_SECONDS = 5.0;
 
     /** @var array<string, FlagDefinition> */
     private array $definitions = [];
 
-    /** @var array<string, mixed>|null */
-    private ?array $memorySnapshot = null;
+    /** @var array<string, array<string, mixed>|null> */
+    private array $memorySnapshots = [];
 
-    private float $memoryLoadedAt = 0.0;
+    /** @var array<string, float> */
+    private array $memoryExpiresAt = [];
 
     private readonly string $appCode;
 
@@ -105,22 +107,28 @@ class FeatureFlagsClient
         $code = $this->requireAppCode($appCode);
         $now = microtime(true);
 
-        if (!$forceRefresh && $this->memorySnapshot !== null && ($now - $this->memoryLoadedAt) < $this->ttlSeconds) {
-            return $this->memorySnapshot;
+        if (!$forceRefresh && array_key_exists($code, $this->memoryExpiresAt) && $now < $this->memoryExpiresAt[$code]) {
+            return $this->memorySnapshots[$code] ?? null;
         }
 
         $cacheKey = $this->cachePrefix . $code;
         $cached = $this->readCache($cacheKey);
-        if (!$forceRefresh && $cached !== null && ($now - (float) ($cached['checkedAt'] ?? 0)) < $this->ttlSeconds) {
-            $this->memorySnapshot = $cached['snapshot'];
-            $this->memoryLoadedAt = (float) $cached['checkedAt'];
+        if (!$forceRefresh && $cached !== null) {
+            $expiresAt = isset($cached['expiresAt'])
+                ? (float) $cached['expiresAt']
+                : ((float) ($cached['checkedAt'] ?? 0) + $this->ttlSeconds);
+            if ($now < $expiresAt) {
+                $this->memorySnapshots[$code] = $cached['snapshot'];
+                $this->memoryExpiresAt[$code] = $expiresAt;
 
-            return $this->memorySnapshot;
+                return $cached['snapshot'];
+            }
         }
 
+        $memSnap = $this->memorySnapshots[$code] ?? null;
         $sinceRev = is_string($cached['snapshot']['revision'] ?? null)
             ? $cached['snapshot']['revision']
-            : (is_string($this->memorySnapshot['revision'] ?? null) ? $this->memorySnapshot['revision'] : null);
+            : (is_string($memSnap['revision'] ?? null) ? $memSnap['revision'] : null);
         $ifNoneMatch = ($sinceRev !== null && $sinceRev !== '') ? '"' . trim($sinceRev, '"') . '"' : null;
 
         try {
@@ -129,19 +137,26 @@ class FeatureFlagsClient
                 $ifNoneMatch,
             );
             if ($resp['notModified']) {
-                $snap = $cached['snapshot'] ?? $this->memorySnapshot;
+                $snap = $cached['snapshot'] ?? $memSnap;
             } else {
                 $snap = $resp['data'];
             }
             if (is_array($snap)) {
-                $this->memorySnapshot = $snap;
-                $this->memoryLoadedAt = $now;
-                $this->writeCache($cacheKey, ['snapshot' => $snap, 'checkedAt' => $now]);
+                $expiresAt = $now + $this->ttlSeconds;
+                $this->memorySnapshots[$code] = $snap;
+                $this->memoryExpiresAt[$code] = $expiresAt;
+                $this->writeCache($cacheKey, [
+                    'snapshot' => $snap,
+                    'checkedAt' => $now,
+                    'expiresAt' => $expiresAt,
+                ]);
             }
 
-            return $this->memorySnapshot;
+            return $this->memorySnapshots[$code] ?? null;
         } catch (Throwable $e) {
-            // staleIfError + cold-start fail-closed resilience.
+            // staleIfError + cold-start fail-closed resilience with bounded backoff
+            // so a request evaluating many flags (or a fleet of PHP-FPM workers) does
+            // not stampede a struggling platform.
             if (class_exists(Log::class)) {
                 try {
                     Log::warning('FlowCatalyst feature flags snapshot refresh failed; serving cached/default values', [
@@ -152,13 +167,28 @@ class FeatureFlagsClient
                     // logger unavailable in isolated unit tests
                 }
             }
-            $fallback = $cached['snapshot'] ?? $this->memorySnapshot;
+            $backoff = max(0.0, min(self::ERROR_BACKOFF_MAX_SECONDS, (float) $this->ttlSeconds));
+            $expiresAt = $now + $backoff;
+            $fallback = $cached['snapshot'] ?? $memSnap;
             if (is_array($fallback)) {
-                $this->memorySnapshot = $fallback;
-                $this->memoryLoadedAt = $now;
+                $this->memorySnapshots[$code] = $fallback;
+                $this->memoryExpiresAt[$code] = $expiresAt;
+                $this->writeCache($cacheKey, [
+                    'snapshot' => $fallback,
+                    'checkedAt' => $now,
+                    'expiresAt' => $expiresAt,
+                ]);
 
                 return $fallback;
             }
+
+            $this->memorySnapshots[$code] = null;
+            $this->memoryExpiresAt[$code] = $expiresAt;
+            $this->writeCache($cacheKey, [
+                'snapshot' => null,
+                'checkedAt' => $now,
+                'expiresAt' => $expiresAt,
+            ], max(1, (int) ceil($backoff)));
 
             return null;
         }
@@ -281,11 +311,15 @@ class FeatureFlagsClient
      */
     public function invalidateLocalCache(?string $appCode = null): void
     {
-        $this->memorySnapshot = null;
-        $this->memoryLoadedAt = 0.0;
         $code = $appCode ?? $this->appCode;
-        if ($this->cache !== null && $code !== '') {
-            $this->cache->forget($this->cachePrefix . $code);
+        if ($code !== '') {
+            unset($this->memorySnapshots[$code], $this->memoryExpiresAt[$code]);
+            if ($this->cache !== null) {
+                $this->cache->forget($this->cachePrefix . $code);
+            }
+        } else {
+            $this->memorySnapshots = [];
+            $this->memoryExpiresAt = [];
         }
     }
 
@@ -300,7 +334,7 @@ class FeatureFlagsClient
     }
 
     /**
-     * @return array{snapshot: array<string, mixed>, checkedAt: float}|null
+     * @return array{snapshot: array<string, mixed>|null, checkedAt: float, expiresAt?: float}|null
      */
     private function readCache(string $key): ?array
     {
@@ -308,18 +342,24 @@ class FeatureFlagsClient
             return null;
         }
         $raw = $this->cache->get($key);
+        if (!is_array($raw) || !array_key_exists('snapshot', $raw)) {
+            return null;
+        }
+        if ($raw['snapshot'] !== null && !is_array($raw['snapshot'])) {
+            return null;
+        }
 
-        return is_array($raw) && is_array($raw['snapshot'] ?? null) ? $raw : null;
+        return $raw;
     }
 
     /**
-     * @param array{snapshot: array<string, mixed>, checkedAt: float} $payload
+     * @param array{snapshot: array<string, mixed>|null, checkedAt: float, expiresAt: float} $payload
      */
-    private function writeCache(string $key, array $payload): void
+    private function writeCache(string $key, array $payload, int $ttlSeconds = self::STALE_TTL_SECONDS): void
     {
         if ($this->cache === null) {
             return;
         }
-        $this->cache->put($key, $payload, self::STALE_TTL_SECONDS);
+        $this->cache->put($key, $payload, $ttlSeconds);
     }
 }

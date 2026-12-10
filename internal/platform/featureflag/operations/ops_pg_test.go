@@ -4,6 +4,7 @@ package operations_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -278,4 +279,108 @@ func TestClientOverrideGovernanceLocksAndConfinement(t *testing.T) {
 	}, auth.NewExecutionContext(opCtx))
 	require.NoError(t, err)
 	assert.Equal(t, operations.FeatureFlagClientOverrideDeletedType, evDel.EventType())
+
+	// Delegated caller fails closed when clientConfigs is nil.
+	_, err = usecaseop.Run(svcCtx, uow, operations.SetClientOverride(repo, nil), operations.SetClientOverrideCommand{
+		ApplicationID:   appID,
+		ApplicationCode: "ff-ops-gov",
+		Key:             "client.managed",
+		ClientID:        enabledClt,
+		SetValue:        true,
+		Value:           true,
+	}, auth.NewExecutionContext(svcCtx))
+	testpg.RequireUsecaseError(t, err, usecase.KindInternal, "MISCONFIGURED")
+
+	// Delegated caller is refused for a suspended client even if enabled in app_client_configs.
+	suspendedClt := ids.NewClientID()
+	_, err = pool.Exec(ctx, `INSERT INTO tnt_clients (id, name, identifier, status) VALUES ($1, 'Suspended Co', 'ff-gov-susp', 'SUSPENDED')`, string(suspendedClt))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO app_client_configs (id, application_id, client_id, enabled) VALUES ($1, $2, $3, TRUE)`,
+		tsid.Generate(tsid.AppClientConfig), string(appID), string(suspendedClt))
+	require.NoError(t, err)
+
+	_, err = usecaseop.Run(svcCtx, uow, operations.SetClientOverride(repo, clientConfigs), operations.SetClientOverrideCommand{
+		ApplicationID:   appID,
+		ApplicationCode: "ff-ops-gov",
+		Key:             "client.managed",
+		ClientID:        suspendedClt,
+		SetValue:        true,
+		Value:           true,
+	}, auth.NewExecutionContext(svcCtx))
+	testpg.RequireUsecaseError(t, err, usecase.KindAuthorization, "CLIENT_NOT_ENABLED_FOR_APPLICATION")
+
+	// Human user OnBehalfOf is ignored inside operation even if supplied on command.
+	spoofedOBO := "spoofed@example.com"
+	evOpSet, err := usecaseop.Run(opCtx, uow, operations.SetClientOverride(repo, clientConfigs), operations.SetClientOverrideCommand{
+		ApplicationID:   appID,
+		ApplicationCode: "ff-ops-gov",
+		Key:             "client.managed",
+		ClientID:        enabledClt,
+		SetValue:        true,
+		Value:           true,
+		OnBehalfOf:      &spoofedOBO,
+	}, auth.NewExecutionContext(opCtx))
+	require.NoError(t, err)
+	assert.Nil(t, evOpSet.OnBehalfOf)
+}
+
+func TestConcurrentSyncConvergesAndPreservesRuntimeState(t *testing.T) {
+	ctx := context.Background()
+	pool := testpg.Pool(t)
+	repo := featureflag.NewRepository(pool)
+	uow := testpg.NewUoW(t)
+
+	appID := ids.ApplicationID(testpg.EnsureApplication(t, "ff-ops-conc"))
+	svcCtx := testpg.WithAuth(ctx, appServiceAuth(appID))
+	opCtx := testpg.WithAuth(ctx, operatorAuth())
+
+	// Simulate 4 replicas booting simultaneously and syncing identical new flags.
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		wg.Go(func() {
+			_, err := usecaseop.Run(svcCtx, uow, operations.SyncFlags(repo), operations.SyncFlagsCommand{
+				ApplicationID:   appID,
+				ApplicationCode: "ff-ops-conc",
+				Flags: []operations.SyncFlagInput{
+					{Key: "boot.race", ValueType: "BOOL", DefaultValue: false, Description: "Initial"},
+				},
+			}, auth.NewExecutionContext(svcCtx))
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+
+	// Operator activates kill switch & sets default override.
+	killed := true
+	_, err := usecaseop.Run(opCtx, uow, operations.UpdateFlag(repo), operations.UpdateFlagCommand{
+		ApplicationID:   appID,
+		ApplicationCode: "ff-ops-conc",
+		Key:             "boot.race",
+		Killed:          &killed,
+		SetDefault:      true,
+		DefaultOverride: true,
+	}, auth.NewExecutionContext(opCtx))
+	require.NoError(t, err)
+
+	// Re-sync updates description via SyncPersister; runtime state must survive intact.
+	_, err = usecaseop.Run(svcCtx, uow, operations.SyncFlags(repo), operations.SyncFlagsCommand{
+		ApplicationID:   appID,
+		ApplicationCode: "ff-ops-conc",
+		Flags: []operations.SyncFlagInput{
+			{Key: "boot.race", ValueType: "BOOL", DefaultValue: false, Description: "Updated"},
+		},
+	}, auth.NewExecutionContext(svcCtx))
+	require.NoError(t, err)
+
+	fl, err := repo.FindByAppAndKey(ctx, appID, "boot.race")
+	require.NoError(t, err)
+	require.NotNil(t, fl)
+	assert.Equal(t, "Updated", fl.Description)
+	assert.True(t, fl.Killed)
+	assert.Equal(t, true, fl.DefaultOverride)
 }

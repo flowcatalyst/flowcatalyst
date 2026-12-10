@@ -14,6 +14,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const featureFlagClientStatusGet = `-- name: FeatureFlagClientStatusGet :one
+SELECT status
+FROM tnt_clients
+WHERE id = $1
+`
+
+func (q *Queries) FeatureFlagClientStatusGet(ctx context.Context, id ids.ClientID) (string, error) {
+	row := q.db.QueryRow(ctx, featureFlagClientStatusGet, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const featureFlagDelete = `-- name: FeatureFlagDelete :exec
 DELETE FROM ffg_flags
 WHERE id = $1
@@ -196,6 +209,55 @@ func (q *Queries) FeatureFlagListByApp(ctx context.Context, applicationID ids.Ap
 	return items, nil
 }
 
+const featureFlagListByApps = `-- name: FeatureFlagListByApps :many
+SELECT id, application_id, key, value_type, allowed_values, code_default, description,
+       lifecycle, governance, expose_to_client, review_after, in_code, killed,
+       default_override, rules, salt, version, created_at, updated_at
+FROM ffg_flags
+WHERE application_id = ANY($1::text[])
+ORDER BY application_id ASC, key ASC
+`
+
+func (q *Queries) FeatureFlagListByApps(ctx context.Context, applicationIds []string) ([]FfgFlag, error) {
+	rows, err := q.db.Query(ctx, featureFlagListByApps, applicationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FfgFlag{}
+	for rows.Next() {
+		var i FfgFlag
+		if err := rows.Scan(
+			&i.ID,
+			&i.ApplicationID,
+			&i.Key,
+			&i.ValueType,
+			&i.AllowedValues,
+			&i.CodeDefault,
+			&i.Description,
+			&i.Lifecycle,
+			&i.Governance,
+			&i.ExposeToClient,
+			&i.ReviewAfter,
+			&i.InCode,
+			&i.Killed,
+			&i.DefaultOverride,
+			&i.Rules,
+			&i.Salt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const featureFlagNotifyChanged = `-- name: FeatureFlagNotifyChanged :exec
 SELECT pg_notify('fc_flags_changed', $1::text)
 `
@@ -203,6 +265,69 @@ SELECT pg_notify('fc_flags_changed', $1::text)
 func (q *Queries) FeatureFlagNotifyChanged(ctx context.Context, dollar_1 string) error {
 	_, err := q.db.Exec(ctx, featureFlagNotifyChanged, dollar_1)
 	return err
+}
+
+const featureFlagOverrideCountsAll = `-- name: FeatureFlagOverrideCountsAll :many
+SELECT flag_id, COUNT(*)::bigint AS override_count
+FROM ffg_client_overrides
+GROUP BY flag_id
+`
+
+type FeatureFlagOverrideCountsAllRow struct {
+	FlagID        ids.FeatureFlagID `db:"flag_id"`
+	OverrideCount int64             `db:"override_count"`
+}
+
+func (q *Queries) FeatureFlagOverrideCountsAll(ctx context.Context) ([]FeatureFlagOverrideCountsAllRow, error) {
+	rows, err := q.db.Query(ctx, featureFlagOverrideCountsAll)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FeatureFlagOverrideCountsAllRow{}
+	for rows.Next() {
+		var i FeatureFlagOverrideCountsAllRow
+		if err := rows.Scan(&i.FlagID, &i.OverrideCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const featureFlagOverrideCountsByApp = `-- name: FeatureFlagOverrideCountsByApp :many
+SELECT flag_id, COUNT(*)::bigint AS override_count
+FROM ffg_client_overrides
+WHERE application_id = $1
+GROUP BY flag_id
+`
+
+type FeatureFlagOverrideCountsByAppRow struct {
+	FlagID        ids.FeatureFlagID `db:"flag_id"`
+	OverrideCount int64             `db:"override_count"`
+}
+
+func (q *Queries) FeatureFlagOverrideCountsByApp(ctx context.Context, applicationID ids.ApplicationID) ([]FeatureFlagOverrideCountsByAppRow, error) {
+	rows, err := q.db.Query(ctx, featureFlagOverrideCountsByApp, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FeatureFlagOverrideCountsByAppRow{}
+	for rows.Next() {
+		var i FeatureFlagOverrideCountsByAppRow
+		if err := rows.Scan(&i.FlagID, &i.OverrideCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const featureFlagOverrideDelete = `-- name: FeatureFlagOverrideDelete :exec
@@ -223,6 +348,19 @@ WHERE flag_id = $1
 func (q *Queries) FeatureFlagOverrideDeleteByFlag(ctx context.Context, flagID ids.FeatureFlagID) error {
 	_, err := q.db.Exec(ctx, featureFlagOverrideDeleteByFlag, flagID)
 	return err
+}
+
+const featureFlagOverrideDeleteUnlocked = `-- name: FeatureFlagOverrideDeleteUnlocked :execrows
+DELETE FROM ffg_client_overrides
+WHERE id = $1 AND locked = FALSE
+`
+
+func (q *Queries) FeatureFlagOverrideDeleteUnlocked(ctx context.Context, id ids.FeatureFlagOverrideID) (int64, error) {
+	result, err := q.db.Exec(ctx, featureFlagOverrideDeleteUnlocked, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const featureFlagOverrideFindByFlagAndClient = `-- name: FeatureFlagOverrideFindByFlagAndClient :one
@@ -392,6 +530,130 @@ func (q *Queries) FeatureFlagOverrideListByFlag(ctx context.Context, flagID ids.
 	return items, nil
 }
 
+const featureFlagOverrideListByFlagWithClient = `-- name: FeatureFlagOverrideListByFlagWithClient :many
+SELECT o.id, o.flag_id, o.application_id, o.client_id, o.value, o.sub_rules, o.locked,
+       o.version, o.created_at, o.updated_at,
+       COALESCE(c.identifier, '')::text AS client_identifier,
+       COALESCE(c.name, '')::text AS client_name
+FROM ffg_client_overrides o
+LEFT JOIN tnt_clients c ON c.id = o.client_id
+WHERE o.flag_id = $1
+ORDER BY o.client_id ASC
+`
+
+type FeatureFlagOverrideListByFlagWithClientRow struct {
+	ID               ids.FeatureFlagOverrideID `db:"id"`
+	FlagID           ids.FeatureFlagID         `db:"flag_id"`
+	ApplicationID    ids.ApplicationID         `db:"application_id"`
+	ClientID         ids.ClientID              `db:"client_id"`
+	Value            json.RawMessage           `db:"value"`
+	SubRules         json.RawMessage           `db:"sub_rules"`
+	Locked           bool                      `db:"locked"`
+	Version          int64                     `db:"version"`
+	CreatedAt        time.Time                 `db:"created_at"`
+	UpdatedAt        time.Time                 `db:"updated_at"`
+	ClientIdentifier string                    `db:"client_identifier"`
+	ClientName       string                    `db:"client_name"`
+}
+
+func (q *Queries) FeatureFlagOverrideListByFlagWithClient(ctx context.Context, flagID ids.FeatureFlagID) ([]FeatureFlagOverrideListByFlagWithClientRow, error) {
+	rows, err := q.db.Query(ctx, featureFlagOverrideListByFlagWithClient, flagID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FeatureFlagOverrideListByFlagWithClientRow{}
+	for rows.Next() {
+		var i FeatureFlagOverrideListByFlagWithClientRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FlagID,
+			&i.ApplicationID,
+			&i.ClientID,
+			&i.Value,
+			&i.SubRules,
+			&i.Locked,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClientIdentifier,
+			&i.ClientName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const featureFlagOverrideListEnabledByFlag = `-- name: FeatureFlagOverrideListEnabledByFlag :many
+SELECT o.id, o.flag_id, o.application_id, o.client_id, o.value, o.sub_rules, o.locked,
+       o.version, o.created_at, o.updated_at,
+       c.identifier AS client_identifier,
+       c.name AS client_name
+FROM ffg_client_overrides o
+JOIN app_client_configs ac
+  ON ac.application_id = o.application_id
+ AND ac.client_id = o.client_id
+ AND ac.enabled = TRUE
+JOIN tnt_clients c
+  ON c.id = o.client_id
+ AND c.status = 'ACTIVE'
+WHERE o.flag_id = $1
+ORDER BY o.client_id ASC
+`
+
+type FeatureFlagOverrideListEnabledByFlagRow struct {
+	ID               ids.FeatureFlagOverrideID `db:"id"`
+	FlagID           ids.FeatureFlagID         `db:"flag_id"`
+	ApplicationID    ids.ApplicationID         `db:"application_id"`
+	ClientID         ids.ClientID              `db:"client_id"`
+	Value            json.RawMessage           `db:"value"`
+	SubRules         json.RawMessage           `db:"sub_rules"`
+	Locked           bool                      `db:"locked"`
+	Version          int64                     `db:"version"`
+	CreatedAt        time.Time                 `db:"created_at"`
+	UpdatedAt        time.Time                 `db:"updated_at"`
+	ClientIdentifier string                    `db:"client_identifier"`
+	ClientName       string                    `db:"client_name"`
+}
+
+func (q *Queries) FeatureFlagOverrideListEnabledByFlag(ctx context.Context, flagID ids.FeatureFlagID) ([]FeatureFlagOverrideListEnabledByFlagRow, error) {
+	rows, err := q.db.Query(ctx, featureFlagOverrideListEnabledByFlag, flagID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FeatureFlagOverrideListEnabledByFlagRow{}
+	for rows.Next() {
+		var i FeatureFlagOverrideListEnabledByFlagRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FlagID,
+			&i.ApplicationID,
+			&i.ClientID,
+			&i.Value,
+			&i.SubRules,
+			&i.Locked,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClientIdentifier,
+			&i.ClientName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const featureFlagOverrideListEnabledForAppSnapshot = `-- name: FeatureFlagOverrideListEnabledForAppSnapshot :many
 SELECT o.id, o.flag_id, o.application_id, o.client_id, o.value, o.sub_rules, o.locked,
        o.version, o.created_at, o.updated_at, c.identifier AS client_identifier
@@ -453,6 +715,42 @@ func (q *Queries) FeatureFlagOverrideListEnabledForAppSnapshot(ctx context.Conte
 	return items, nil
 }
 
+const featureFlagOverrideUpdateOptimistic = `-- name: FeatureFlagOverrideUpdateOptimistic :execrows
+UPDATE ffg_client_overrides
+SET value      = $2,
+    sub_rules  = $3,
+    locked     = $4,
+    version    = $5,
+    updated_at = $6
+WHERE id = $1 AND version = $7
+`
+
+type FeatureFlagOverrideUpdateOptimisticParams struct {
+	ID        ids.FeatureFlagOverrideID `db:"id"`
+	Value     json.RawMessage           `db:"value"`
+	SubRules  json.RawMessage           `db:"sub_rules"`
+	Locked    bool                      `db:"locked"`
+	Version   int64                     `db:"version"`
+	UpdatedAt time.Time                 `db:"updated_at"`
+	Version_2 int64                     `db:"version_2"`
+}
+
+func (q *Queries) FeatureFlagOverrideUpdateOptimistic(ctx context.Context, arg FeatureFlagOverrideUpdateOptimisticParams) (int64, error) {
+	result, err := q.db.Exec(ctx, featureFlagOverrideUpdateOptimistic,
+		arg.ID,
+		arg.Value,
+		arg.SubRules,
+		arg.Locked,
+		arg.Version,
+		arg.UpdatedAt,
+		arg.Version_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const featureFlagOverrideUpsert = `-- name: FeatureFlagOverrideUpsert :exec
 INSERT INTO ffg_client_overrides (
     id, flag_id, application_id, client_id, value, sub_rules, locked, version, created_at, updated_at
@@ -496,6 +794,50 @@ func (q *Queries) FeatureFlagOverrideUpsert(ctx context.Context, arg FeatureFlag
 	return err
 }
 
+const featureFlagOverrideUpsertUnlocked = `-- name: FeatureFlagOverrideUpsertUnlocked :execrows
+INSERT INTO ffg_client_overrides (
+    id, flag_id, application_id, client_id, value, sub_rules, locked, version, created_at, updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, FALSE, $7, $8, $9
+)
+ON CONFLICT (flag_id, client_id) DO UPDATE SET
+    value      = EXCLUDED.value,
+    sub_rules  = EXCLUDED.sub_rules,
+    version    = ffg_client_overrides.version + 1,
+    updated_at = EXCLUDED.updated_at
+WHERE ffg_client_overrides.locked = FALSE
+`
+
+type FeatureFlagOverrideUpsertUnlockedParams struct {
+	ID            ids.FeatureFlagOverrideID `db:"id"`
+	FlagID        ids.FeatureFlagID         `db:"flag_id"`
+	ApplicationID ids.ApplicationID         `db:"application_id"`
+	ClientID      ids.ClientID              `db:"client_id"`
+	Value         json.RawMessage           `db:"value"`
+	SubRules      json.RawMessage           `db:"sub_rules"`
+	Version       int64                     `db:"version"`
+	CreatedAt     time.Time                 `db:"created_at"`
+	UpdatedAt     time.Time                 `db:"updated_at"`
+}
+
+func (q *Queries) FeatureFlagOverrideUpsertUnlocked(ctx context.Context, arg FeatureFlagOverrideUpsertUnlockedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, featureFlagOverrideUpsertUnlocked,
+		arg.ID,
+		arg.FlagID,
+		arg.ApplicationID,
+		arg.ClientID,
+		arg.Value,
+		arg.SubRules,
+		arg.Version,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const featureFlagRevisionBump = `-- name: FeatureFlagRevisionBump :one
 INSERT INTO ffg_app_revisions (application_id, revision, updated_at)
 VALUES ($1, 1, $2)
@@ -528,6 +870,119 @@ func (q *Queries) FeatureFlagRevisionGet(ctx context.Context, applicationID ids.
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const featureFlagSyncUpsert = `-- name: FeatureFlagSyncUpsert :execrows
+INSERT INTO ffg_flags (
+    id, application_id, key, value_type, allowed_values, code_default, description,
+    lifecycle, governance, expose_to_client, review_after, in_code, killed,
+    default_override, rules, salt, version, created_at, updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10, $11, $12, $13,
+    $14, $15, $16, $17, $18, $19
+)
+ON CONFLICT (application_id, key) DO UPDATE SET
+    allowed_values   = EXCLUDED.allowed_values,
+    code_default     = EXCLUDED.code_default,
+    description      = EXCLUDED.description,
+    lifecycle        = EXCLUDED.lifecycle,
+    governance       = EXCLUDED.governance,
+    expose_to_client = EXCLUDED.expose_to_client,
+    review_after     = EXCLUDED.review_after,
+    in_code          = EXCLUDED.in_code,
+    version          = ffg_flags.version + 1,
+    updated_at       = EXCLUDED.updated_at
+WHERE ffg_flags.value_type = EXCLUDED.value_type
+`
+
+type FeatureFlagSyncUpsertParams struct {
+	ID              ids.FeatureFlagID `db:"id"`
+	ApplicationID   ids.ApplicationID `db:"application_id"`
+	Key             string            `db:"key"`
+	ValueType       string            `db:"value_type"`
+	AllowedValues   json.RawMessage   `db:"allowed_values"`
+	CodeDefault     json.RawMessage   `db:"code_default"`
+	Description     string            `db:"description"`
+	Lifecycle       string            `db:"lifecycle"`
+	Governance      string            `db:"governance"`
+	ExposeToClient  bool              `db:"expose_to_client"`
+	ReviewAfter     pgtype.Date       `db:"review_after"`
+	InCode          bool              `db:"in_code"`
+	Killed          bool              `db:"killed"`
+	DefaultOverride json.RawMessage   `db:"default_override"`
+	Rules           json.RawMessage   `db:"rules"`
+	Salt            string            `db:"salt"`
+	Version         int64             `db:"version"`
+	CreatedAt       time.Time         `db:"created_at"`
+	UpdatedAt       time.Time         `db:"updated_at"`
+}
+
+func (q *Queries) FeatureFlagSyncUpsert(ctx context.Context, arg FeatureFlagSyncUpsertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, featureFlagSyncUpsert,
+		arg.ID,
+		arg.ApplicationID,
+		arg.Key,
+		arg.ValueType,
+		arg.AllowedValues,
+		arg.CodeDefault,
+		arg.Description,
+		arg.Lifecycle,
+		arg.Governance,
+		arg.ExposeToClient,
+		arg.ReviewAfter,
+		arg.InCode,
+		arg.Killed,
+		arg.DefaultOverride,
+		arg.Rules,
+		arg.Salt,
+		arg.Version,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const featureFlagUpdateRuntime = `-- name: FeatureFlagUpdateRuntime :execrows
+UPDATE ffg_flags
+SET killed           = $2,
+    default_override = $3,
+    rules            = $4,
+    salt             = $5,
+    version          = $6,
+    updated_at       = $7
+WHERE id = $1 AND version = $8
+`
+
+type FeatureFlagUpdateRuntimeParams struct {
+	ID              ids.FeatureFlagID `db:"id"`
+	Killed          bool              `db:"killed"`
+	DefaultOverride json.RawMessage   `db:"default_override"`
+	Rules           json.RawMessage   `db:"rules"`
+	Salt            string            `db:"salt"`
+	Version         int64             `db:"version"`
+	UpdatedAt       time.Time         `db:"updated_at"`
+	Version_2       int64             `db:"version_2"`
+}
+
+func (q *Queries) FeatureFlagUpdateRuntime(ctx context.Context, arg FeatureFlagUpdateRuntimeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, featureFlagUpdateRuntime,
+		arg.ID,
+		arg.Killed,
+		arg.DefaultOverride,
+		arg.Rules,
+		arg.Salt,
+		arg.Version,
+		arg.UpdatedAt,
+		arg.Version_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const featureFlagUpsert = `-- name: FeatureFlagUpsert :exec

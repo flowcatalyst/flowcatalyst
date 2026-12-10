@@ -4,7 +4,7 @@
   "keyCases": [
     { "key": "locating.enabled", "valid": true },
     { "key": "a", "valid": true },
-    { "key": "haul-link.auto_dispatch-2", "valid": true },
+    { "key": "orders-api.auto_dispatch-2", "valid": true },
     { "key": "", "valid": false },
     { "key": "UpperCase", "valid": false },
     { "key": "1starts-with-digit", "valid": false },
@@ -32,7 +32,7 @@
     },
     {
       "name": "absent_from_snapshot_returns_code_default_enum",
-      "flag": { "key": "routing.solver", "valueType": "ENUM", "allowedValues": ["standard", "integral", "vroom"], "defaultValue": "standard" },
+      "flag": { "key": "routing.solver", "valueType": "ENUM", "allowedValues": ["standard", "fast", "vroom"], "defaultValue": "standard" },
       "state": null,
       "evalCtx": { "client": "acme" },
       "expect": { "value": "standard", "reason": "CODE_DEFAULT", "ruleId": "" }
@@ -196,7 +196,7 @@
     },
     {
       "name": "global_rules_ordered_first_match_wins_and_clauses_anded",
-      "flag": { "key": "routing.solver", "valueType": "ENUM", "allowedValues": ["standard", "integral", "vroom"], "defaultValue": "standard" },
+      "flag": { "key": "routing.solver", "valueType": "ENUM", "allowedValues": ["standard", "fast", "vroom"], "defaultValue": "standard" },
       "state": {
         "key": "routing.solver",
         "valueType": "ENUM",
@@ -217,12 +217,12 @@
             "clauses": [
               { "attribute": "tier", "op": "eq", "values": ["ANCHOR"] }
             ],
-            "value": "integral"
+            "value": "fast"
           }
         ]
       },
       "evalCtx": { "client": "acme", "tier": "ANCHOR", "attrs": { "region": "eu-west" } },
-      "expect": { "value": "integral", "reason": "GLOBAL_RULE", "ruleId": "r2" }
+      "expect": { "value": "fast", "reason": "GLOBAL_RULE", "ruleId": "r2" }
     },
     {
       "name": "operator_neq_and_not_in_fail_closed_when_attribute_missing",
@@ -282,14 +282,14 @@
           {
             "id": "r-role",
             "clauses": [
-              { "attribute": "role", "op": "in", "values": ["haul:supervisor", "haul:admin"] },
-              { "attribute": "role", "op": "not_in", "values": ["haul:suspended"] }
+              { "attribute": "role", "op": "in", "values": ["orders:supervisor", "orders:admin"] },
+              { "attribute": "role", "op": "not_in", "values": ["orders:suspended"] }
             ],
             "value": true
           }
         ]
       },
-      "evalCtx": { "client": "acme", "roles": ["haul:planner", "haul:supervisor"] },
+      "evalCtx": { "client": "acme", "roles": ["orders:planner", "orders:supervisor"] },
       "expect": { "value": true, "reason": "GLOBAL_RULE", "ruleId": "r-role" }
     },
     {
@@ -305,13 +305,13 @@
           {
             "id": "r-role",
             "clauses": [
-              { "attribute": "role", "op": "not_in", "values": ["haul:suspended"] }
+              { "attribute": "role", "op": "not_in", "values": ["orders:suspended"] }
             ],
             "value": true
           }
         ]
       },
-      "evalCtx": { "client": "acme", "roles": ["haul:planner", "haul:suspended"] },
+      "evalCtx": { "client": "acme", "roles": ["orders:planner", "orders:suspended"] },
       "expect": { "value": false, "reason": "GLOBAL_DEFAULT", "ruleId": "" }
     },
     {
@@ -380,6 +380,138 @@
       },
       "evalCtx": { "client": "acme", "attrs": { "registryVersion": "not-a-semver" } },
       "expect": { "value": false, "reason": "GLOBAL_DEFAULT", "ruleId": "" }
+    },
+    {
+      "name": "operator_semver_leading_zero_major_rejected",
+      "flag": { "key": "mobile.flow", "valueType": "BOOL", "defaultValue": false },
+      "state": {
+        "key": "mobile.flow",
+        "valueType": "BOOL",
+        "killed": false,
+        "defaultValue": false,
+        "salt": "s1",
+        "rules": [
+          {
+            "id": "semver-min",
+            "clauses": [
+              { "attribute": "attr.registryVersion", "op": "semver_gte", "values": ["1.0.0"] }
+            ],
+            "value": true
+          }
+        ]
+      },
+      "evalCtx": { "client": "acme", "attrs": { "registryVersion": "01.2.3" } },
+      "expect": { "value": false, "reason": "GLOBAL_DEFAULT", "ruleId": "" }
+    },
+    {
+      "name": "operator_semver_leading_zero_numeric_prerelease_rejected",
+      "flag": { "key": "mobile.flow", "valueType": "BOOL", "defaultValue": false },
+      "state": {
+        "key": "mobile.flow",
+        "valueType": "BOOL",
+        "killed": false,
+        "defaultValue": false,
+        "salt": "s1",
+        "rules": [
+          {
+            "id": "semver-max",
+            "clauses": [
+              { "attribute": "attr.registryVersion", "op": "semver_lt", "values": ["2.0.0"] }
+            ],
+            "value": true
+          }
+        ]
+      },
+      "evalCtx": { "client": "acme", "attrs": { "registryVersion": "1.0.0-01" } },
+      "expect": { "value": false, "reason": "GLOBAL_DEFAULT", "ruleId": "" }
+    },
+    {
+      "name": "operator_semver_alphanumeric_leading_zero_prerelease_allowed",
+      "flag": { "key": "mobile.flow", "valueType": "BOOL", "defaultValue": false },
+      "state": {
+        "key": "mobile.flow",
+        "valueType": "BOOL",
+        "killed": false,
+        "defaultValue": false,
+        "salt": "s1",
+        "rules": [
+          {
+            "id": "semver-max",
+            "clauses": [
+              { "attribute": "attr.registryVersion", "op": "semver_lt", "values": ["1.0.0"] }
+            ],
+            "value": true
+          }
+        ]
+      },
+      "evalCtx": { "client": "acme", "attrs": { "registryVersion": "1.0.0-01a" } },
+      "expect": { "value": true, "reason": "GLOBAL_RULE", "ruleId": "semver-max" }
+    },
+    {
+      "name": "operator_semver_illegal_chars_in_prerelease_rejected",
+      "flag": { "key": "mobile.flow", "valueType": "BOOL", "defaultValue": false },
+      "state": {
+        "key": "mobile.flow",
+        "valueType": "BOOL",
+        "killed": false,
+        "defaultValue": false,
+        "salt": "s1",
+        "rules": [
+          {
+            "id": "semver-max",
+            "clauses": [
+              { "attribute": "attr.registryVersion", "op": "semver_lt", "values": ["2.0.0"] }
+            ],
+            "value": true
+          }
+        ]
+      },
+      "evalCtx": { "client": "acme", "attrs": { "registryVersion": "1.4.0-rc_1" } },
+      "expect": { "value": false, "reason": "GLOBAL_DEFAULT", "ruleId": "" }
+    },
+    {
+      "name": "operator_semver_illegal_chars_in_build_rejected",
+      "flag": { "key": "mobile.flow", "valueType": "BOOL", "defaultValue": false },
+      "state": {
+        "key": "mobile.flow",
+        "valueType": "BOOL",
+        "killed": false,
+        "defaultValue": false,
+        "salt": "s1",
+        "rules": [
+          {
+            "id": "semver-min",
+            "clauses": [
+              { "attribute": "attr.registryVersion", "op": "semver_gte", "values": ["1.4.0"] }
+            ],
+            "value": true
+          }
+        ]
+      },
+      "evalCtx": { "client": "acme", "attrs": { "registryVersion": "1.4.0+build_1" } },
+      "expect": { "value": false, "reason": "GLOBAL_DEFAULT", "ruleId": "" }
+    },
+    {
+      "name": "operator_semver_numeric_prerelease_less_than_alphanumeric",
+      "flag": { "key": "mobile.flow", "valueType": "BOOL", "defaultValue": false },
+      "state": {
+        "key": "mobile.flow",
+        "valueType": "BOOL",
+        "killed": false,
+        "defaultValue": false,
+        "salt": "s1",
+        "rules": [
+          {
+            "id": "semver-pre",
+            "clauses": [
+              { "attribute": "attr.registryVersion", "op": "semver_lt", "values": ["1.4.0-alpha"] }
+            ],
+            "value": true
+          }
+        ]
+      },
+      "evalCtx": { "client": "acme", "attrs": { "registryVersion": "1.4.0-1" } },
+      "expect": { "value": true, "reason": "GLOBAL_RULE", "ruleId": "semver-pre" }
     },
     {
       "name": "rollout_sha256_client_bucket_7_matches_8_percent",

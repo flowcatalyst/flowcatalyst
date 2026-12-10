@@ -9,6 +9,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/go-sdk/usecase"
 	"github.com/flowcatalyst/go-sdk/usecaseop"
+	"github.com/flowcatalyst/go-sdk/usecasepgx"
 )
 
 // DeleteClientOverrideCommand removes one client's override for a feature flag.
@@ -51,14 +52,22 @@ func DeleteClientOverride(repo *featureflag.Repository, clientConfigs ClientAppC
 				if !ac.IsAnchor() && !ac.CanAccessClient(string(cmd.ClientID)) {
 					return usecase.Authorization("FORBIDDEN", "Not authorised for this client")
 				}
-				if clientConfigs != nil {
-					cfg, err := clientConfigs.FindByApplicationAndClient(ctx, string(cmd.ApplicationID), string(cmd.ClientID))
-					if err != nil {
-						return usecase.Internal("REPO", "lookup client application config failed", err)
-					}
-					if cfg == nil || !cfg.Enabled {
-						return usecase.Authorization("CLIENT_NOT_ENABLED_FOR_APPLICATION", "Client is not enabled for this application")
-					}
+				if clientConfigs == nil {
+					return usecase.Internal("MISCONFIGURED", "client application config lookup is not configured", nil)
+				}
+				cfg, err := clientConfigs.FindByApplicationAndClient(ctx, string(cmd.ApplicationID), string(cmd.ClientID))
+				if err != nil {
+					return usecase.Internal("REPO", "lookup client application config failed", err)
+				}
+				if cfg == nil || !cfg.Enabled {
+					return usecase.Authorization("CLIENT_NOT_ENABLED_FOR_APPLICATION", "Client is not active and enabled for this application")
+				}
+				active, err := repo.IsClientActive(ctx, cmd.ClientID)
+				if err != nil {
+					return usecase.Internal("REPO", "lookup client status failed", err)
+				}
+				if !active {
+					return usecase.Authorization("CLIENT_NOT_ENABLED_FOR_APPLICATION", "Client is not active and enabled for this application")
 				}
 			}
 			return nil
@@ -66,6 +75,17 @@ func DeleteClientOverride(repo *featureflag.Repository, clientConfigs ClientAppC
 		Execute: func(ctx context.Context, cmd DeleteClientOverrideCommand, ec usecase.ExecutionContext) (usecaseop.Plan[FeatureFlagClientOverrideDeleted], error) {
 			ac := auth.FromContext(ctx)
 			isOperator := auth.IsFeatureFlagOperator(ac)
+
+			var effectiveOBO *string
+			if cmd.OnBehalfOf != nil {
+				obo, err := featureflag.OnBehalfOf(ac, *cmd.OnBehalfOf)
+				if err != nil {
+					return nil, err
+				}
+				if obo != "" {
+					effectiveOBO = &obo
+				}
+			}
 
 			fl, err := repo.FindByAppAndKey(ctx, cmd.ApplicationID, cmd.Key)
 			if err != nil {
@@ -97,9 +117,13 @@ func DeleteClientOverride(repo *featureflag.Repository, clientConfigs ClientAppC
 				ApplicationCode: cmd.ApplicationCode,
 				Key:             fl.Key,
 				ClientID:        ov.ClientID,
-				OnBehalfOf:      cmd.OnBehalfOf,
+				OnBehalfOf:      effectiveOBO,
 			}
-			return usecaseop.Delete(ov, repo.Overrides(), ev), nil
+			var persister usecasepgx.Persist[featureflag.ClientOverride] = repo.Overrides()
+			if !isOperator {
+				persister = repo.DelegatedOverrides()
+			}
+			return usecaseop.Delete(ov, persister, ev), nil
 		},
 	}
 }

@@ -140,9 +140,25 @@ func (o *stubFlagOps) DeleteOrphan(_ context.Context, cmd flagops.DeleteOrphanFl
 	return nil
 }
 
+type stubFlagConfigs struct {
+	configs []application.ClientConfig
+}
+
+func (s *stubFlagConfigs) FindByClient(_ context.Context, clientID string) ([]application.ClientConfig, error) {
+	var out []application.ClientConfig
+	for _, c := range s.configs {
+		if string(c.ClientID) == clientID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 func TestFeatureFlagsUIPagesAndSimulator(t *testing.T) {
 	appID := ids.NewApplicationID()
 	cltID := ids.NewClientID()
+	suspendedCltID := ids.NewClientID()
+	disabledCltID := ids.NewClientID()
 	fl, err := featureflag.NewFlag(appID, "locating.enabled", featureflag.ValueBool, nil, false)
 	require.NoError(t, err)
 	fl.Description = "Enable locating"
@@ -153,15 +169,34 @@ func TestFeatureFlagsUIPagesAndSimulator(t *testing.T) {
 	ov.Value = true
 	ov.Locked = true
 
-	store := &stubFlagStore{flags: []featureflag.Flag{*fl}, overrides: []featureflag.ClientOverride{*ov}, rev: "3"}
+	ovSuspended := featureflag.NewClientOverride(fl, suspendedCltID)
+	ovSuspended.Value = true
+
+	ovDisabled := featureflag.NewClientOverride(fl, disabledCltID)
+	ovDisabled.Value = true
+
+	store := &stubFlagStore{
+		flags:     []featureflag.Flag{*fl},
+		overrides: []featureflag.ClientOverride{*ov, *ovSuspended, *ovDisabled},
+		rev:       "3",
+	}
 	ops := &stubFlagOps{}
 	page := &FeatureFlagsPage{
-		Store:   store,
-		Ops:     ops,
-		Apps:    &stubFlagApps{apps: []application.Application{{ID: appID, Code: "haul-link", Name: "Haul Link", Active: true}}},
-		Clients: &stubFlagClients{clients: []client.Client{{ID: cltID, Identifier: "acme", Name: "Acme Logistics", Status: client.StatusActive}}},
-		Now:     func() time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) },
-		Shell:   &shell.Shell{Flashes: FlashMessages},
+		Store: store,
+		Ops:   ops,
+		Apps:  &stubFlagApps{apps: []application.Application{{ID: appID, Code: "orders", Name: "Orders", Active: true}}},
+		Clients: &stubFlagClients{clients: []client.Client{
+			{ID: cltID, Identifier: "acme", Name: "Acme Logistics", Status: client.StatusActive},
+			{ID: suspendedCltID, Identifier: "suspended-co", Name: "Suspended Co", Status: client.StatusSuspended},
+			{ID: disabledCltID, Identifier: "disabled-co", Name: "Disabled Co", Status: client.StatusActive},
+		}},
+		Configs: &stubFlagConfigs{configs: []application.ClientConfig{
+			{ApplicationID: appID, ClientID: cltID, Enabled: true},
+			{ApplicationID: appID, ClientID: suspendedCltID, Enabled: true},
+			{ApplicationID: appID, ClientID: disabledCltID, Enabled: false},
+		}},
+		Now:   func() time.Time { return time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) },
+		Shell: &shell.Shell{Flashes: FlashMessages},
 	}
 
 	r := chi.NewRouter()
@@ -184,7 +219,7 @@ func TestFeatureFlagsUIPagesAndSimulator(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "Past review 2026-01-01")
 
 	// Detail page renders Master Kill Switch, Global Default, Per-Client Overrides, Rules, Simulator.
-	req2 := httptest.NewRequest(http.MethodGet, "/flags/haul-link/locating.enabled", nil)
+	req2 := httptest.NewRequest(http.MethodGet, "/flags/orders/locating.enabled", nil)
 	req2 = req2.WithContext(auth.WithContext(req2.Context(), admin))
 	rec2 := httptest.NewRecorder()
 	r.ServeHTTP(rec2, req2)
@@ -198,7 +233,7 @@ func TestFeatureFlagsUIPagesAndSimulator(t *testing.T) {
 
 	// Quick kill toggle invokes Ops.Update in-process.
 	form := url.Values{"killed": {"true"}, "return": {"list"}}
-	req3 := httptest.NewRequest(http.MethodPost, "/flags/haul-link/locating.enabled/kill", strings.NewReader(form.Encode()))
+	req3 := httptest.NewRequest(http.MethodPost, "/flags/orders/locating.enabled/kill", strings.NewReader(form.Encode()))
 	req3.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req3 = req3.WithContext(auth.WithContext(req3.Context(), admin))
 	rec3 := httptest.NewRecorder()
@@ -208,15 +243,55 @@ func TestFeatureFlagsUIPagesAndSimulator(t *testing.T) {
 	require.NotNil(t, ops.lastUpdate.Killed)
 	assert.True(t, *ops.lastUpdate.Killed)
 
-	// Evaluate simulator matches client override by client identifier ("acme") -> true / CLIENT_OVERRIDE.
+	// Evaluate simulator matches active+enabled client override by client identifier ("acme") -> true / CLIENT_OVERRIDE.
 	simForm := url.Values{"client": {"acme"}}
-	req4 := httptest.NewRequest(http.MethodPost, "/flags/haul-link/locating.enabled/simulate", strings.NewReader(simForm.Encode()))
+	req4 := httptest.NewRequest(http.MethodPost, "/flags/orders/locating.enabled/simulate", strings.NewReader(simForm.Encode()))
 	req4.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req4 = req4.WithContext(auth.WithContext(req4.Context(), admin))
 	rec4 := httptest.NewRecorder()
 	r.ServeHTTP(rec4, req4)
 	assert.Equal(t, http.StatusOK, rec4.Code)
 	assert.Contains(t, rec4.Body.String(), "CLIENT_OVERRIDE")
+
+	// Simulator excludes suspended clients and disabled app_client_configs (matching BuildSnapshot).
+	for _, excluded := range []string{"suspended-co", "disabled-co"} {
+		sf := url.Values{"client": {excluded}}
+		reqEx := httptest.NewRequest(http.MethodPost, "/flags/orders/locating.enabled/simulate", strings.NewReader(sf.Encode()))
+		reqEx.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		reqEx = reqEx.WithContext(auth.WithContext(reqEx.Context(), admin))
+		recEx := httptest.NewRecorder()
+		r.ServeHTTP(recEx, reqEx)
+		assert.Equal(t, http.StatusOK, recEx.Code, "excluded=%s", excluded)
+		assert.Contains(t, recEx.Body.String(), "CODE_DEFAULT", "excluded=%s", excluded)
+		assert.NotContains(t, recEx.Body.String(), "CLIENT_OVERRIDE", "excluded=%s", excluded)
+	}
+
+	// Client override mutation handlers reject malformed or unknown clientId.
+	badForm := url.Values{"clientId": {"not-a-valid-client-id"}, "value": {"true"}}
+	reqBad := httptest.NewRequest(http.MethodPost, "/flags/orders/locating.enabled/clients", strings.NewReader(badForm.Encode()))
+	reqBad.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqBad = reqBad.WithContext(auth.WithContext(reqBad.Context(), admin))
+	recBad := httptest.NewRecorder()
+	r.ServeHTTP(recBad, reqBad)
+	assert.Equal(t, http.StatusUnprocessableEntity, recBad.Code)
+	assert.Nil(t, ops.lastOverride)
+
+	unknownID := string(ids.NewClientID())
+	reqUnknownLock := httptest.NewRequest(http.MethodPost, "/flags/orders/locating.enabled/clients/"+unknownID+"/lock", strings.NewReader("locked=true"))
+	reqUnknownLock.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqUnknownLock = reqUnknownLock.WithContext(auth.WithContext(reqUnknownLock.Context(), admin))
+	recUnknownLock := httptest.NewRecorder()
+	r.ServeHTTP(recUnknownLock, reqUnknownLock)
+	assert.Equal(t, http.StatusUnprocessableEntity, recUnknownLock.Code)
+	assert.Nil(t, ops.lastOverride)
+
+	reqUnknownDel := httptest.NewRequest(http.MethodPost, "/flags/orders/locating.enabled/clients/bad-id/delete", nil)
+	reqUnknownDel.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqUnknownDel = reqUnknownDel.WithContext(auth.WithContext(reqUnknownDel.Context(), admin))
+	recUnknownDel := httptest.NewRecorder()
+	r.ServeHTTP(recUnknownDel, reqUnknownDel)
+	assert.Equal(t, http.StatusUnprocessableEntity, recUnknownDel.Code)
+	assert.Nil(t, ops.lastDeleteOv)
 
 	// Unauthorized client-scope user gets 403.
 	noPerm := &auth.AuthContext{PrincipalID: "prn_nope", Scope: auth.ScopeClient}

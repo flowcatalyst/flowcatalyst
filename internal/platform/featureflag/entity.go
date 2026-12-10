@@ -412,6 +412,7 @@ type ClientOverride struct {
 	ApplicationID    ids.ApplicationID
 	ClientID         ids.ClientID
 	ClientIdentifier string // populated from tnt_clients on snapshot/list reads
+	ClientName       string // populated from tnt_clients on joined list reads
 	Value            any    // nil when only locked/subRules are set
 	SubRules         []Rule
 	Locked           bool
@@ -715,7 +716,8 @@ func parseSemver(raw string) (semver, bool) {
 		return semver{}, false
 	}
 	if idx := strings.IndexByte(s, '+'); idx >= 0 {
-		if idx+1 >= len(s) {
+		buildStr := s[idx+1:]
+		if !isValidSemverIdentifiers(buildStr, false) {
 			return semver{}, false
 		}
 		s = s[:idx]
@@ -723,13 +725,10 @@ func parseSemver(raw string) (semver, bool) {
 	var pre []string
 	if idx := strings.IndexByte(s, '-'); idx >= 0 {
 		preStr := s[idx+1:]
-		if preStr == "" {
+		if !isValidSemverIdentifiers(preStr, true) {
 			return semver{}, false
 		}
 		pre = strings.Split(preStr, ".")
-		if slices.Contains(pre, "") {
-			return semver{}, false
-		}
 		s = s[:idx]
 	}
 	parts := strings.Split(s, ".")
@@ -745,8 +744,38 @@ func parseSemver(raw string) (semver, bool) {
 	return semver{major: maj, minor: min, patch: pat, prerelease: pre}, true
 }
 
+func isValidSemverIdentifiers(raw string, rejectLeadingZeroNumeric bool) bool {
+	if raw == "" {
+		return false
+	}
+	for id := range strings.SplitSeq(raw, ".") {
+		if id == "" {
+			return false
+		}
+		allDigits := true
+		for i := 0; i < len(id); i++ {
+			c := id[i]
+			isDigit := c >= '0' && c <= '9'
+			isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			if !isDigit && !isAlpha && c != '-' {
+				return false
+			}
+			if !isDigit {
+				allDigits = false
+			}
+		}
+		if rejectLeadingZeroNumeric && allDigits && len(id) > 1 && id[0] == '0' {
+			return false
+		}
+	}
+	return true
+}
+
 func parseUintPart(p string) (uint64, bool) {
 	if p == "" {
+		return 0, false
+	}
+	if len(p) > 1 && p[0] == '0' {
 		return 0, false
 	}
 	for i := 0; i < len(p); i++ {
