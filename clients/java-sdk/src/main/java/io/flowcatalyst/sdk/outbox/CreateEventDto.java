@@ -158,7 +158,11 @@ public final class CreateEventDto {
                 deduplicationId, messageGroup, clientCode, contextData, headers);
     }
 
-    /** Set the FlowCatalyst client (by code) this event belongs to. */
+    /**
+     * Set the FlowCatalyst client (by code) this event belongs to. {@link
+     * OutboxManager#PLATFORM_CLIENT_CODE} names no client: the payload leaves it out and the
+     * credential decides.
+     */
     public CreateEventDto withClientCode(String clientCode) {
         return new CreateEventDto(type, data, source, subject, correlationId, causationId,
                 deduplicationId, messageGroup, clientCode, contextData, headers);
@@ -216,7 +220,10 @@ public final class CreateEventDto {
         putIfNotNull(payload, "deduplicationId",
                 deduplicationId == null || deduplicationId.isBlank() ? rowId : deduplicationId);
         putIfNotNull(payload, "messageGroup", messageGroup);
-        putIfNotNull(payload, "clientCode", clientCode);
+        // The platform's own context names no client (write-path contract section 7):
+        // "_platform" is no client's identifier, so it is left out.
+        putIfNotNull(payload, "clientCode",
+                OutboxManager.PLATFORM_CLIENT_CODE.equals(clientCode) ? null : clientCode);
         if (!contextData.isEmpty()) {
             payload.put("contextData", contextData);
         }

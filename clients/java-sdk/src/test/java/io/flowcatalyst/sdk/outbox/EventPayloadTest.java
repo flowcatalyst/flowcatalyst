@@ -57,6 +57,22 @@ class EventPayloadTest {
     }
 
     @Test
+    void thePlatformsOwnClientCodeIsLeftOut() {
+        OutboxManagerTest.CapturingDriver driver = new OutboxManagerTest.CapturingDriver();
+        OutboxManager outbox = new OutboxManager(driver, "clt_1");
+        outbox.createEvent(CreateEventDto.create("orders:sales:order:created", Map.of())
+                .withClientCode(OutboxManager.PLATFORM_CLIENT_CODE));
+        outbox.createAuditLog(CreateAuditLogDto.create("Order", "o1", "place")
+                .withClientCode(OutboxManager.PLATFORM_CLIENT_CODE));
+        for (OutboxMessage row : driver.inserted) {
+            assertFalse(MAPPER.readTree(row.payload()).has("clientCode"), row.payload());
+        }
+
+        outbox.createEvent(CreateEventDto.create("orders:sales:order:created", Map.of()).withClientCode("acme"));
+        assertEquals("acme", MAPPER.readTree(driver.inserted.get(2).payload()).get("clientCode").asString());
+    }
+
+    @Test
     void anInjectedClockDatesTheRowAndTheAuditEntry() {
         Instant now = Instant.parse("2026-10-13T09:00:00.250Z");
         OutboxManagerTest.CapturingDriver driver = new OutboxManagerTest.CapturingDriver();

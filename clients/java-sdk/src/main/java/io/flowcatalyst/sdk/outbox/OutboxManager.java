@@ -27,7 +27,10 @@ import java.util.Map;
  */
 public final class OutboxManager {
 
-    /** The client code of platform-scoped writers; dispatch jobs written under it carry no clientCode. */
+    /**
+     * The client code of platform-scoped writers. No row written under it names a client:
+     * events, audit logs, dispatch jobs and pushes leave clientCode out, and the credential decides.
+     */
     public static final String PLATFORM_CLIENT_CODE = "_platform";
 
     private final OutboxDriver driver;

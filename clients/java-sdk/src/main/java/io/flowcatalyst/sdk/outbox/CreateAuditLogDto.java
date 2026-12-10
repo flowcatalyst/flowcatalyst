@@ -97,7 +97,11 @@ public final class CreateAuditLogDto {
         return c;
     }
 
-    /** Set the FlowCatalyst client (by code) this audit log belongs to. */
+    /**
+     * Set the FlowCatalyst client (by code) this audit log belongs to. {@link
+     * OutboxManager#PLATFORM_CLIENT_CODE} names no client: the payload leaves it out and the
+     * credential decides.
+     */
     public CreateAuditLogDto withClientCode(String clientCode) {
         CreateAuditLogDto c = copy();
         c.clientCode = clientCode;
@@ -150,7 +154,10 @@ public final class CreateAuditLogDto {
         putIfNotNull(payload, "source", source);
         putIfNotNull(payload, "correlationId", correlationId);
         putIfNotNull(payload, "applicationCode", applicationCode);
-        putIfNotNull(payload, "clientCode", clientCode);
+        // The platform's own context names no client (write-path contract section 7):
+        // "_platform" is no client's identifier, so it is left out.
+        putIfNotNull(payload, "clientCode",
+                OutboxManager.PLATFORM_CLIENT_CODE.equals(clientCode) ? null : clientCode);
         if (!metadata.isEmpty()) payload.put("metadata", metadata);
         return payload;
     }
