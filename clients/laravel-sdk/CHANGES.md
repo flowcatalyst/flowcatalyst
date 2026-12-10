@@ -1,13 +1,18 @@
 # Changes
 
-## Unreleased
+## 0.33.0
 
 - Behaviour change (platform, 2026-12-10): `subscriptions()->pause()` now holds the subscription: dispatch jobs are still created for its events and wait, pending, until `resume()`. What pause did before (no jobs are made) is now `subscriptions()->disable()`, and the platform migrates existing PAUSED subscriptions to DISABLED. Additive: `subscriptions()->disable()` / `enable()` (void; the platform answers 204), `connections()->disable()` / `enable()` (return the `Connection`, like `pause()` / `activate()`), and `DISABLED` in `SubscriptionStatus` and `ConnectionStatus`. A DISABLED connection's subscriptions create no jobs and a new dispatch job naming it is refused (409 `CONNECTION_DISABLED`). `resume()` refuses a DISABLED subscription (`SUBSCRIPTION_DISABLED`), `enable()` a PAUSED one (`SUBSCRIPTION_PAUSED`); likewise `activate()` / `enable()` on connections (`CONNECTION_DISABLED`, `CONNECTION_PAUSED`). Needs a platform with these routes.
 - Additive (synthetic users): `Principal` gains `synthetic` (`false` when absent) and `generatedPassword` (set only on a `createUser` answer that asked for one; shown once, never log it), both trailing constructor parameters with defaults. `CreateUserRequest` gains `synthetic` and `generatePassword`, sent only when set, and `principals()->list()` a `synthetic` filter. The regenerated `Generated\` models carry the same fields and the reset-password response.
 - Behaviour change: `CreateEventDto` and `CreateAuditLogDto` leave `clientCode` out of the payload when it is `_platform` (`CreatePushDto::PLATFORM_CLIENT_CODE`), as dispatch jobs and pushes already did: it is no client's identifier, and the platform skipped or refused such rows (the framework's write-path contract, section 7, 2026-12-10). The pinned `tests/Fixtures/push/outbox-push.json` is the framework's again.
 - Additive: `Delivery` gains `contextData` (the envelope's `contextData`, a list of `['key' => …, 'value' => …]` in the order sent; `[]` when absent, including from a platform older than 2026-12-10) and `contextValue($key)`, the first entry's value or `null`. The constructor's new `$contextData` parameter comes last with a default, so existing calls are unchanged. A malformed `contextData` throws `DeliveryParseException` (`INVALID_FIELD`, field `contextData`), like any other malformed optional member.
+
+## 0.31.0
+
 - Additive: searchable keys are a definition category beside event types. `SyncDefinitionSet::withSearchableKeys([...])` / `addSearchableKey()` declare them (duplicates collapse), `DefinitionSynchronizer` sends them after event types to `POST /api/applications/{appCode}/searchable-keys/sync` (`removeUnlisted` as for event types), `SyncOptions::$syncSearchableKeys` (default true) and `SyncOptions::searchableKeysOnly()` control it, and `SyncResult::$searchableKeys` reports the counts (a failure lands in its `error`, as for event types). New `FlowCatalyst::searchableKeys()->sync()` resource. A platform without the endpoint answers 404, which is an ordinary failure of that step. See `docs/syncing-definitions.md`.
-- Additive: ID tokens and access tokens signed with EdDSA (Ed25519, RFC 8037; `Ed25519` is accepted as the same algorithm) now verify against the platform's JWKS (OKP/Ed25519 keys). Verification uses ext-sodium, which is bundled with PHP; without it an EdDSA token is refused. The algorithm is bound to the key type (RS256 only against RSA keys, EdDSA only against Ed25519 keys). ML-DSA tokens are refused: set the OAuth client's ID-token algorithm to RS256 or EdDSA. Field tokens stay RS256-only.
+
+## 0.27.0
+
 - Behaviour change: outbox rows are stamped in UTC with milliseconds (`2026-12-01 10:15:02.481`), whatever PHP's
   default time zone; before, `created_at`/`updated_at` were PHP's local time to the second. On Postgres the
   database driver sends them with `+00:00`, so a TIMESTAMPTZ column stores the right instant whatever the session's
@@ -34,6 +39,10 @@
 - Additive: `CreateEventDto` `data` may be a JSON string, sent as it is (no decode and re-encode); a string that is
   not valid JSON throws `InvalidArgumentException`. The `data` property is now `array|string`. `withTime()` sets
   the event's `time` (RFC 3339 UTC with milliseconds); unset, the platform stamps it on accept.
+
+## 0.25.0
+
+- Additive: ID tokens and access tokens signed with EdDSA (Ed25519, RFC 8037; `Ed25519` is accepted as the same algorithm) now verify against the platform's JWKS (OKP/Ed25519 keys). Verification uses ext-sodium, which is bundled with PHP; without it an EdDSA token is refused. The algorithm is bound to the key type (RS256 only against RSA keys, EdDSA only against Ed25519 keys). ML-DSA tokens are refused: set the OAuth client's ID-token algorithm to RS256 or EdDSA. Field tokens stay RS256-only.
 
 ## 0.24.0
 
