@@ -3,7 +3,7 @@
 Notable changes to `@flowcatalyst/sdk`. Releases are tagged
 `typescript-sdk/vX.Y.Z` in the platform repository.
 
-## Unreleased
+## 0.35.0
 
 ### Changed
 - `subscriptions().pause(id)` now **holds** the subscription on a platform
@@ -12,14 +12,11 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   is now `disable(id)`, and existing PAUSED subscriptions are migrated to
   DISABLED by the platform. `resume` refuses a DISABLED subscription (409
   `SUBSCRIPTION_DISABLED`).
-
-### Security
-- `PgSessionStore` / `RedisSessionStore` now store only `h1:` + base64url
-  SHA-256 of the session id (the `sid` column / Redis key), never the id the
-  cookie carries. Existing raw-keyed sessions are re-keyed on first read
-  (`acceptLegacySessionIds`, default `true`; set `false` one session lifetime
-  after upgrading). The stored payload still holds access/refresh tokens in
-  clear; protect the table/keyspace accordingly.
+- The outbox leaves `clientCode` out of an event or audit log whose client
+  code is `_platform` (`PLATFORM_CLIENT_CODE`), as dispatch jobs and pushes
+  already did: it is no client's identifier, and the platform skipped or
+  refused such rows (the framework's write-path contract, section 7,
+  2026-12-10). The pinned `outbox-push.json` is the framework's again.
 
 ### Added
 - `subscriptions().disable(id)` / `enable(id)` (no jobs are made while
@@ -36,12 +33,50 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   members where it had three. `contextValue(delivery, key)` returns the first
   entry's value or `undefined`. A malformed `contextData` throws
   `DeliveryParseError` with `invalid_member`.
+- Synthetic users, in the generated types the `principals()` resource uses:
+  `CreateUserRequest` gains `synthetic` and `generatePassword`, a principal
+  `synthetic` and, on the answer to a create that asked for one,
+  `generatedPassword` (shown once; never log it). `ResetPasswordRequest`
+  gains `generatePassword` and its `newPassword` is optional; the generated
+  `ResetPasswordResponse` carries `generatedPassword` (`resetPassword` still
+  resolves to `unknown`). `PrincipalFilters` gains `synthetic` (`"true"` or
+  `"false"`). Needs a platform with synthetic users.
+
+## 0.33.0
+
+### Added
 - Searchable keys in the definition sync: `defineApplication(...).withSearchableKeys(["order", "shipment"])`
   declares the tag keys the platform indexes; the sync posts them to
   `/api/applications/{appCode}/searchable-keys/sync` right after event types
   (honouring `removeUnlisted`; `skipSearchableKeys` opts out), the result gains
   `searchableKeys`, and `client.searchableKeys().sync(...)` is the resource call.
   Keys listed twice are sent once.
+
+## 0.32.0
+
+### Security
+- `PgSessionStore` / `RedisSessionStore` now store only `h1:` + base64url
+  SHA-256 of the session id (the `sid` column / Redis key), never the id the
+  cookie carries. Existing raw-keyed sessions are re-keyed on first read
+  (`acceptLegacySessionIds`, default `true`; set `false` one session lifetime
+  after upgrading). The stored payload still holds access/refresh tokens in
+  clear; protect the table/keyspace accordingly.
+
+### Changed
+- `CookieSessionStore.write()` throws `SessionCookieTooLargeError` and sets no
+  cookie when the cookie's name and value would be over 4096 bytes
+  (`MAX_COOKIE_BYTES`). Before, the oversized cookie was sent, the browser
+  ignored it, and the user was sent round the login again. An ML-DSA-65
+  access token (about 5 KB) never fits: use `PgSessionStore` or
+  `RedisSessionStore` with those.
+- Bearer and ID-token verification accepts ML-DSA-65 next to RS256 and EdDSA
+  (Node.js >= 24.7.0 and jose >= 6.1.0; otherwise such a token is refused with
+  an error that names the missing support). HS*, ES*, PS* and `none` are
+  refused.
+
+## 0.30.0
+
+### Added
 - `CreateDispatchJobDto.of(code, targetUrl)`: the framework write-path entry
   point the shared outbox conformance vector pins (kind `TASK`, source = the
   code's application segment, payload `{}` as `application/json`, `dataOnly`
@@ -64,21 +99,6 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   package root. Not for data-only subscriptions (raw payload, no envelope).
 
 ### Changed
-- The outbox leaves `clientCode` out of an event or audit log whose client
-  code is `_platform` (`PLATFORM_CLIENT_CODE`), as dispatch jobs and pushes
-  already did: it is no client's identifier, and the platform skipped or
-  refused such rows (the framework's write-path contract, section 7,
-  2026-12-10). The pinned `outbox-push.json` is the framework's again.
-- `CookieSessionStore.write()` throws `SessionCookieTooLargeError` and sets no
-  cookie when the cookie's name and value would be over 4096 bytes
-  (`MAX_COOKIE_BYTES`). Before, the oversized cookie was sent, the browser
-  ignored it, and the user was sent round the login again. An ML-DSA-65
-  access token (about 5 KB) never fits: use `PgSessionStore` or
-  `RedisSessionStore` with those.
-- Bearer and ID-token verification accepts ML-DSA-65 next to RS256 and EdDSA
-  (Node.js >= 24.7.0 and jose >= 6.1.0; otherwise such a token is refused with
-  an error that names the missing support). HS*, ES*, PS* and `none` are
-  refused.
 - TSID layout now matches the Go and Java SDKs: bits 63..22 are Unix-epoch
   milliseconds (42 bits), bits 21..10 a 12-bit sequence (random start in each
   new millisecond, +1 within it, borrowing the next millisecond after 4096, never
