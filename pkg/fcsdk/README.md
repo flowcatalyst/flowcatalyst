@@ -632,7 +632,7 @@ this tree through `replace ... => ./pkg/fcsdk`. The SDK imports nothing from
 the platform. Wire references: `docs/wire-contract.md`, the OpenAPI lock
 `api/openapi.lock.json`.
 
-## Unreleased
+## v0.13.0
 
 - **Subscription and connection states** (ACTIVE, PAUSED, DISABLED).
   `Subscriptions.Pause` now **holds**: jobs are still made for the
@@ -647,6 +647,29 @@ the platform. Wire references: `docs/wire-contract.md`, the OpenAPI lock
   `Connections.Activate` and `Enable` likewise (`CONNECTION_DISABLED`,
   `CONNECTION_PAUSED`). `UpdateConnectionRequest.Status` accepts `DISABLED`.
   Needs a platform with these routes.
+- **Delivery context data.** `webhook.Delivery` gains `ContextData`
+  (`[]ContextEntry`, the envelope's `contextData`: the event's context data, or
+  a directly created dispatch job's metadata, in the order sent; empty when
+  absent, as from a platform older than 2026-12-10) and `ContextValue(key)`,
+  the first entry's value. A malformed `contextData` is a
+  `DeliveryInvalidField` error.
+- **`_platform` names no client** (behaviour change; the framework's write-path
+  contract, section 7, 2026-12-10). A writer configured with
+  `outbox.PlatformClientCode`, or an event whose `ClientCode()` is `_platform`,
+  now leaves `clientCode` out of event and audit payloads, as dispatch jobs and
+  pushes already did; the platform skipped or refused such rows. The outbox
+  conformance vectors are the framework's again.
+- **Synthetic users.** `CreateUserRequest` gains `Synthetic` and
+  `GeneratePassword`; `PrincipalResponse` gains `Synthetic` and
+  `GeneratedPassword` (set only on a create that asked for one; shown once,
+  never log it); `PrincipalFilters` gains `Synthetic` (`"true"` or `"false"`).
+  `ResetPasswordRequest` gains `GeneratePassword` and sends `NewPassword` only
+  when set; the new `Principals().ResetPasswordWithResponse` returns the
+  answer with its generated password (`ResetPassword` is unchanged). Needs a
+  platform with synthetic users.
+
+## v0.9.0
+
 - **Usage records** (`docs/metering-spec.md`): `outbox.TypeUsage`, `outbox.Usage`
   (`NewUsage`, `WithID`, `WithClientCode`, `WithCorrelationID`, `WithReference`,
   `WithMessageGroup`), `UsagePayload`, `UsageRow`, `UsageError` and its codes;
