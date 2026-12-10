@@ -9,6 +9,7 @@ import io.flowcatalyst.sdk.webhook.DeliveryParseException.Code;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -20,7 +21,11 @@ class DeliveryTest {
     record Order(String orderId, String status, double total, List<Line> lines, boolean express) {}
 
     private static byte[] golden() throws IOException {
-        try (var in = DeliveryTest.class.getResourceAsStream("/webhook/delivery-body.json")) {
+        return resource("/webhook/delivery-body.json");
+    }
+
+    private static byte[] resource(String name) throws IOException {
+        try (var in = DeliveryTest.class.getResourceAsStream(name)) {
             return in.readAllBytes();
         }
     }
@@ -47,6 +52,43 @@ class DeliveryTest {
         assertEquals(129.95, d.data().total());
         assertEquals("SKU-42", d.data().lines().getFirst().sku());
         assertTrue(d.data().express());
+        assertEquals(List.of(), d.contextData());
+    }
+
+    @Test
+    void contextData() throws IOException {
+        Delivery<Order> d = Delivery.parse(resource("/webhook/delivery-body-context-data.json"), Order.class);
+        assertEquals(List.of(
+                new Delivery.ContextEntry("sourceEventId", "legacy-42"),
+                new Delivery.ContextEntry("tenant", "acme"),
+                new Delivery.ContextEntry("sourceEventId", "legacy-43")), d.contextData());
+        assertEquals(Optional.of("legacy-42"), d.contextValue("sourceEventId"));
+        assertEquals(Optional.of("acme"), d.contextValue("tenant"));
+        assertEquals(Optional.empty(), d.contextValue("missing"));
+        assertEquals("PLACED", d.data().status());
+    }
+
+    @Test
+    void contextDataAbsentNullOrEmptyIsEmpty() {
+        for (String extra : List.of("", ",\"contextData\":null", ",\"contextData\":[]")) {
+            Delivery<JsonNode> d = Delivery.parse("{\"id\":\"a\",\"type\":\"t\",\"attemptNumber\":1" + extra + "}");
+            assertEquals(List.of(), d.contextData());
+            assertEquals(Optional.empty(), d.contextValue("sourceEventId"));
+        }
+        // The constructor without contextData, and a null list, give an empty list too.
+        assertEquals(List.of(), new Delivery<>("a", "t", 1, null, null, null, null, null, null, null, null, null)
+                .contextData());
+        assertEquals(List.of(), new Delivery<>("a", "t", 1, null, null, null, null, null, null, null, null,
+                (List<Delivery.ContextEntry>) null, null).contextData());
+    }
+
+    @Test
+    void malformedContextDataIsAnInvalidField() {
+        for (String cd : List.of("{\"key\":\"a\",\"value\":\"b\"}", "\"x\"", "[\"a\"]", "[null]",
+                "[{\"key\":\"a\"}]", "[{\"key\":\"a\",\"value\":1}]", "[{\"key\":null,\"value\":\"b\"}]")) {
+            assertEquals(Code.INVALID_FIELD,
+                    fails("{\"id\":\"a\",\"type\":\"t\",\"attemptNumber\":1,\"contextData\":" + cd + "}").code(), cd);
+        }
     }
 
     @Test

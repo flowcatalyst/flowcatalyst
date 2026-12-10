@@ -675,8 +675,14 @@ if (alreadyProcessed(d.id())) return;   // id = the dispatch job id, same on eve
 
 `Delivery` carries `id`, `type`, `attemptNumber`, `time`, `dataContentType`, `source`,
 `subject`, `correlationId`, `messageGroup`, `clientId`, `clientCode` (optional members are
-`null` when absent) and `data` (any JSON value; a string when the stored payload was not
-valid JSON). Unknown members are ignored. A malformed body throws the unchecked
+`null` when absent), `contextData` and `data` (any JSON value; a string when the stored
+payload was not valid JSON). Unknown members are ignored. `contextData()` is the event's
+context data, a `List<Delivery.ContextEntry>` (`key()`, `value()`) in the order sent (for a
+dispatch job created directly, the job's metadata); a key may repeat, and
+`contextValue("sourceEventId")` returns the first entry's value as an `Optional<String>`. It
+is never `null`: an empty list when the envelope has none, and from a platform older than
+2026-12-10. A `contextData` that is not a list of objects with a string `key` and `value`
+throws `DeliveryParseException` with `INVALID_FIELD`. A malformed body throws the unchecked
 `DeliveryParseException`, whose `code()` says what failed. A data-only subscription's body is
 the raw payload with no envelope, so `Delivery` is not for it.
 

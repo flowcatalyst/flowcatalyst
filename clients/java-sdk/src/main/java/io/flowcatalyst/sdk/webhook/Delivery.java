@@ -5,6 +5,9 @@ import io.flowcatalyst.sdk.webhook.DeliveryParseException.Code;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JavaType;
@@ -24,7 +27,8 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>This is not for a data-only subscription: its body is the raw payload with no envelope.
  *
- * <p>Optional members are {@code null} when absent or JSON null. Unknown members are ignored.
+ * <p>Optional members are {@code null} when absent or JSON null, except {@code contextData}, which
+ * is an empty list then. Unknown members are ignored.
  *
  * @param id              the dispatch job id; the same on every retry, so it is the idempotency key
  * @param type            the event type code
@@ -37,6 +41,10 @@ import tools.jackson.databind.ObjectMapper;
  * @param messageGroup    ordering group
  * @param clientId        the client (tenant) id, absent for platform-scoped jobs
  * @param clientCode      the client's identifier slug, absent when the client did not resolve
+ * @param contextData     the event's context data: the key/value entries its producer attached (for
+ *                        a dispatch job created directly, the job's metadata), in the order sent; a
+ *                        key may repeat. Never {@code null}: empty when the envelope has none,
+ *                        including from a platform older than 2026-12-10. See {@link #contextValue}.
  * @param data            the payload; any JSON value. When the stored payload was not valid
  *                        JSON, the platform sends it as a string. {@code null} when absent or null.
  */
@@ -52,9 +60,49 @@ public record Delivery<T>(
         String messageGroup,
         String clientId,
         String clientCode,
+        List<ContextEntry> contextData,
         T data) {
 
     private static final ObjectMapper MAPPER = Json.newMapper();
+
+    /** One key/value entry of a delivery's {@code contextData}. */
+    public record ContextEntry(String key, String value) {}
+
+    /** The canonical constructor; a {@code null} {@code contextData} becomes an empty list. */
+    public Delivery {
+        contextData = contextData == null ? List.of() : List.copyOf(contextData);
+    }
+
+    /**
+     * The constructor before {@code contextData} existed, kept so code that builds a delivery (a
+     * test, say) still compiles; {@code contextData} is empty.
+     */
+    public Delivery(
+            String id,
+            String type,
+            int attemptNumber,
+            Instant time,
+            String dataContentType,
+            String source,
+            String subject,
+            String correlationId,
+            String messageGroup,
+            String clientId,
+            String clientCode,
+            T data) {
+        this(id, type, attemptNumber, time, dataContentType, source, subject, correlationId, messageGroup,
+                clientId, clientCode, List.of(), data);
+    }
+
+    /** The value of the first {@code contextData} entry named {@code key}, if there is one. */
+    public Optional<String> contextValue(String key) {
+        for (ContextEntry e : contextData) {
+            if (e.key().equals(key)) {
+                return Optional.of(e.value());
+            }
+        }
+        return Optional.empty();
+    }
 
     /** Parse with {@code data} left as a JSON tree. */
     public static Delivery<JsonNode> parse(byte[] rawBody) {
@@ -133,6 +181,7 @@ public record Delivery<T>(
                 optionalString(root, "messageGroup"),
                 optionalString(root, "clientId"),
                 optionalString(root, "clientCode"),
+                contextData(root),
                 data);
     }
 
@@ -153,6 +202,27 @@ public record Delivery<T>(
 
     private static byte[] bytes(String s) {
         return s == null ? null : s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static List<ContextEntry> contextData(JsonNode root) {
+        JsonNode n = root.get("contextData");
+        if (n == null || n.isNull()) {
+            return List.of();
+        }
+        if (!n.isArray()) {
+            throw new DeliveryParseException(Code.INVALID_FIELD, "Delivery 'contextData' is not a list.");
+        }
+        List<ContextEntry> out = new ArrayList<>(n.size());
+        for (JsonNode e : n) {
+            JsonNode key = e.get("key");
+            JsonNode value = e.get("value");
+            if (!e.isObject() || key == null || !key.isString() || value == null || !value.isString()) {
+                throw new DeliveryParseException(Code.INVALID_FIELD,
+                        "Delivery 'contextData' entries must be objects with a string 'key' and 'value'.");
+            }
+            out.add(new ContextEntry(key.asString(), value.asString()));
+        }
+        return out;
     }
 
     private static String optionalString(JsonNode root, String name) {
