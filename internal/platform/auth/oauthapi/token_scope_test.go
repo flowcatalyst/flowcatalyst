@@ -2,11 +2,21 @@ package oauthapi
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/loginattempt"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 )
 
 // fixedCeiling returns a State whose FlattenPermissions always yields the given
@@ -156,6 +166,128 @@ func TestGrantedScope(t *testing.T) {
 		}
 		if !sortedEqual(granted, []string{"platform:iam:role:delete"}) {
 			t.Errorf("granted = %v, want the requested perm", granted)
+		}
+	})
+}
+
+func decodePayloadMap(t *testing.T, token string) map[string]any {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		t.Fatalf("malformed JWT: %d parts", len(parts))
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	return m
+}
+
+// TestUnscopedTokensOmitPermissionCeiling guards against JWT header bloat
+// (AWS ALB rejects any single request header over 16 KB): unscoped platform
+// tokens (fcdev-cli interactive logins and unscoped client_credentials grants)
+// carry the principal's roles and omit the flattened permission ceiling from
+// the JWT scope claim, while explicit scope requests still narrow as before.
+func TestUnscopedTokensOmitPermissionCeiling(t *testing.T) {
+	manyPerms := make([]string, 500)
+	for i := range manyPerms {
+		manyPerms[i] = fmt.Sprintf("platform:domain%02d:resource%03d:manage", i/25, i)
+	}
+
+	s := &State{
+		Auth: testAuthService(t),
+		FlattenPermissions: func(context.Context, []string) ([]string, error) {
+			return manyPerms, nil
+		},
+	}
+
+	admin := principal.NewUser("super@example.com", principal.ScopeAnchor)
+	admin.Roles = []serviceaccount.RoleAssignment{{Role: role.MustParseName("platform:super-admin")}}
+
+	fcdevClient := &auth.OAuthClient{
+		ClientID:  auth.FcdevCLIClientID,
+		Active:    true,
+		APIAccess: true,
+	}
+
+	t.Run("unscoped fcdev-cli token omits scope and stays compact", func(t *testing.T) {
+		tok, err := s.mintInteractiveAccessToken(context.Background(), admin, fcdevClient, "openid email profile offline_access")
+		if err != nil {
+			t.Fatalf("mintInteractiveAccessToken: %v", err)
+		}
+		if len(tok) >= 4096 {
+			t.Fatalf("token length = %d bytes, want < 4096", len(tok))
+		}
+		claims := decodePayloadMap(t, tok)
+		if scope, _ := claims["scope"].(string); scope != "" {
+			t.Errorf("scope = %q, want empty on unscoped fcdev-cli token", scope)
+		}
+		if roles := decodeRoles(t, tok); !sortedEqual(roles, []string{"platform:super-admin"}) {
+			t.Errorf("roles = %v, want [platform:super-admin]", roles)
+		}
+	})
+
+	t.Run("explicitly scoped fcdev-cli token still embeds narrowed scope", func(t *testing.T) {
+		want := manyPerms[0]
+		tok, err := s.mintInteractiveAccessToken(context.Background(), admin, fcdevClient, "openid "+want+" platform:nope:none:none")
+		if err != nil {
+			t.Fatalf("mintInteractiveAccessToken: %v", err)
+		}
+		claims := decodePayloadMap(t, tok)
+		if scope, _ := claims["scope"].(string); scope != want {
+			t.Errorf("scope = %q, want %q", scope, want)
+		}
+	})
+
+	t.Run("unscoped client_credentials token omits scope and stays compact", func(t *testing.T) {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/oauth/token", nil)
+		s.mintClientCredentialsToken(rr, req, admin, tokenRequest{GrantType: "client_credentials"}, nil,
+			loginattempt.AttemptServiceAccountToken, "the service account's granted permissions")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+		}
+		var resp TokenResponse
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.AccessToken) >= 4096 {
+			t.Fatalf("token length = %d bytes, want < 4096", len(resp.AccessToken))
+		}
+		if resp.Scope != nil && *resp.Scope != "" {
+			t.Errorf("response scope = %q, want empty", *resp.Scope)
+		}
+		claims := decodePayloadMap(t, resp.AccessToken)
+		if scope, _ := claims["scope"].(string); scope != "" {
+			t.Errorf("jwt scope = %q, want empty", scope)
+		}
+		if roles := decodeRoles(t, resp.AccessToken); !sortedEqual(roles, []string{"platform:super-admin"}) {
+			t.Errorf("roles = %v, want [platform:super-admin]", roles)
+		}
+	})
+
+	t.Run("explicitly scoped client_credentials token embeds only requested permissions", func(t *testing.T) {
+		want := manyPerms[7]
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/oauth/token", nil)
+		s.mintClientCredentialsToken(rr, req, admin, tokenRequest{
+			GrantType: "client_credentials",
+			Scope:     want + " platform:unheld:item:delete",
+		}, nil, loginattempt.AttemptServiceAccountToken, "the service account's granted permissions")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+		}
+		var resp TokenResponse
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		claims := decodePayloadMap(t, resp.AccessToken)
+		if scope, _ := claims["scope"].(string); scope != want {
+			t.Errorf("jwt scope = %q, want %q", scope, want)
 		}
 	})
 }

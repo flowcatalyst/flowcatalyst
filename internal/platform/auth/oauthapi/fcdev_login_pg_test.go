@@ -247,10 +247,10 @@ func TestFcdevLoginHappyPath(t *testing.T) {
 	assert.Equal(t, string(rig.user), claims["sub"])
 	assert.Equal(t, "fcdev-happy@login.test", claims["email"])
 	assert.ElementsMatch(t, rig.roleNames, claims["roles"])
-	scope, _ := claims["scope"].(string)
-	for _, r := range rig.roleNames {
-		assert.Contains(t, scope, "perm:"+r)
-	}
+	// Unscoped interactive logins omit the flattened permission ceiling from
+	// the JWT scope claim so super-admin tokens stay well below load-balancer
+	// header limits; the platform middleware derives permissions from roles.
+	assert.Empty(t, claims["scope"])
 	assert.NotEmpty(t, body["refresh_token"])
 	assert.NotEmpty(t, body["id_token"])
 	assert.EqualValues(t, rig.s.Auth.AccessTokenTTLSecs(), body["expires_in"], "normal user access-token TTL")
@@ -455,9 +455,7 @@ func TestFcdevDeactivatedUserAndRemovedRoles(t *testing.T) {
 	require.Equal(t, 200, st, "%v", body)
 	claims := decodeClaims(t, body["access_token"].(string))
 	assert.ElementsMatch(t, rig.roleNames[:1], claims["roles"])
-	scope, _ := claims["scope"].(string)
-	assert.Contains(t, scope, "perm:"+rig.roleNames[0])
-	assert.NotContains(t, scope, "perm:"+rig.roleNames[1])
+	assert.Empty(t, claims["scope"])
 	rt = body["refresh_token"].(string)
 
 	// a code issued before the account is deactivated cannot be redeemed after

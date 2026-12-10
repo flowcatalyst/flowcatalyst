@@ -793,6 +793,16 @@ func (s *State) mintClientCredentialsToken(
 			"Requested scope exceeds "+deniedScopeSubject)
 		return
 	}
+	// Do not dump the principal's entire flattened permission ceiling into the
+	// JWT scope claim when no permission scopes were requested: for a
+	// super-admin that claim alone exceeds 15 KB and trips AWS ALB's 16 KB
+	// header limit. The platform middleware and downstream apps derive
+	// permissions from the roles claim when scope is omitted; explicit scope
+	// requests (and single-app RFC 8707 resource tokens) still emit narrowed
+	// scopes.
+	if !explicit {
+		granted = nil
+	}
 	accessToken, err := s.Auth.GenerateAccessTokenWithScopeAlg(p, granted, accessTokenAlgOf(client))
 	if err != nil {
 		if client != nil {

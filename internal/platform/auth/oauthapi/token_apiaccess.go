@@ -20,8 +20,14 @@ import (
 //     role set — mirroring the id_token backward-compat rule.
 //   - applications claim: the user's accessible applications ∩ the client's;
 //     AllApplications is forced false on a scoped client.
-//   - scope claim: granted permissions derived from the NARROWED roles,
-//     further intersected with the requested scope (grantedScope).
+//   - scope claim: for an app-scoped client (ApplicationIDs configured),
+//     granted permissions derived from the NARROWED roles, further intersected
+//     with the requested scope (grantedScope). For an unscoped platform client
+//     (e.g. fcdev-cli, no ApplicationIDs), scope is embedded only when
+//     permission scopes were explicitly requested — otherwise it is omitted so
+//     the JWT carries roles without dumping hundreds of flattened permissions
+//     past load-balancer header limits (the platform middleware resolves
+//     permissions from roles when scope is empty).
 //
 // So an app-scoped client can never mint authority beyond its own
 // applications, however broad the user's platform access is.
@@ -61,9 +67,12 @@ func (s *State) mintInteractiveAccessTokenFor(ctx context.Context, p *principal.
 		clone.AccessibleApplicationIDs = ids.Typed[ids.ApplicationID](intersectApps(p, client.ApplicationIDs))
 		narrowed = &clone
 	}
-	granted, _, err := s.grantedScope(ctx, narrowed, requestedScope)
+	granted, explicit, err := s.grantedScope(ctx, narrowed, requestedScope)
 	if err != nil {
 		return "", err
+	}
+	if len(client.ApplicationIDs) == 0 && !explicit {
+		granted = nil
 	}
 	return s.Auth.GenerateAccessTokenWithScopeFor(narrowed, granted, client.ClientID, client.AccessTokenSignedResponseAlg)
 }
