@@ -1116,7 +1116,9 @@ func buildPayload(job *dispatchjob.DispatchJob, clientCode string) []byte {
 // resolve) — embedded as clientCode alongside clientId, per
 // docs/spec/webhook-client-code.md R1. Ignored in data-only mode: that body
 // is the raw payload, byte-for-byte, with no envelope to carry it — R2 covers
-// that case with the X-FlowCatalyst-Client header instead.
+// that case with the X-FlowCatalyst-Client header instead. The envelope's
+// contextData is the job's metadata ([{key, value}], in the job's order;
+// absent when it has none); a data-only body does not carry it either.
 func buildPayloadWithGroup(job *dispatchjob.DispatchJob, clientCode string, messageGroup *string) []byte {
 	if job.DataOnly {
 		if job.Payload != nil {
@@ -1155,6 +1157,13 @@ func buildPayloadWithGroup(job *dispatchjob.DispatchJob, clientCode string, mess
 		if clientCode != "" {
 			env["clientCode"] = clientCode
 		}
+	}
+	if len(job.Metadata) > 0 {
+		// The event's context data (or, for a job made directly, the
+		// metadata its creator gave it), in the job's order; the key is
+		// absent when there is none (owner ruling 2026-12-10: subscribers
+		// receive it).
+		env["contextData"] = job.Metadata
 	}
 	if job.Payload != nil {
 		// Embed as JSON when it parses; otherwise pass the raw string through

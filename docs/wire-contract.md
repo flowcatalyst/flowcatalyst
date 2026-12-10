@@ -1007,7 +1007,22 @@ this endpoint; it never sees the real webhook). The request:
   present, `dataContentType` (the job's payload content type), `source`, `subject`, `correlationId`, `messageGroup` (the event's own group, not the per-subscription key the job is ordered by), `clientId`,
   `clientCode` (identifier slug, alongside `clientId`, omitted — the key
   absent, not null — when the job has no `clientId` or the client cannot be
-  resolved), and `data` (the parsed or raw payload).
+  resolved), `contextData`, and `data` (the parsed or raw payload).
+- **`contextData`** (owner ruling 2026-12-10, "Subscribers should receive
+  it"): the job's metadata as a JSON array of `{"key": string, "value":
+  string}` objects, in the job's order, duplicates kept. For a job an event
+  fanned out (durable or stream) that is the event's `contextData`, copied
+  onto the job at fan-out; for a job created directly (`POST
+  /api/dispatch-jobs`, the outbox's `DISPATCH_JOB` rows, a function's
+  dispatch, an ingestion) it is the metadata its creator gave the job, so the
+  rule is the same whatever made the job. The key is absent (not `null`, not
+  `[]`) when the job has none. A `dataOnly` delivery does not carry it (its
+  body is the raw payload). It is built in one place
+  (`buildPayloadWithGroup`), so the first attempt, retries, the stream path
+  (`StreamPayload.metadata`) and the console's request preview agree. No
+  limit of its own: it is bounded by the event and job request-size caps. A
+  receiver treats an absent `contextData` (a platform before 2026-12-10) as
+  empty.
 
 Client-identifier resolution is cached in memory
 (`client.NewCachedIdentifierResolver`): a hit is permanent for the process's

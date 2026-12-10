@@ -111,6 +111,7 @@ func TestStreamProcess_HappyPathZeroDBWrites(t *testing.T) {
 		MaxRetries:     3,
 		TimeoutSeconds: 10,
 		CreatedAt:      time.Now().UTC(),
+		Metadata:       []common.StreamMetadata{{Key: "sourceEventId", Value: "legacy-42"}},
 		PayloadZstd:    encoded,
 	}
 
@@ -133,6 +134,9 @@ func TestStreamProcess_HappyPathZeroDBWrites(t *testing.T) {
 	assert.Equal(t, "iot:sensor:temp:sampled", gotEventType)
 	assert.Equal(t, "0HZXY00000001", gotJobID)
 	assert.Equal(t, "acme", gotBody["clientCode"])
+	// The event's context data, carried on the stream payload, reaches the
+	// subscriber in the envelope.
+	assert.Equal(t, []any{map[string]any{"key": "sourceEventId", "value": "legacy-42"}}, gotBody["contextData"])
 }
 
 func TestStreamProcess_FirstFailureMaterializesAndAcks(t *testing.T) {

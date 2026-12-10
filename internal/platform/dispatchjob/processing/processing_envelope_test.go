@@ -74,3 +74,47 @@ func TestDeliver_ContentType(t *testing.T) {
 	c = deliver(&dispatchjob.DispatchJob{ID: "dsj_4", Code: "app:evt", DataOnly: true, Payload: new(`{"a":1}`)})
 	assert.Equal(t, "application/json", c.contentType)
 }
+
+// The envelope carries the job's metadata (an event's context data) as
+// contextData, a list of {key, value} in the job's order; the key is absent
+// when the job has none, and a data-only body never carries it (owner ruling
+// 2026-12-10).
+func TestBuildPayload_ContextData(t *testing.T) {
+	job := &dispatchjob.DispatchJob{
+		ID: "dsj_1", Code: "app:sub:agg:created", Payload: new(`{"a":1}`),
+		CreatedAt: time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC),
+		Metadata: []dispatchjob.Metadata{
+			{Key: "sourceEventId", Value: "legacy-42"},
+			{Key: "tenant", Value: "acme"},
+			{Key: "sourceEventId", Value: "legacy-43"},
+		},
+	}
+	body := buildPayload(job, "")
+	var env struct {
+		ContextData []map[string]any `json:"contextData"`
+		Data        map[string]any   `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(body, &env))
+	assert.Equal(t, []map[string]any{
+		{"key": "sourceEventId", "value": "legacy-42"},
+		{"key": "tenant", "value": "acme"},
+		{"key": "sourceEventId", "value": "legacy-43"},
+	}, env.ContextData, "every entry, in the job's order, duplicates kept")
+	assert.Equal(t, map[string]any{"a": float64(1)}, env.Data)
+	assert.Contains(t, string(body), `"contextData":[{"key":"sourceEventId","value":"legacy-42"},`)
+
+	// No metadata (nil or empty): no contextData key at all.
+	for _, meta := range [][]dispatchjob.Metadata{nil, {}} {
+		job.Metadata = meta
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(buildPayload(job, ""), &m))
+		_, has := m["contextData"]
+		assert.False(t, has)
+	}
+
+	// Data-only: the raw payload, byte for byte, whatever the metadata.
+	job.DataOnly = true
+	job.Metadata = []dispatchjob.Metadata{{Key: "tenant", Value: "acme"}}
+	assert.JSONEq(t, `{"a":1}`, string(buildPayload(job, "")))
+	assert.Equal(t, `{"a":1}`, string(buildPayload(job, "")))
+}

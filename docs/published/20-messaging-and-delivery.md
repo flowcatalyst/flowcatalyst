@@ -159,6 +159,7 @@ by the job's `dataOnly` flag:
 | `dataContentType` | The content type of the payload, when the job has one (an ingestion's record: its split's type, or for an unsplit HTTP payload the caller's `Content-Type`) |
 | `source`, `subject`, `correlationId`, `messageGroup` | Present when the job has them |
 | `clientId`, `clientCode` | The job's client; `clientCode` (the identifier slug) is left out when the client cannot be resolved |
+| `contextData` | The event's context data: a list of `{"key": …, "value": …}` objects, in the order the producer gave them (for a dispatch job created directly, the job's metadata). Left out when there is none. Since 2026-12-10 |
 | `data` | The payload: parsed JSON when it parses, else the text as a string |
 
 **Data only** (`dataOnly` true) sends the payload **byte for byte, with no
@@ -166,7 +167,7 @@ envelope**. Its `Content-Type` is the **job's own content type** (`application/j
 when it has none), so a job made with `application/xml` reaches the target as XML. What
 the envelope would have carried arrives in headers instead: `X-Dispatch-Job-Id`,
 `X-Event-Type` (the job's code) and `X-FlowCatalyst-Client: {clientId}:{clientCode}`
-(left out when the job has no resolvable client).
+(left out when the job has no resolvable client). Context data is not sent with a data-only delivery.
 
 Both are signed the same way (`X-FlowCatalyst-Signature` over timestamp plus body, with
 `X-FlowCatalyst-Timestamp`); the signature covers the body alone.
