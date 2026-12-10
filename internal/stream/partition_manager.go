@@ -326,6 +326,10 @@ func (m *PartitionManager) recordPass(ctx context.Context, cfg PartitionManagerC
 	}
 	if passErr != nil {
 		msg := passErr.Error()
+		const maxPassErrLen = 2048
+		if len(msg) > maxPassErrLen {
+			msg = msg[:maxPassErrLen-3] + "..."
+		}
 		arg.Error = &msg
 	}
 	if err := dbq.New(m.pool).PartitionPassUpsert(ctx, arg); err != nil {
@@ -333,14 +337,15 @@ func (m *PartitionManager) recordPass(ctx context.Context, cfg PartitionManagerC
 	}
 }
 
-// partitionNames is the names of parent's partitions.
+// partitionNames is the names of parent's partitions in the current schema.
 func (m *PartitionManager) partitionNames(ctx context.Context, parent string) (map[string]bool, error) {
 	rows, err := m.pool.Query(ctx, `
 		SELECT child.relname
 		FROM pg_inherits i
 		JOIN pg_class parent ON i.inhparent = parent.oid
 		JOIN pg_class child ON i.inhrelid = child.oid
-		WHERE parent.relname = $1`, parent)
+		WHERE parent.relname = $1
+		  AND parent.relnamespace = current_schema()::regnamespace`, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -427,11 +432,11 @@ func (m *PartitionManager) expirePayloads(ctx context.Context, now time.Time, re
 	}
 }
 
-// isPartitioned reports whether parent is a partitioned table (relkind 'p').
+// isPartitioned reports whether parent is a partitioned table (relkind 'p') in the current schema.
 func (m *PartitionManager) isPartitioned(ctx context.Context, parent string) (bool, error) {
 	var relkind string
 	err := m.pool.QueryRow(ctx,
-		`SELECT relkind::text FROM pg_class WHERE relname = $1`, parent).Scan(&relkind)
+		`SELECT relkind::text FROM pg_class WHERE relname = $1 AND relnamespace = current_schema()::regnamespace`, parent).Scan(&relkind)
 	if err != nil {
 		// Not found → not partitioned (table may not exist in this DB).
 		if strings.Contains(err.Error(), "no rows") {
@@ -498,7 +503,8 @@ func (m *PartitionManager) dropOld(ctx context.Context, parent string, now time.
 		FROM pg_inherits i
 		JOIN pg_class parent ON i.inhparent = parent.oid
 		JOIN pg_class child ON i.inhrelid = child.oid
-		WHERE parent.relname = $1`, parent)
+		WHERE parent.relname = $1
+		  AND parent.relnamespace = current_schema()::regnamespace`, parent)
 	if err != nil {
 		return 0, err
 	}
@@ -517,6 +523,7 @@ func (m *PartitionManager) dropOld(ctx context.Context, parent string, now time.
 	}
 
 	dropped := 0
+	var dropErrs []error
 	for _, name := range names {
 		end, ok := parsePartitionEnd(name, parent)
 		if !ok {
@@ -525,13 +532,14 @@ func (m *PartitionManager) dropOld(ctx context.Context, parent string, now time.
 		if !end.After(cutoff) { // end <= cutoff
 			if _, err := m.pool.Exec(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %s`, pgQuoteIdent(name))); err != nil {
 				slog.Warn("partition manager: drop failed", "partition", name, "err", err)
+				dropErrs = append(dropErrs, fmt.Errorf("drop partition %s: %w", name, err))
 				continue
 			}
 			slog.Info("dropped expired partition", "partition", name)
 			dropped++
 		}
 	}
-	return dropped, nil
+	return dropped, errors.Join(dropErrs...)
 }
 
 // monthStart returns the first instant of the month `offset` months from now.

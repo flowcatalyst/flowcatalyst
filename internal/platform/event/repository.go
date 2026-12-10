@@ -790,10 +790,12 @@ func (r *Repository) FindByDeduplicationID(ctx context.Context, deduplicationID 
 }
 
 // IDsByDeduplicationID maps each of deduplicationIDs that has a msg_events row
-// stored within DeduplicationWindow to the id of the earliest such row. An id with no row is
+// stored within DeduplicationWindow to the id of the newest such row. An id with no row is
 // absent from the map. One query, for a caller that must answer, after
 // InsertBatch, which event each of a batch's records is (its own, or one an
-// earlier request stored).
+// earlier request stored). Ordering DESC matches FindByDeduplicationID and
+// ensures an event stored just outside DeduplicationWindow (inside
+// deduplicationLookupSlack) cannot shadow a freshly inserted event.
 func (r *Repository) IDsByDeduplicationID(ctx context.Context, deduplicationIDs []string) (map[string]string, error) {
 	out := make(map[string]string, len(deduplicationIDs))
 	if len(deduplicationIDs) == 0 {
@@ -803,7 +805,7 @@ func (r *Repository) IDsByDeduplicationID(ctx context.Context, deduplicationIDs 
 		`SELECT DISTINCT ON (deduplication_id) deduplication_id, id
 		   FROM msg_events
 		  WHERE deduplication_id = ANY($1) AND created_at >= $2
-		  ORDER BY deduplication_id, created_at ASC`, deduplicationIDs, deduplicationSince(deduplicationLookupSlack))
+		  ORDER BY deduplication_id, created_at DESC`, deduplicationIDs, deduplicationSince(deduplicationLookupSlack))
 	if err != nil {
 		return nil, fmt.Errorf("event repo: %w", err)
 	}

@@ -272,19 +272,25 @@ func TestInsertBatch_DedupLooksBackOnlyTheWindow(t *testing.T) {
 	now := time.Now().UTC()
 	inside := now.Add(-event.DeduplicationWindow + time.Hour)
 	before := now.Add(-event.DeduplicationWindow - 3*time.Hour)
+	// Just outside DeduplicationWindow, yet inside deduplicationLookupSlack (1h):
+	// InsertBatch must treat a repeat as new AND IDsByDeduplicationID must return
+	// the newly inserted event rather than the older row inside the slack margin.
+	inSlack := now.Add(-event.DeduplicationWindow - 30*time.Minute)
 	inserted, err := repo.InsertBatch(ctx, []event.Event{
 		mk("evtwin1", "win-inside", inside),
 		mk("evtwin2", "win-before", before),
+		mk("evtwin5", "win-slack", inSlack),
 	})
 	require.NoError(t, err)
-	require.Equal(t, 2, inserted)
+	require.Equal(t, 3, inserted)
 
 	inserted, err = repo.InsertBatch(ctx, []event.Event{
 		mk("evtwin3", "win-inside", now),
 		mk("evtwin4", "win-before", now),
+		mk("evtwin6", "win-slack", now),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, 1, inserted, "only the repeat of the event stored before the window is new")
+	assert.Equal(t, 2, inserted, "repeats of events stored before the window are new")
 
 	var ids []string
 	rows, err := pool.Query(ctx, `SELECT id FROM msg_events WHERE type = 'dedup.window.event' ORDER BY id`)
@@ -295,12 +301,12 @@ func TestInsertBatch_DedupLooksBackOnlyTheWindow(t *testing.T) {
 		ids = append(ids, id)
 	}
 	require.NoError(t, rows.Err())
-	assert.Equal(t, []string{"evtwin1", "evtwin2", "evtwin4"}, ids)
+	assert.Equal(t, []string{"evtwin1", "evtwin2", "evtwin4", "evtwin5", "evtwin6"}, ids)
 
 	// The reads that answer "which event is this record" keep to the window too.
-	stored, err := repo.IDsByDeduplicationID(ctx, []string{"win-inside", "win-before", "win-absent"})
+	stored, err := repo.IDsByDeduplicationID(ctx, []string{"win-inside", "win-before", "win-slack", "win-absent"})
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"win-inside": "evtwin1", "win-before": "evtwin4"}, stored)
+	assert.Equal(t, map[string]string{"win-inside": "evtwin1", "win-before": "evtwin4", "win-slack": "evtwin6"}, stored)
 	found, err := repo.FindByDeduplicationID(ctx, "win-inside")
 	require.NoError(t, err)
 	require.NotNil(t, found)

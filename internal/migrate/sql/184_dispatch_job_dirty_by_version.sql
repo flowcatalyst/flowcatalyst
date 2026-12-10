@@ -41,6 +41,26 @@ SET LOCAL lock_timeout = '5s';
 CREATE INDEX IF NOT EXISTS idx_msg_dispatch_jobs_dirty_v2
     ON msg_dispatch_jobs (created_at)
     WHERE projected_at IS NULL OR updated_at <> projected_at;
+
+-- Verify the replacement index is valid before dropping the old one: if an
+-- online ON ONLY + CONCURRENTLY pre-build left idx_msg_dispatch_jobs_dirty_v2
+-- INVALID, CREATE INDEX IF NOT EXISTS above was a no-op.
+-- +goose StatementBegin
+DO $$
+DECLARE
+    is_valid boolean;
+BEGIN
+    SELECT ix.indisvalid INTO is_valid
+      FROM pg_index ix
+      JOIN pg_class c ON c.oid = ix.indexrelid
+     WHERE c.relname = 'idx_msg_dispatch_jobs_dirty_v2'
+       AND c.relnamespace = current_schema()::regnamespace;
+    IF NOT COALESCE(is_valid, false) THEN
+        RAISE EXCEPTION 'migration 184: replacement index idx_msg_dispatch_jobs_dirty_v2 is missing or invalid; complete or drop the online pre-build before rerunning';
+    END IF;
+END $$;
+-- +goose StatementEnd
+
 DROP INDEX IF EXISTS idx_msg_dispatch_jobs_dirty;
 ALTER INDEX idx_msg_dispatch_jobs_dirty_v2 RENAME TO idx_msg_dispatch_jobs_dirty;
 

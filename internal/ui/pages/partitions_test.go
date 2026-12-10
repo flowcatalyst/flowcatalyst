@@ -174,6 +174,22 @@ func TestPartitionsCalloutOnlyWhenSomethingIsNotOK(t *testing.T) {
 	_, callout, _ = strings.Cut(body, `data-testid="partitions-callout"`)
 	callout, _, _ = strings.Cut(callout, `fc-card-flush`)
 	mustContain(t, callout, "msg_events, fw_push_log", "border-destructive/50")
+
+	// A failed manager pass or stuck DetachPending raises attention even while Coverage is OK.
+	f2 := &fakePartitions{tables: []partitioninfo.Table{
+		managed(partTable("pass_fail", partitioninfo.CoverageOK), false, "drop failed"),
+		func() partitioninfo.Table {
+			tb := managed(partTable("stuck_detach", partitioninfo.CoverageOK), true, "")
+			tb.DetachPending = 1
+			return tb
+		}(),
+	}}
+	body = partitionsRec(t, f2, anchorAdmin(), req{target: "/ui/partitions"}, http.StatusOK)
+	mustContain(t, rowOf(t, body, "pass_fail"), `data-status="Last pass failed"`, "fc-tag-warn")
+	mustContain(t, rowOf(t, body, "stuck_detach"), `data-status="Detach pending"`, "fc-tag-warn")
+	_, callout, _ = strings.Cut(body, `data-testid="partitions-callout"`)
+	callout, _, _ = strings.Cut(callout, `fc-card-flush`)
+	mustContain(t, callout, "pass_fail, stuck_detach", "border-warning/50")
 }
 
 // A table with no partitions that the stream manager does not own (the push log while the push

@@ -29,6 +29,13 @@ type PartitionReader interface {
 	Table(ctx context.Context, name string, now time.Time) (*partitioninfo.TableDetail, error)
 }
 
+// partitionSnapshotReader is an optional single-transaction snapshot interface
+// implemented by *partitioninfo.Reader so full-page /ui/partitions/{table}
+// loads avoid running two separate catalog scans back-to-back.
+type partitionSnapshotReader interface {
+	AllDetails(ctx context.Context, now time.Time) ([]partitioninfo.TableDetail, error)
+}
+
 // Partitions is the Partitions page (/ui/partitions): every partitioned table of the platform
 // database, how it is set up and what partitions it holds, with a warning when the current or the
 // next period has no partition to take an insert. Read-only, over the Postgres catalog and the
@@ -122,6 +129,10 @@ func (h *Partitions) listView(ctx context.Context) (partitionsView, error) {
 	if err != nil {
 		return partitionsView{}, usecase.Internal("REPO", "reading the partitions failed", err)
 	}
+	return buildPartitionsView(tables), nil
+}
+
+func buildPartitionsView(tables []partitioninfo.Table) partitionsView {
 	v := partitionsView{Parents: len(tables)}
 	var bytes int64
 	for i := range tables {
@@ -138,7 +149,7 @@ func (h *Partitions) listView(ctx context.Context) (partitionsView, error) {
 		}
 	}
 	v.TotalSize = byteSize(bytes)
-	return v, nil
+	return v
 }
 
 func toPartRow(t *partitioninfo.Table) partRow {
@@ -158,8 +169,8 @@ func toPartRow(t *partitioninfo.Table) partRow {
 
 func partitionsURL(table string) string { return partitionsPath + "/" + url.PathEscape(table) }
 
-// partStatusOf is the status badge: the coverage, turned to a warning by a partitioned index that
-// is invalid or not attached everywhere.
+// partStatusOf is the status badge: coverage first, then stuck concurrent
+// detaches, index problems, and failed manager passes.
 func partStatusOf(t *partitioninfo.Table) partStatus {
 	// A table with no partitions that the stream manager does not own is one whose owner has not
 	// started (the push log while the push gateway is off): nothing writes to it, so it is not an
@@ -173,13 +184,19 @@ func partStatusOf(t *partitioninfo.Table) partStatus {
 	case partitioninfo.CoverageNextMissing:
 		return partStatus{Label: "Next period missing", Severity: kit.TagWarn, Attention: true}
 	case partitioninfo.CoverageUnknown:
-		if t.IndexProblems == 0 {
+		if t.DetachPending == 0 && t.IndexProblems == 0 && (t.Pass == nil || t.Pass.OK) {
 			return partStatus{Label: "Not assessed", Severity: kit.TagSecondary}
 		}
 	case partitioninfo.CoverageOK:
 	}
+	if t.DetachPending > 0 {
+		return partStatus{Label: "Detach pending", Severity: kit.TagWarn, Attention: true}
+	}
 	if t.IndexProblems > 0 {
 		return partStatus{Label: "Index problem", Severity: kit.TagWarn, Attention: true}
+	}
+	if t.Pass != nil && !t.Pass.OK {
+		return partStatus{Label: "Last pass failed", Severity: kit.TagWarn, Attention: true}
 	}
 	return partStatus{Label: "OK", Severity: kit.TagSuccess}
 }
@@ -296,12 +313,20 @@ func toPartDetail(d *partitioninfo.TableDetail) partDetail {
 	}
 	for i := range d.PartitionList {
 		p := &d.PartitionList[i]
+		from := partDay(p.From)
+		if p.FromUnbounded {
+			from = "MINVALUE"
+		}
+		to := partDay(p.To)
+		if p.ToUnbounded {
+			to = "MAXVALUE"
+		}
 		pp := partPartition{
-			Name: p.Name, From: partDay(p.From), To: partDay(p.To), Position: string(p.Position), Severity: positionSeverity(p.Position),
+			Name: p.Name, From: from, To: to, Position: string(p.Position), Severity: positionSeverity(p.Position),
 			Rows: partRows(p.EstRows, p.RowsKnown), Heap: byteSize(p.HeapBytes), Indexes: byteSize(p.IndexBytes), Total: byteSize(p.TotalBytes),
 			Due: partDay(p.DueToDrop), Detach: p.DetachPending, Sub: p.SubPartitioned,
 		}
-		if p.From == nil {
+		if p.From == nil && p.To == nil {
 			pp.RawBound = p.RawBound
 		}
 		out.PartList = append(out.PartList, pp)
@@ -325,17 +350,17 @@ func (h *Partitions) detail(w http.ResponseWriter, r *http.Request) {
 		h.Shell.Fail(w, r, httperror.NotFound("PartitionedTable", name))
 		return
 	}
-	found, err := h.Reader.Table(ctx, name, h.now())
-	if err != nil {
-		h.Shell.Fail(w, r, usecase.Internal("REPO", "reading the partitions failed", err))
-		return
-	}
-	if found == nil {
-		h.Shell.Fail(w, r, httperror.NotFound("PartitionedTable", name))
-		return
-	}
-	d := toPartDetail(found)
 	if ds.IsDatastar(r) {
+		found, err := h.Reader.Table(ctx, name, h.now())
+		if err != nil {
+			h.Shell.Fail(w, r, usecase.Internal("REPO", "reading the partitions failed", err))
+			return
+		}
+		if found == nil {
+			h.Shell.Fail(w, r, httperror.NotFound("PartitionedTable", name))
+			return
+		}
+		d := toPartDetail(found)
 		sse := ds.NewSSE(w, r)
 		if err := errors.Join(
 			sse.Patch(partDrawerContent(d), ds.Inner("#"+partDrawerID)),
@@ -346,6 +371,40 @@ func (h *Partitions) detail(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if snap, ok := h.Reader.(partitionSnapshotReader); ok {
+		all, err := snap.AllDetails(ctx, h.now())
+		if err != nil {
+			h.Shell.Fail(w, r, usecase.Internal("REPO", "reading the partitions failed", err))
+			return
+		}
+		var found *partitioninfo.TableDetail
+		tables := make([]partitioninfo.Table, len(all))
+		for i := range all {
+			tables[i] = all[i].Table
+			if all[i].Name == name {
+				found = &all[i]
+			}
+		}
+		if found == nil {
+			h.Shell.Fail(w, r, httperror.NotFound("PartitionedTable", name))
+			return
+		}
+		d := toPartDetail(found)
+		view := buildPartitionsView(tables)
+		view.Drawer = &d
+		h.renderPage(w, r, view)
+		return
+	}
+	found, err := h.Reader.Table(ctx, name, h.now())
+	if err != nil {
+		h.Shell.Fail(w, r, usecase.Internal("REPO", "reading the partitions failed", err))
+		return
+	}
+	if found == nil {
+		h.Shell.Fail(w, r, httperror.NotFound("PartitionedTable", name))
+		return
+	}
+	d := toPartDetail(found)
 	view, err := h.listView(ctx)
 	if err != nil {
 		h.Shell.Fail(w, r, err)

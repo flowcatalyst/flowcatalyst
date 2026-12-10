@@ -102,6 +102,9 @@ type Table struct {
 	// IndexProblems counts the partitioned indexes that are invalid or not attached on every
 	// partition, plus the partitions' own indexes that are invalid, not ready or unattached.
 	IndexProblems int
+	// DetachPending counts partitions stuck in DETACH PARTITION CONCURRENTLY (inhdetachpending);
+	// Postgres does not route inserts to them.
+	DetachPending int
 	// Pass is the manager's record for this table; nil when the stream manager does not keep it.
 	Pass *PassRecord
 }
@@ -111,12 +114,16 @@ type Partition struct {
 	Name string
 	// RawBound is the bound as Postgres prints it ("FOR VALUES FROM ... TO ..." or "DEFAULT").
 	RawBound string
-	// From and To are the range, UTC; nil when the bound is not a timestamp range.
-	From, To *time.Time
-	Position Position
+	// From and To are the range, UTC; nil when the bound is unbounded (MINVALUE/MAXVALUE) or not a
+	// timestamp range.
+	From, To                   *time.Time
+	FromUnbounded, ToUnbounded bool
+	Position                   Position
 	// EstRows is the planner's estimate; RowsKnown is false when it was never analysed.
-	EstRows                           int64
-	RowsKnown                         bool
+	EstRows   int64
+	RowsKnown bool
+	// HeapBytes is pg_table_size (heap + TOAST + FSM + VM); IndexBytes is pg_indexes_size;
+	// TotalBytes is HeapBytes + IndexBytes.
 	HeapBytes, IndexBytes, TotalBytes int64
 	DetachPending                     bool
 	SubPartitioned                    bool
@@ -165,7 +172,7 @@ func NewReader(pool *pgxpool.Pool) *Reader { return &Reader{pool: pool} }
 
 // Tables lists every partitioned parent of the schema, by name, judged against now.
 func (r *Reader) Tables(ctx context.Context, now time.Time) ([]Table, error) {
-	all, err := r.load(ctx, now)
+	all, err := r.load(ctx, now, "")
 	if err != nil {
 		return nil, err
 	}
@@ -176,10 +183,19 @@ func (r *Reader) Tables(ctx context.Context, now time.Time) ([]Table, error) {
 	return out, nil
 }
 
+// AllDetails returns every partitioned parent of the schema with its partitions and indexes in a
+// single consistent catalog transaction.
+func (r *Reader) AllDetails(ctx context.Context, now time.Time) ([]TableDetail, error) {
+	return r.load(ctx, now, "")
+}
+
 // Table returns the detail of the named parent, or nil, nil when the schema has no partitioned
-// parent of that name. The name is compared with what the catalog returned; it is never put in SQL.
+// parent of that name. The name is bound as a query parameter (never interpolated into SQL).
 func (r *Reader) Table(ctx context.Context, name string, now time.Time) (*TableDetail, error) {
-	all, err := r.load(ctx, now)
+	if name == "" {
+		return nil, nil
+	}
+	all, err := r.load(ctx, now, name)
 	if err != nil {
 		return nil, err
 	}
@@ -191,18 +207,22 @@ func (r *Reader) Table(ctx context.Context, name string, now time.Time) (*TableD
 	return nil, nil
 }
 
-// load reads the whole catalog picture in one transaction: a consistent snapshot, in UTC so the
-// bounds print in one zone whatever the session's setting.
-func (r *Reader) load(ctx context.Context, now time.Time) ([]TableDetail, error) {
+// load reads the catalog picture in one transaction: a consistent snapshot, in UTC with ISO date
+// formatting so bounds print identically whatever the session's settings. When onlyTable is
+// non-empty, only that parent table and its partitions/indexes are read.
+func (r *Reader) load(ctx context.Context, now time.Time, onlyTable string) ([]TableDetail, error) {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, fmt.Errorf("partitioninfo: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// Sizes take a brief share lock on each relation; a partition being dropped must not hold the
-	// page for long.
+	// Sizes take AccessShareLock on each relation until transaction end; a partition being dropped
+	// must not hold the page for long.
 	if _, err := tx.Exec(ctx, `SET LOCAL TimeZone = 'UTC'`); err != nil {
 		return nil, fmt.Errorf("partitioninfo: set time zone: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL DateStyle = 'ISO, YMD'`); err != nil {
+		return nil, fmt.Errorf("partitioninfo: set date style: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '3s'`); err != nil {
 		return nil, fmt.Errorf("partitioninfo: set lock timeout: %w", err)
@@ -211,19 +231,25 @@ func (r *Reader) load(ctx context.Context, now time.Time) ([]TableDetail, error)
 		return nil, fmt.Errorf("partitioninfo: set statement timeout: %w", err)
 	}
 
-	parents, err := readParents(ctx, tx)
+	parents, err := readParents(ctx, tx, onlyTable)
 	if err != nil {
 		return nil, err
 	}
-	parts, err := readPartitions(ctx, tx)
+	if len(parents) == 0 {
+		if err := tx.Commit(ctx); err != nil {
+			return nil, fmt.Errorf("partitioninfo: commit: %w", err)
+		}
+		return nil, nil
+	}
+	parts, err := readPartitions(ctx, tx, onlyTable)
 	if err != nil {
 		return nil, err
 	}
-	idx, err := readIndexes(ctx, tx)
+	idx, err := readIndexes(ctx, tx, onlyTable)
 	if err != nil {
 		return nil, err
 	}
-	child, err := readChildProblems(ctx, tx)
+	child, err := readChildProblems(ctx, tx, onlyTable)
 	if err != nil {
 		return nil, err
 	}
@@ -273,12 +299,13 @@ type parent struct {
 	hasDefault             bool
 }
 
-func readParents(ctx context.Context, tx pgx.Tx) ([]parent, error) {
+func readParents(ctx context.Context, tx pgx.Tx, onlyTable string) ([]parent, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT c.relname, pg_get_partkeydef(c.oid), pt.partstrat::text, pt.partdefid <> 0
+		SELECT c.relname, COALESCE(pg_get_partkeydef(c.oid), ''), pt.partstrat::text, pt.partdefid <> 0
 		  FROM pg_partitioned_table pt JOIN pg_class c ON c.oid = pt.partrelid
 		 WHERE c.relnamespace = current_schema()::regnamespace AND NOT c.relispartition
-		 ORDER BY c.relname`)
+		   AND ($1 = '' OR c.relname = $1)
+		 ORDER BY c.relname`, onlyTable)
 	if err != nil {
 		return nil, fmt.Errorf("partitioninfo: read parents: %w", err)
 	}
@@ -294,15 +321,16 @@ func readParents(ctx context.Context, tx pgx.Tx) ([]parent, error) {
 	return out, rows.Err()
 }
 
-func readPartitions(ctx context.Context, tx pgx.Tx) (map[string][]Partition, error) {
+func readPartitions(ctx context.Context, tx pgx.Tx, onlyTable string) (map[string][]Partition, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT p.relname, c.relname, pg_get_expr(c.relpartbound, c.oid), i.inhdetachpending, c.relkind = 'p',
-		       c.reltuples::bigint, pg_relation_size(c.oid), pg_indexes_size(c.oid), pg_total_relation_size(c.oid)
+		       c.reltuples::bigint, COALESCE(pg_table_size(c.oid), 0), COALESCE(pg_indexes_size(c.oid), 0)
 		  FROM pg_inherits i
-		  JOIN pg_class p ON p.oid = i.inhparent AND p.relkind = 'p'
+		  JOIN pg_class p ON p.oid = i.inhparent AND p.relkind = 'p' AND NOT p.relispartition
 		  JOIN pg_class c ON c.oid = i.inhrelid
 		 WHERE p.relnamespace = current_schema()::regnamespace
-		 ORDER BY p.relname, c.relname`)
+		   AND ($1 = '' OR p.relname = $1)
+		 ORDER BY p.relname, c.relname`, onlyTable)
 	if err != nil {
 		return nil, fmt.Errorf("partitioninfo: read partitions: %w", err)
 	}
@@ -313,9 +341,10 @@ func readPartitions(ctx context.Context, tx pgx.Tx) (map[string][]Partition, err
 		var p Partition
 		var bound *string
 		var est int64
-		if err := rows.Scan(&parentName, &p.Name, &bound, &p.DetachPending, &p.SubPartitioned, &est, &p.HeapBytes, &p.IndexBytes, &p.TotalBytes); err != nil {
+		if err := rows.Scan(&parentName, &p.Name, &bound, &p.DetachPending, &p.SubPartitioned, &est, &p.HeapBytes, &p.IndexBytes); err != nil {
 			return nil, fmt.Errorf("partitioninfo: scan partitions: %w", err)
 		}
+		p.TotalBytes = p.HeapBytes + p.IndexBytes
 		if bound != nil {
 			p.RawBound = *bound
 		}
@@ -329,15 +358,16 @@ func readPartitions(ctx context.Context, tx pgx.Tx) (map[string][]Partition, err
 	return out, rows.Err()
 }
 
-func readIndexes(ctx context.Context, tx pgx.Tx) (map[string][]Index, error) {
+func readIndexes(ctx context.Context, tx pgx.Tx, onlyTable string) (map[string][]Index, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT t.relname, ic.relname, ix.indisvalid,
 		       (SELECT count(*) FROM pg_inherits ii WHERE ii.inhparent = ix.indexrelid)
 		  FROM pg_index ix
 		  JOIN pg_class ic ON ic.oid = ix.indexrelid AND ic.relkind = 'I'
-		  JOIN pg_class t ON t.oid = ix.indrelid AND t.relkind = 'p'
+		  JOIN pg_class t ON t.oid = ix.indrelid AND t.relkind = 'p' AND NOT t.relispartition
 		 WHERE t.relnamespace = current_schema()::regnamespace
-		 ORDER BY t.relname, ic.relname`)
+		   AND ($1 = '' OR t.relname = $1)
+		 ORDER BY t.relname, ic.relname`, onlyTable)
 	if err != nil {
 		return nil, fmt.Errorf("partitioninfo: read indexes: %w", err)
 	}
@@ -355,7 +385,7 @@ func readIndexes(ctx context.Context, tx pgx.Tx) (map[string][]Index, error) {
 }
 
 // readChildProblems returns the unhealthy indexes of partitions, keyed by the partition's parent.
-func readChildProblems(ctx context.Context, tx pgx.Tx) (map[string][]ChildIndexProblem, error) {
+func readChildProblems(ctx context.Context, tx pgx.Tx, onlyTable string) (map[string][]ChildIndexProblem, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT pp.relname, t.relname, ic.relname, ix.indisvalid, ix.indisready,
 		       EXISTS (SELECT 1 FROM pg_inherits ii WHERE ii.inhrelid = ix.indexrelid)
@@ -363,11 +393,12 @@ func readChildProblems(ctx context.Context, tx pgx.Tx) (map[string][]ChildIndexP
 		  JOIN pg_class ic ON ic.oid = ix.indexrelid
 		  JOIN pg_class t ON t.oid = ix.indrelid AND t.relispartition
 		  JOIN pg_inherits ti ON ti.inhrelid = t.oid
-		  JOIN pg_class pp ON pp.oid = ti.inhparent
-		 WHERE t.relnamespace = current_schema()::regnamespace
+		  JOIN pg_class pp ON pp.oid = ti.inhparent AND NOT pp.relispartition
+		 WHERE pp.relnamespace = current_schema()::regnamespace
+		   AND ($1 = '' OR pp.relname = $1)
 		   AND (NOT ix.indisvalid OR NOT ix.indisready
 		        OR NOT EXISTS (SELECT 1 FROM pg_inherits ii WHERE ii.inhrelid = ix.indexrelid))
-		 ORDER BY pp.relname, t.relname, ic.relname`)
+		 ORDER BY pp.relname, t.relname, ic.relname`, onlyTable)
 	if err != nil {
 		return nil, fmt.Errorf("partitioninfo: read child indexes: %w", err)
 	}
@@ -385,25 +416,47 @@ func readChildProblems(ctx context.Context, tx pgx.Tx) (map[string][]ChildIndexP
 }
 
 var (
-	// rangeBound matches FOR VALUES FROM ('a') TO ('b'): one quoted value each side.
-	rangeBound = regexp.MustCompile(`^FOR VALUES FROM \('([^']*)'\) TO \('([^']*)'\)$`)
+	// rangeBound matches FOR VALUES FROM ('a'|MINVALUE) TO ('b'|MAXVALUE).
+	rangeBound = regexp.MustCompile(`^FOR VALUES FROM \((?:'([^']*)'|(MINVALUE))\) TO \((?:'([^']*)'|(MAXVALUE))\)$`)
 	timeLayout = []string{"2006-01-02 15:04:05.999999999-07", "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999", "2006-01-02"}
 )
 
-// parseBound reads a range partition's bound text. ok is false for a bound that is not a pair of
-// timestamps or dates: a list or hash bound, an integer range, MINVALUE or MAXVALUE, several
-// columns. The caller keeps the raw text.
-func parseBound(raw string) (from, to time.Time, ok bool) {
+type parsedRange struct {
+	from, to                   *time.Time
+	fromUnbounded, toUnbounded bool
+}
+
+// parseBound reads a range partition's bound text. ok is false for a bound that is not a timestamp
+// or date range (with optional MINVALUE/MAXVALUE on one end): a list or hash bound, an integer
+// range, both sides unbounded, or several columns. The caller keeps the raw text.
+func parseBound(raw string) (parsedRange, bool) {
 	m := rangeBound.FindStringSubmatch(strings.TrimSpace(raw))
 	if m == nil {
-		return time.Time{}, time.Time{}, false
+		return parsedRange{}, false
 	}
-	from, ok1 := parseTime(m[1])
-	to, ok2 := parseTime(m[2])
-	if !ok1 || !ok2 {
-		return time.Time{}, time.Time{}, false
+	var out parsedRange
+	if m[2] == "MINVALUE" {
+		out.fromUnbounded = true
+	} else {
+		t, ok := parseTime(m[1])
+		if !ok {
+			return parsedRange{}, false
+		}
+		out.from = &t
 	}
-	return from, to, true
+	if m[4] == "MAXVALUE" {
+		out.toUnbounded = true
+	} else {
+		t, ok := parseTime(m[3])
+		if !ok {
+			return parsedRange{}, false
+		}
+		out.to = &t
+	}
+	if out.fromUnbounded && out.toUnbounded {
+		return parsedRange{}, false
+	}
+	return out, true
 }
 
 func parseTime(s string) (time.Time, bool) {
@@ -421,22 +474,23 @@ func finishPartition(p *Partition, now time.Time, pass *PassRecord) {
 		p.Position = PositionDefault
 		return
 	}
-	from, to, ok := parseBound(p.RawBound)
+	r, ok := parseBound(p.RawBound)
 	if !ok {
 		p.Position = PositionUnknown
 		return
 	}
-	p.From, p.To = &from, &to
+	p.From, p.To = r.from, r.to
+	p.FromUnbounded, p.ToUnbounded = r.fromUnbounded, r.toUnbounded
 	switch {
-	case !now.Before(to):
+	case p.To != nil && !now.Before(*p.To):
 		p.Position = PositionPast
-	case !now.Before(from):
+	case p.From == nil || !now.Before(*p.From):
 		p.Position = PositionCurrent
 	default:
 		p.Position = PositionFuture
 	}
-	if pass != nil {
-		due := to.AddDate(0, 0, pass.RetentionDays)
+	if pass != nil && p.To != nil {
+		due := p.To.AddDate(0, 0, pass.RetentionDays)
 		p.DueToDrop = &due
 	}
 }
@@ -465,26 +519,36 @@ func summarize(d *TableDetail, strategy string) {
 	d.RowsKnown = true
 	var ranges []Partition
 	d.Granularity = GranularityUnknown
+	boundedWidths := 0
 	for _, p := range d.PartitionList {
 		d.TotalBytes += p.TotalBytes
 		d.EstRows += p.EstRows
 		if !p.RowsKnown {
 			d.RowsKnown = false
 		}
-		if p.From == nil {
+		if p.DetachPending {
+			// Postgres excludes inhdetachpending partitions from tuple routing; they do not cover
+			// inserts.
+			d.DetachPending++
+			continue
+		}
+		if p.From == nil && p.To == nil {
 			continue
 		}
 		ranges = append(ranges, p)
-		w := widthOf(*p.From, *p.To)
-		if len(ranges) == 1 {
-			d.Granularity = w
-		} else if d.Granularity != w {
-			d.Granularity = GranularityMixed
+		if p.From != nil && p.To != nil {
+			w := widthOf(*p.From, *p.To)
+			boundedWidths++
+			if boundedWidths == 1 {
+				d.Granularity = w
+			} else if d.Granularity != w {
+				d.Granularity = GranularityMixed
+			}
 		}
-		if d.Earliest == nil || p.From.Before(*d.Earliest) {
+		if p.From != nil && (d.Earliest == nil || p.From.Before(*d.Earliest)) {
 			d.Earliest = p.From
 		}
-		if d.Latest == nil || p.To.After(*d.Latest) {
+		if p.To != nil && (d.Latest == nil || p.To.After(*d.Latest)) {
 			d.Latest = p.To
 		}
 	}
@@ -500,11 +564,12 @@ func summarize(d *TableDetail, strategy string) {
 // coverage judges whether an insert at now, and one in the period after the current one, finds a
 // partition. now is implied by the positions the partitions already carry.
 func coverage(d *TableDetail, ranges []Partition, strategy string) Coverage {
-	// Only a range partitioned table has periods to cover; and when partitions exist but none has a
-	// timestamp range, the key is not time and there is nothing to judge.
-	if strategy != "r" || (len(ranges) == 0 && d.Partitions > d.defaultCount()) {
+	// Only a range partitioned table has periods to cover; and when active non-default partitions
+	// exist but none has a timestamp range, the key is not time and there is nothing to judge.
+	if strategy != "r" || (len(ranges) == 0 && d.hasActiveUnknownRange()) {
 		return CoverageUnknown
 	}
+	activeDefault := d.hasActiveDefault()
 	var current *Partition
 	for i := range ranges {
 		if ranges[i].Position == PositionCurrent {
@@ -513,41 +578,56 @@ func coverage(d *TableDetail, ranges []Partition, strategy string) Coverage {
 		}
 	}
 	if current == nil {
-		if d.HasDefault {
+		if activeDefault {
 			return CoverageOK
 		}
 		return CoverageCurrentMissing
 	}
+	// An unbounded upper bound (MAXVALUE) covers every future period.
+	if current.To == nil {
+		return CoverageOK
+	}
 	// The next period starts where the current one ends: covered when some partition holds that instant.
 	for _, p := range ranges {
-		if !p.From.After(*current.To) && current.To.Before(*p.To) {
+		if (p.From == nil || !p.From.After(*current.To)) && (p.To == nil || current.To.Before(*p.To)) {
 			return CoverageOK
 		}
 	}
-	if d.HasDefault {
+	if activeDefault {
 		return CoverageOK
 	}
 	return CoverageNextMissing
 }
 
-func (d *TableDetail) defaultCount() int {
-	n := 0
+func (d *TableDetail) hasActiveDefault() bool {
+	if !d.HasDefault {
+		return false
+	}
 	for _, p := range d.PartitionList {
-		if p.Position == PositionDefault {
-			n++
+		if p.Position == PositionDefault && !p.DetachPending {
+			return true
 		}
 	}
-	return n
+	return false
 }
 
-// sortPartitions orders newest lower bound first, then the partitions with no known range by name,
-// then the DEFAULT partition.
+func (d *TableDetail) hasActiveUnknownRange() bool {
+	for _, p := range d.PartitionList {
+		if !p.DetachPending && p.Position == PositionUnknown {
+			return true
+		}
+	}
+	return false
+}
+
+// sortPartitions orders newest lower bound first, then unbounded-lower/MAXVALUE ranges, then
+// partitions with no known range by name, then the DEFAULT partition.
 func sortPartitions(ps []Partition) {
 	rank := func(p Partition) int {
 		switch {
 		case p.Position == PositionDefault:
 			return 2
-		case p.From == nil:
+		case p.From == nil && p.To == nil:
 			return 1
 		}
 		return 0
@@ -560,6 +640,12 @@ func sortPartitions(ps []Partition) {
 			if c := b.From.Compare(*a.From); c != 0 {
 				return c
 			}
+		} else if a.From != nil || b.From != nil {
+			// Concrete lower bound sorts newer than MINVALUE.
+			if a.From != nil {
+				return -1
+			}
+			return 1
 		}
 		return cmp.Compare(a.Name, b.Name)
 	})

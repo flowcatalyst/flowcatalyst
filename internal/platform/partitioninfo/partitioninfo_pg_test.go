@@ -317,3 +317,36 @@ func TestRowEstimatesAndSizes(t *testing.T) {
 	assert.Positive(t, d.TotalBytes)
 	assert.Equal(t, d.TotalBytes, d.PartitionList[0].TotalBytes+d.PartitionList[1].TotalBytes)
 }
+
+func TestUnboundedTimeBoundsAndDetachPending(t *testing.T) {
+	pool := testpg.ScratchDB(t, "pinfo_bounds")
+	// Time range with MINVALUE and MAXVALUE bounds must be parsed and judged as CoverageOK.
+	exec(t, pool, `CREATE TABLE unbounded_t (id int, at timestamptz NOT NULL) PARTITION BY RANGE (at)`)
+	exec(t, pool, `CREATE TABLE unbounded_t_early PARTITION OF unbounded_t FOR VALUES FROM (MINVALUE) TO ('2026-06-01 00:00:00+00')`)
+	exec(t, pool, `CREATE TABLE unbounded_t_cur PARTITION OF unbounded_t FOR VALUES FROM ('2026-06-01 00:00:00+00') TO (MAXVALUE)`)
+	r := NewReader(pool)
+
+	d := detail(t, r, "unbounded_t")
+	assert.Equal(t, CoverageOK, d.Coverage)
+	require.Len(t, d.PartitionList, 2)
+	assert.Equal(t, "unbounded_t_cur", d.PartitionList[0].Name)
+	assert.True(t, d.PartitionList[0].ToUnbounded)
+	assert.Equal(t, PositionCurrent, d.PartitionList[0].Position)
+	assert.Equal(t, "unbounded_t_early", d.PartitionList[1].Name)
+	assert.True(t, d.PartitionList[1].FromUnbounded)
+	assert.Equal(t, PositionPast, d.PartitionList[1].Position)
+
+	// A DetachPending partition must NOT count toward active coverage.
+	cur := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	next := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	det := &TableDetail{
+		PartitionList: []Partition{
+			{Name: "det_t_2026_06", From: &cur, To: &next, Position: PositionCurrent, DetachPending: true},
+			{Name: "det_t_2026_07", From: &next, To: func() *time.Time { x := next.AddDate(0, 1, 0); return &x }(), Position: PositionFuture},
+		},
+	}
+	det.Name, det.Partitions = "det_t", 2
+	summarize(det, "r")
+	assert.Equal(t, 1, det.DetachPending)
+	assert.Equal(t, CoverageCurrentMissing, det.Coverage, "a detach-pending current partition does not accept inserts")
+}
