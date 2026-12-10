@@ -31,6 +31,9 @@ Additive: new parameters are keyword-only with defaults, so existing calls are u
   `None`. A malformed `contextData` is a `DeliveryParseError`.
 
 ### Outbox (`flowcatalyst.outbox`)
+- `CreateEventDto` and `CreateAuditLogDto` leave `clientCode` out when it is `_platform`: it is no
+  client's identifier, and the platform skipped or refused such rows (the framework's write-path
+  contract, section 7, 2026-12-10).
 - New transactional outbox writers: `CreateEventDto`, `CreateDispatchJobDto`, `CreateAuditLogDto`
   (immutable, `with_*` builders, qualified-code validation), `OutboxManager` and
   `AsyncOutboxManager`, and the drivers `DbApiOutboxDriver(conn, "postgres" | "mysql")` and

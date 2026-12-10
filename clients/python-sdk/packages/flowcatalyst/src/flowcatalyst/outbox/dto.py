@@ -34,6 +34,14 @@ DispatchKind = Literal["EVENT", "TASK"]
 _CODE = re.compile(r"[a-z][a-z0-9-]*:.+", re.DOTALL)
 _PLATFORM_ID = re.compile(r"[0-9A-Za-z_-]{1,17}")
 
+#: The client code of the platform's own context. It is no client's identifier, so an event or
+#: audit payload leaves it out and the credential decides (write-path contract section 7).
+_PLATFORM_CLIENT_CODE = "_platform"
+
+
+def _named_client(client_code: str | None) -> str | None:
+    return None if client_code == _PLATFORM_CLIENT_CODE else client_code
+
 
 def encode_json(value: Any) -> str:
     """Compact JSON text, UTF-8 safe, no NaN/Infinity.
@@ -154,6 +162,7 @@ class CreateEventDto:
         return replace(self, message_group=message_group)
 
     def with_client_code(self, client_code: str) -> CreateEventDto:
+        """The client (by identifier) this belongs to; ``_platform`` names none and is left out."""
         return replace(self, client_code=client_code)
 
     def with_headers(self, headers: Mapping[str, str]) -> CreateEventDto:
@@ -194,7 +203,7 @@ class CreateEventDto:
                     "causationId": self.causation_id,
                     "deduplicationId": dedup,
                     "messageGroup": self.message_group,
-                    "clientCode": self.client_code,
+                    "clientCode": _named_client(self.client_code),
                     "contextData": [{"key": k, "value": v} for k, v in self.context_data] or None,
                 }
             )
@@ -262,6 +271,7 @@ class CreateAuditLogDto:
         return replace(self, application_code=application_code)
 
     def with_client_code(self, client_code: str) -> CreateAuditLogDto:
+        """The client (by identifier) this belongs to; ``_platform`` names none and is left out."""
         return replace(self, client_code=client_code)
 
     def with_metadata(self, metadata: Mapping[str, str]) -> CreateAuditLogDto:
@@ -283,7 +293,7 @@ class CreateAuditLogDto:
                 "source": self.source,
                 "correlationId": self.correlation_id,
                 "applicationCode": self.application_code,
-                "clientCode": self.client_code,
+                "clientCode": _named_client(self.client_code),
                 "metadata": dict(self.metadata) or None,
             }
         )

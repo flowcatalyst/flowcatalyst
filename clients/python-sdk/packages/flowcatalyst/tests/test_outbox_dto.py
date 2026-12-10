@@ -119,6 +119,16 @@ def test_later_mutation_of_the_input_does_not_change_the_payload() -> None:
 # ---- event: the rest of the payload --------------------------------------------------------
 
 
+def test_the_platforms_own_client_code_is_left_out() -> None:
+    # Write-path contract section 7: "_platform" is no client's identifier.
+    event = CreateEventDto.create(TYPE, {})
+    assert "clientCode" not in event.with_client_code("_platform").to_payload("row1")
+    assert event.with_client_code("acme").to_payload("row1")["clientCode"] == "acme"
+    audit = CreateAuditLogDto.create("Order", "o1", "place")
+    assert "clientCode" not in audit.with_client_code("_platform").to_payload()
+    assert audit.with_client_code("acme").to_payload()["clientCode"] == "acme"
+
+
 def test_event_payload_members_and_order() -> None:
     event = (
         CreateEventDto.create(TYPE, {"a": 1})
