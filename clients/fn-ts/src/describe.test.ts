@@ -90,3 +90,19 @@ test("reach any fails at registration on a webhook or open endpoint, and an unkn
 test("webhook registration must be POST-only", () => {
   assert.throws(() => webhook("GET /events/x", ok), /POST-only/);
 });
+
+test("describe: a subscription's pool and connection only when declared", () => {
+  webhook("POST /events/order-created", ok);
+  subscribe("orders:order:order:created", "/events/order-created", { pool: "orders-pool", connection: "orders-conn" });
+  subscribe("orders:order:order:shipped", "/events/order-created");
+
+  const doc = JSON.parse(describeJSON());
+  assert.deepEqual(doc.subscriptions[0], {
+    eventType: "orders:order:order:created",
+    path: "/events/order-created",
+    pool: "orders-pool",
+    connection: "orders-conn",
+  });
+  assert.equal("pool" in doc.subscriptions[1], false);
+  assert.equal("connection" in doc.subscriptions[1], false);
+});

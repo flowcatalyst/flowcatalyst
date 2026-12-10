@@ -234,6 +234,12 @@ FN_EXAMPLE_WASM=$PWD/clients/fn-ts/examples/hello/dist/function.js \
   console is always installed. `installConsole()` is exported and accepts
   an explicit target object, so tests can verify its routing without
   touching `globalThis`.
+- **`subscribe(eventType, path, options)`** takes `mode`, `maxRetries`, `dataOnly`, `timeoutSeconds`
+  and, optionally, `pool` (a dispatch pool code: the subscription's jobs run there instead of the
+  function's own pool `fn-<address>`) and `connection` (a connection code: its service account signs
+  the deliveries, so it must be the account the function verifies webhook deliveries with; pausing
+  the connection holds the jobs, disabling it stops them being made). Each goes into describe only
+  when given.
 - **`dispatch()`** creates a dispatch job for a function of the same application:
   `fn.dispatches("app.logger", "/deliver", { connection: "yard-conn", pool: "yard-process-pool" })` at module top level declares the target, the connection code its jobs go through (required: this throws without one; pausing the connection holds the jobs PENDING and its service account signs them) and, optionally, the dispatch pool code they run in. Both are the declaration's, `dispatch()` cannot override them, and the platform resolves them on every call (unknown pool or connection is `BAD_REQUEST`, suspended or foreign pool is `NOT_ALLOWED`; a PAUSED connection still takes the job) and
   `await fn.dispatch({ target, path, payload, metadata, … })` creates the job and returns its id.

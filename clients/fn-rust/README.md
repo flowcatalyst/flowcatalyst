@@ -193,6 +193,16 @@ these can fail: an older runner's `UNKNOWN_OP`, `NOT_DECLARED` (one warning per 
 `wasm32-unknown-unknown` there is no stderr, so it goes out as a WARN log record) and `TOO_LARGE` are
 swallowed. See `docs/published/60-functions.md`.
 
+## Subscription pool and connection
+
+`App::subscribe_with("orders:order:order:created", "/events/order-created",
+SubOpts::new().pool("orders-pool").connection("orders-conn"))` routes the subscription's jobs:
+`pool` names a dispatch pool used instead of the function's own `fn-<address>`, and `connection`
+names a connection whose service account signs the deliveries (so it must be the account the
+function verifies webhook deliveries with); pausing the connection holds the jobs, disabling it
+stops them being made. Each is written to describe as `pool` / `connection` only when given;
+`App::subscribe` declares neither.
+
 ## Dispatching a job
 
 `App::dispatches_with("app.logger", "/deliver", DispatchOpts::new("yard-conn"))` declares a target

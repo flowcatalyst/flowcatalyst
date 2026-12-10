@@ -74,6 +74,12 @@ system does not have.
 - `registry.go`, `endpoint.go`, `subscribe.go`, `schedule.go`, `config.go`
   — the `init()`-time declaration API (`Webhook`/`Platform`/`Open`,
   `Subscribe`, `Schedule`, `Config`/`Secret`/`DB`, `HTTPAllow`, `Emits`).
+  `Subscribe` takes `Mode`, `MaxRetries`, `DataOnly`, `SubTimeout`, and the optional
+  `SubPool("orders-pool")` (the subscription's jobs use that dispatch pool instead of the
+  function's own `fn-<address>`) and `SubConnection("orders-conn")` (the connection's service
+  account signs the deliveries, so it must be the account the function verifies webhook
+  deliveries with; pausing the connection holds the jobs, disabling it stops them being made),
+  written to describe as `pool` and `connection` only when given.
 - `describe.go` — builds the `fc_describe` JSON document (plan §5.4) from
   the registry; never touches a host import.
 - `dispatch.go` — turns a request frame into an `*http.Request`, runs it

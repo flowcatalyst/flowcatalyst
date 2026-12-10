@@ -52,6 +52,8 @@ type subJSON struct {
 	MaxRetries     *int   `json:"maxRetries,omitempty"`
 	DataOnly       bool   `json:"dataOnly,omitempty"`
 	TimeoutSeconds *int   `json:"timeoutSeconds,omitempty"`
+	Pool           string `json:"pool,omitempty"`
+	Connection     string `json:"connection,omitempty"`
 }
 
 type schedJSON struct {

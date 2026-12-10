@@ -42,6 +42,16 @@ export interface SubOptions {
   maxRetries?: number;
   dataOnly?: boolean;
   timeoutSeconds?: number;
+  /** CODE of the dispatch pool the subscription's jobs run in (lowercase
+   * letter first, then lowercase letters, digits, - or _; at most 100),
+   * instead of the function's own pool fn-<address>. */
+  pool?: string;
+  /** CODE of the connection the subscription's deliveries go through
+   * (lowercase letter first, then lowercase letters, digits or -; at most
+   * 100). Its service account signs the deliveries, so it must be the account
+   * the function verifies webhook deliveries with. Pausing the connection
+   * holds the jobs; disabling it stops the subscription making them. */
+  connection?: string;
 }
 export interface SubDef {
   eventType: string;

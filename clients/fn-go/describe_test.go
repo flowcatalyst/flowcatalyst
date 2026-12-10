@@ -202,3 +202,33 @@ func TestDispatchesRequiresAConnection(t *testing.T) {
 		t.Errorf("a refused declaration was registered: %+v", reg.dispatches)
 	}
 }
+
+// A subscription's pool and connection are in describe only when declared.
+func TestDescribeSubscriptionPoolAndConnection(t *testing.T) {
+	resetRegistry()
+	Webhook("POST /events/order-created", noopHandler)
+	Subscribe("orders:order:order:created", "/events/order-created",
+		SubPool("orders-pool"), SubConnection("orders-conn"))
+	Subscribe("orders:order:order:shipped", "/events/order-created")
+
+	var doc struct {
+		Subscriptions []map[string]json.RawMessage `json:"subscriptions"`
+	}
+	if err := json.Unmarshal(describeJSON(), &doc); err != nil {
+		t.Fatalf("unmarshal describe: %v", err)
+	}
+	if len(doc.Subscriptions) != 2 {
+		t.Fatalf("subscriptions = %d, want 2", len(doc.Subscriptions))
+	}
+	if got := string(doc.Subscriptions[0]["pool"]); got != `"orders-pool"` {
+		t.Errorf("pool = %s, want \"orders-pool\"", got)
+	}
+	if got := string(doc.Subscriptions[0]["connection"]); got != `"orders-conn"` {
+		t.Errorf("connection = %s, want \"orders-conn\"", got)
+	}
+	for _, key := range []string{"pool", "connection"} {
+		if _, ok := doc.Subscriptions[1][key]; ok {
+			t.Errorf("undeclared %s is present in describe", key)
+		}
+	}
+}

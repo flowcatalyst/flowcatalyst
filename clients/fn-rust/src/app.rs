@@ -42,6 +42,40 @@ impl DispatchOpts {
     }
 }
 
+/// Optional routing for a subscription's jobs (`App::subscribe_with`). Both
+/// are absent by default: the jobs go through the function's own dispatch
+/// pool `fn-<address>` and are signed as the function's application.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SubOpts {
+    pub(crate) pool: Option<String>,
+    pub(crate) connection: Option<String>,
+}
+
+impl SubOpts {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// CODE of the dispatch pool the subscription's jobs run in (lowercase
+    /// letter first, then lowercase letters, digits, `-` or `_`; at most 100),
+    /// instead of the function's own pool `fn-<address>`.
+    pub fn pool(mut self, code: &str) -> Self {
+        self.pool = Some(code.to_string());
+        self
+    }
+
+    /// CODE of the connection the subscription's deliveries go through
+    /// (lowercase letter first, then lowercase letters, digits or `-`; at most
+    /// 100). Its service account signs the deliveries, so it must be the
+    /// account the function verifies webhook deliveries with. Pausing the
+    /// connection holds the jobs; disabling it stops the subscription making
+    /// them.
+    pub fn connection(mut self, code: &str) -> Self {
+        self.connection = Some(code.to_string());
+        self
+    }
+}
+
 /// A registered handler function. Guest handlers are plain `fn` items (no
 /// captured state), matching the macro-generated, per-call `App` rebuild.
 pub type Handler = fn(&Request, &Context) -> Result<Response, Error>;
@@ -76,6 +110,7 @@ pub(crate) struct Endpoint {
 pub(crate) struct Sub {
     pub event_type: String,
     pub path: String,
+    pub opts: SubOpts,
 }
 
 pub(crate) struct Sched {
@@ -153,9 +188,16 @@ impl App {
     /// Declares that this function handles `event_type` deliveries at
     /// `path`, which must name a webhook endpoint.
     pub fn subscribe(&mut self, event_type: &str, path: &str) -> &mut Self {
+        self.subscribe_with(event_type, path, SubOpts::default())
+    }
+
+    /// [`App::subscribe`] with a dispatch pool and/or connection for the
+    /// subscription's jobs: see [`SubOpts`].
+    pub fn subscribe_with(&mut self, event_type: &str, path: &str, opts: SubOpts) -> &mut Self {
         self.subs.push(Sub {
             event_type: event_type.to_string(),
             path: path.to_string(),
+            opts,
         });
         self
     }
@@ -297,7 +339,16 @@ impl App {
             let subs: Vec<_> = self
                 .subs
                 .iter()
-                .map(|s| serde_json::json!({"eventType": s.event_type, "path": s.path}))
+                .map(|s| {
+                    let mut e = serde_json::json!({"eventType": s.event_type, "path": s.path});
+                    if let Some(pool) = &s.opts.pool {
+                        e["pool"] = serde_json::json!(pool);
+                    }
+                    if let Some(connection) = &s.opts.connection {
+                        e["connection"] = serde_json::json!(connection);
+                    }
+                    e
+                })
                 .collect();
             doc.insert("subscriptions".into(), serde_json::Value::Array(subs));
         }
@@ -564,6 +615,27 @@ mod tests {
             serde_json::json!([
                 {"target": "orders.logger", "path": "/deliver", "pool": "yard-process-pool", "connection": "yard-conn"},
                 {"target": "orders.logger", "path": "/plain", "connection": "other-conn"},
+            ])
+        );
+    }
+
+    #[test]
+    fn describe_subscription_pool_and_connection_only_when_declared() {
+        let mut app = App::new();
+        app.webhook("POST /events/order-created", ok)
+            .subscribe_with(
+                "orders:order:order:created",
+                "/events/order-created",
+                SubOpts::new().pool("orders-pool").connection("orders-conn"),
+            )
+            .subscribe("orders:order:order:shipped", "/events/order-created");
+        let doc: serde_json::Value = serde_json::from_slice(&app.describe_json()).unwrap();
+        assert_eq!(
+            doc["subscriptions"],
+            serde_json::json!([
+                {"eventType": "orders:order:order:created", "path": "/events/order-created",
+                 "pool": "orders-pool", "connection": "orders-conn"},
+                {"eventType": "orders:order:order:shipped", "path": "/events/order-created"},
             ])
         );
     }

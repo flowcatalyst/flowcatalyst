@@ -44,6 +44,8 @@ export function buildDescribeDoc(): DescribeDoc {
       if (s.options.maxRetries !== undefined) sj.maxRetries = s.options.maxRetries;
       if (s.options.dataOnly) sj.dataOnly = true;
       if (s.options.timeoutSeconds !== undefined) sj.timeoutSeconds = s.options.timeoutSeconds;
+      if (s.options.pool) sj.pool = s.options.pool;
+      if (s.options.connection) sj.connection = s.options.connection;
       return sj;
     });
   }

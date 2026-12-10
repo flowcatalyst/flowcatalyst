@@ -29,6 +29,24 @@ func SubTimeout(d time.Duration) SubOption {
 	}
 }
 
+// SubPool places the subscription's dispatch jobs in the dispatch pool with
+// this code (lowercase letter first, then lowercase letters, digits, - or _;
+// at most 100) instead of the function's own pool fn-<address>. The platform
+// resolves it at publish, as for DispatchPool.
+func SubPool(code string) SubOption {
+	return func(s *subDef) { s.Pool = code }
+}
+
+// SubConnection sends the subscription's deliveries through the connection
+// with this code (lowercase letter first, then lowercase letters, digits or
+// -; at most 100). The connection's service account signs the deliveries, so
+// it must be the account the function verifies webhook deliveries with.
+// Pausing the connection holds the jobs (they wait, pending, until it is
+// activated); disabling it stops the subscription making jobs.
+func SubConnection(code string) SubOption {
+	return func(s *subDef) { s.Connection = code }
+}
+
 // Subscribe declares that this function handles eventType deliveries at
 // path, which must name a webhook endpoint (plan §5.4 validation, enforced
 // by the platform at publish).

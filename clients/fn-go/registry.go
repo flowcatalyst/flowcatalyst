@@ -31,6 +31,8 @@ type subDef struct {
 	MaxRetries     *int
 	DataOnly       bool
 	TimeoutSeconds *int
+	Pool           string
+	Connection     string
 }
 
 type schedDef struct {
