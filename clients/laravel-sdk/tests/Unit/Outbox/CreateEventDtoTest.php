@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace FlowCatalyst\Tests\Unit\Outbox;
 
+use FlowCatalyst\Outbox\DTOs\CreateAuditLogDto;
 use FlowCatalyst\Outbox\DTOs\CreateEventDto;
+use FlowCatalyst\Outbox\DTOs\CreatePushDto;
 use PHPUnit\Framework\TestCase;
 
 final class CreateEventDtoTest extends TestCase
@@ -87,5 +89,16 @@ final class CreateEventDtoTest extends TestCase
             'clientCode' => 'acme',
             'contextData' => [['key' => 'k', 'value' => 'v']],
         ], $payload);
+    }
+
+    /** Write-path contract section 7: `_platform` is no client's identifier, so it is left out. */
+    public function test_the_platforms_own_client_code_is_left_out(): void
+    {
+        $event = CreateEventDto::create('shop:orders:order:placed', []);
+        $this->assertArrayNotHasKey('clientCode', $event->withClientCode(CreatePushDto::PLATFORM_CLIENT_CODE)->toPayload('row1'));
+        $this->assertSame('acme', $event->withClientCode('acme')->toPayload('row1')['clientCode']);
+        $audit = CreateAuditLogDto::create('Order', 'o1', 'place');
+        $this->assertArrayNotHasKey('clientCode', $audit->withClientCode(CreatePushDto::PLATFORM_CLIENT_CODE)->toPayload());
+        $this->assertSame('acme', $audit->withClientCode('acme')->toPayload()['clientCode']);
     }
 }

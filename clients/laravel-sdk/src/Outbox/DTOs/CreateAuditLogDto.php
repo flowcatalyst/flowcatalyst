@@ -174,6 +174,7 @@ class CreateAuditLogDto
     /**
      * Set the FlowCatalyst client (by code) this audit log belongs to. The
      * platform resolves the code to a client id at ingest.
+     * `_platform` (CreatePushDto::PLATFORM_CLIENT_CODE) names no client and is left out.
      */
     public function withClientCode(string $clientCode): self
     {
@@ -250,7 +251,8 @@ class CreateAuditLogDto
             'source' => $this->source,
             'correlationId' => $this->correlationId,
             'applicationCode' => $this->applicationCode,
-            'clientCode' => $this->clientCode,
+            // The platform's own context names no client (write-path contract section 7).
+            'clientCode' => $this->clientCode === CreatePushDto::PLATFORM_CLIENT_CODE ? null : $this->clientCode,
             'metadata' => !empty($this->metadata) ? $this->metadata : null,
         ], fn($v) => $v !== null);
     }

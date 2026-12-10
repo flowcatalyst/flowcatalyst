@@ -139,6 +139,7 @@ class CreateEventDto
     /**
      * Set the FlowCatalyst client (by code) this event belongs to. The platform
      * resolves the code to a client id at ingest.
+     * `_platform` (CreatePushDto::PLATFORM_CLIENT_CODE) names no client and is left out.
      */
     public function withClientCode(string $clientCode): self
     {
@@ -187,7 +188,8 @@ class CreateEventDto
                 ? $rowId
                 : $this->deduplicationId,
             'messageGroup' => $this->messageGroup,
-            'clientCode' => $this->clientCode,
+            // The platform's own context names no client (write-path contract section 7).
+            'clientCode' => $this->clientCode === CreatePushDto::PLATFORM_CLIENT_CODE ? null : $this->clientCode,
             'contextData' => !empty($this->contextData) ? $this->contextData : null,
         ], fn($v) => $v !== null);
     }
