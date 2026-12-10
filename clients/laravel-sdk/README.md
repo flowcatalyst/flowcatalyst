@@ -617,9 +617,18 @@ $subscriptionId = FlowCatalyst::subscriptions()->create(new CreateSubscriptionRe
     maxRetries: 5,
 ));
 
-// Pause/resume a subscription
+// Pause (hold: jobs are created and wait) and resume a subscription
 FlowCatalyst::subscriptions()->pause($subscriptionId);
 FlowCatalyst::subscriptions()->resume($subscriptionId);
+
+// Disable (off: no jobs are created) and enable a subscription
+FlowCatalyst::subscriptions()->disable($subscriptionId);
+FlowCatalyst::subscriptions()->enable($subscriptionId);
+
+// Connections have the same two pairs: pause/activate and disable/enable,
+// each returning the Connection
+$connection = FlowCatalyst::connections()->disable($connectionId);
+$connection = FlowCatalyst::connections()->enable($connectionId);
 ```
 
 ### Dispatch Pools

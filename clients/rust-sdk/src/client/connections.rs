@@ -48,6 +48,7 @@ pub struct UpdateConnectionRequest {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub external_id: Option<String>,
+    /// `ACTIVE`, `PAUSED` or `DISABLED`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -65,6 +66,8 @@ pub struct ConnectionResponse {
     pub description: Option<String>,
     #[serde(default)]
     pub external_id: Option<String>,
+    /// `ACTIVE`, `PAUSED` (jobs are held) or `DISABLED` (its subscriptions
+    /// create no jobs).
     pub status: String,
     pub service_account_id: String,
     #[serde(default)]
@@ -156,7 +159,9 @@ impl Connections<'_> {
             .await
     }
 
-    /// Pause a connection.
+    /// Pause (hold) a connection: jobs for its subscriptions are still
+    /// created and wait, pending, until [`activate`](Self::activate).
+    /// Returns the updated connection.
     pub async fn pause(&self, id: &str) -> Result<ConnectionResponse, ClientError> {
         self.client
             .post_action(&format!("/api/connections/{}/pause", seg(id)))
@@ -193,10 +198,32 @@ impl Connections<'_> {
             .await
     }
 
-    /// Activate a connection.
+    /// Activate a paused connection: `PAUSED` to `ACTIVE`, releasing its held
+    /// jobs. The platform refuses a `DISABLED` connection with 409
+    /// `CONNECTION_DISABLED` (use [`enable`](Self::enable)). Returns the
+    /// updated connection.
     pub async fn activate(&self, id: &str) -> Result<ConnectionResponse, ClientError> {
         self.client
             .post_action(&format!("/api/connections/{}/activate", seg(id)))
+            .await
+    }
+
+    /// Disable (turn off) a connection: its subscriptions create no jobs
+    /// until [`enable`](Self::enable), and a new dispatch job naming it is
+    /// refused with 409 `CONNECTION_DISABLED`; jobs already pending stay
+    /// held. Returns the updated connection.
+    pub async fn disable(&self, id: &str) -> Result<ConnectionResponse, ClientError> {
+        self.client
+            .post_action(&format!("/api/connections/{}/disable", seg(id)))
+            .await
+    }
+
+    /// Enable a disabled connection: `DISABLED` to `ACTIVE`. The platform
+    /// refuses a `PAUSED` connection with 409 `CONNECTION_PAUSED` (use
+    /// [`activate`](Self::activate)). Returns the updated connection.
+    pub async fn enable(&self, id: &str) -> Result<ConnectionResponse, ClientError> {
+        self.client
+            .post_action(&format!("/api/connections/{}/enable", seg(id)))
             .await
     }
 }
@@ -287,5 +314,27 @@ mod tests {
             reqs[0].json(),
             serde_json::json!({"clientId":"clt_1","connections":[{"code":"billing","name":"Billing"}]})
         );
+    }
+
+    #[tokio::test]
+    async fn disable_and_enable_post_their_routes_and_return_the_connection() {
+        let disabled = r#"{"id":"con_1","code":"billing","name":"Billing","status":"DISABLED",
+            "serviceAccountId":"sa_1","source":"API","createdAt":"t","updatedAt":"t"}"#;
+        let active = r#"{"id":"con_1","code":"billing","name":"Billing","status":"ACTIVE",
+            "serviceAccountId":"sa_1","source":"API","createdAt":"t","updatedAt":"t"}"#;
+        let stub = MockPlatform::start(&[
+            ("POST", "/api/connections/con_1/disable", 200, disabled),
+            ("POST", "/api/connections/con_1/enable", 200, active),
+        ])
+        .await;
+        let c = stub.client();
+        let off = c.connections().disable("con_1").await.unwrap();
+        assert_eq!(off.status, "DISABLED");
+        let on = c.connections().enable("con_1").await.unwrap();
+        assert_eq!(on.status, "ACTIVE");
+        let reqs = stub.requests();
+        assert_eq!(reqs[0].method, "POST");
+        assert_eq!(reqs[0].path, "/api/connections/con_1/disable");
+        assert_eq!(reqs[1].path, "/api/connections/con_1/enable");
     }
 }

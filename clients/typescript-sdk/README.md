@@ -191,7 +191,9 @@ The API surface hangs off resource accessors, each wrapping the generated
 typed client with auth, retries, and neverthrow results:
 
 - `client.eventTypes()` — `list()`, `get(id)`, `create(...)`, `update(...)`, `addSchemaVersion(...)`, `archive(id)`, `sync(...)`
-- `client.subscriptions()`, `client.dispatchPools()`, `client.connections()`, `client.processes()`
+- `client.subscriptions()` — CRUD, `sync`, `pause`/`resume` (hold: jobs are made and wait until resume) and `disable`/`enable` (off: no jobs are made until enable)
+- `client.connections()` — CRUD, `pause`/`activate` (hold) and `disable`/`enable` (off: its subscriptions make no jobs and a new dispatch job naming it is refused with 409 `CONNECTION_DISABLED`); each returns the connection
+- `client.dispatchPools()`, `client.processes()`
 - `client.roles()`, `client.permissions()`, `client.applications()`, `client.clients()`, `client.principals()`, `client.me()`
 - `client.ingestions()` — CRUD, `pause`/`resume`, versions (`saveVersion`, `makeVersionLive`), `getDefinition` (YAML), `listHistory`, `listFailures({category?, undismissed?, after?, limit?})`, `dismissFailure(id, failureId)`, `listSecrets(id)`, `listSourceKinds`, `testConnection`/`getTest`, and sets (`applySet(name, req, dryRun?)`, `reapplySet`, `releaseSet`, ...). Secrets in a definition are names, never values; the runtime API is not part of this SDK (see [Ingestions](#ingestions))
 - `client.scheduledJobs()`, `client.auditLogs()`, `client.router()`, `client.definitions()`

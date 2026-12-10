@@ -124,7 +124,9 @@ export class SubscriptionsResource {
 	}
 
 	/**
-	 * Pause a subscription.
+	 * Pause (hold) a subscription: jobs are still created for its events and
+	 * wait, pending, until {@link resume}. To stop making jobs at all, use
+	 * {@link disable}.
 	 */
 	pause(id: string): ResultAsync<SubscriptionDto, SdkError> {
 		return this.client.request<SubscriptionDto>((httpClient, headers) =>
@@ -137,11 +139,41 @@ export class SubscriptionsResource {
 	}
 
 	/**
-	 * Resume a paused subscription.
+	 * Resume a paused (held) subscription: PAUSED -> ACTIVE, releasing its held
+	 * jobs. The platform refuses a DISABLED subscription with 409
+	 * `SUBSCRIPTION_DISABLED` (use {@link enable}).
 	 */
 	resume(id: string): ResultAsync<SubscriptionDto, SdkError> {
 		return this.client.request<SubscriptionDto>((httpClient, headers) =>
 			sdk.resumeSubscription({
+				client: httpClient,
+				headers,
+				path: { id },
+			}),
+		);
+	}
+
+	/**
+	 * Disable (turn off) a subscription: no jobs are made for its events until
+	 * {@link enable}. Events stay available for replay after enabling.
+	 */
+	disable(id: string): ResultAsync<SubscriptionDto, SdkError> {
+		return this.client.request<SubscriptionDto>((httpClient, headers) =>
+			sdk.disableSubscription({
+				client: httpClient,
+				headers,
+				path: { id },
+			}),
+		);
+	}
+
+	/**
+	 * Enable a disabled subscription: DISABLED -> ACTIVE. The platform refuses
+	 * a PAUSED subscription with 409 `SUBSCRIPTION_PAUSED` (use {@link resume}).
+	 */
+	enable(id: string): ResultAsync<SubscriptionDto, SdkError> {
+		return this.client.request<SubscriptionDto>((httpClient, headers) =>
+			sdk.enableSubscription({
 				client: httpClient,
 				headers,
 				path: { id },

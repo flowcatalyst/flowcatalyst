@@ -118,6 +118,16 @@ Runnable examples: `list-event-types`, `fc-sync` (feature `client`),
 `outbox-postgres` (feature `outbox-postgres`), `webhook-verify` (feature
 `webhook`).
 
+### Subscription and connection states
+
+A subscription or connection is `ACTIVE`, `PAUSED` or `DISABLED`. Pausing
+holds: dispatch jobs are still created and wait, pending, until
+`subscriptions().resume` / `connections().activate`. Disabling turns it off:
+no jobs are created until `subscriptions().enable` / `connections().enable`,
+and a new dispatch job naming a disabled connection is refused with 409
+`CONNECTION_DISABLED`. The connection calls return the updated
+`ConnectionResponse`; the subscription calls return `()`.
+
 ## Build, test, lint
 
 ```bash

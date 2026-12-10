@@ -193,4 +193,36 @@ class ClientCoreTest {
         client().subscriptions().pause("sub_1");
         assertEquals("POST", server.requests.getLast().method());
     }
+
+    @Test
+    void subscriptionDisableAndEnablePostTheirRoutes() {
+        server.stubToken("tok");
+        server.on("POST", "/api/subscriptions/sub_1/disable", 204, null);
+        server.on("POST", "/api/subscriptions/sub_1/enable", 204, null);
+
+        client().subscriptions().disable("sub_1");
+        assertEquals("POST", server.requests.getLast().method());
+        assertEquals("/api/subscriptions/sub_1/disable", server.requests.getLast().pathAndQuery());
+
+        client().subscriptions().enable("sub_1");
+        assertEquals("/api/subscriptions/sub_1/enable", server.requests.getLast().pathAndQuery());
+    }
+
+    @Test
+    void connectionDisableAndEnableReturnTheConnection() {
+        server.stubToken("tok");
+        server.on("POST", "/api/connections/con_1/disable", 200,
+                "{\"id\":\"con_1\",\"code\":\"c\",\"name\":\"n\",\"status\":\"DISABLED\","
+                        + "\"serviceAccountId\":\"sa_1\",\"source\":\"UI\",\"createdAt\":\"\",\"updatedAt\":\"\"}");
+        server.on("POST", "/api/connections/con_1/enable", 200,
+                "{\"id\":\"con_1\",\"code\":\"c\",\"name\":\"n\",\"status\":\"ACTIVE\","
+                        + "\"serviceAccountId\":\"sa_1\",\"source\":\"UI\",\"createdAt\":\"\",\"updatedAt\":\"\"}");
+
+        assertEquals("DISABLED", client().connections().disable("con_1").getStatus());
+        assertEquals("POST", server.requests.getLast().method());
+        assertEquals("/api/connections/con_1/disable", server.requests.getLast().pathAndQuery());
+
+        assertEquals("ACTIVE", client().connections().enable("con_1").getStatus());
+        assertEquals("/api/connections/con_1/enable", server.requests.getLast().pathAndQuery());
+    }
 }

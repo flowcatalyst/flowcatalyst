@@ -1452,6 +1452,7 @@
             "type": "string"
           },
           "status": {
+            "description": "ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)",
             "type": "string"
           },
           "updatedAt": {
@@ -4787,6 +4788,7 @@
             "type": "string"
           },
           "status": {
+            "description": "ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)",
             "type": "string"
           },
           "timeoutSeconds": {

@@ -3499,6 +3499,7 @@
             "type": "string"
           },
           "status": {
+            "description": "ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)",
             "type": "string"
           },
           "updatedAt": {
@@ -18064,6 +18065,7 @@
             "type": "string"
           },
           "status": {
+            "description": "ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)",
             "type": "string"
           },
           "timeoutSeconds": {
@@ -20083,6 +20085,7 @@
             "type": "string"
           },
           "status": {
+            "description": "ACTIVE, PAUSED or DISABLED. Superseded by the pause, activate, disable and enable routes; kept for compatibility.",
             "type": "string"
           }
         },
@@ -27600,7 +27603,89 @@
             "description": "Error"
           }
         },
-        "summary": "Activate a connection",
+        "summary": "Activate a paused connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/{id}/disable": {
+      "post": {
+        "operationId": "disableConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Disable a connection (no jobs are made)",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/connections/{id}/enable": {
+      "post": {
+        "operationId": "enableConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Enable a disabled connection",
         "tags": [
           "connections"
         ]
@@ -27641,7 +27726,7 @@
             "description": "Error"
           }
         },
-        "summary": "Pause a connection",
+        "summary": "Pause a connection (its jobs are made and held)",
         "tags": [
           "connections"
         ]
@@ -43916,6 +44001,74 @@
         ]
       }
     },
+    "/api/subscriptions/{id}/disable": {
+      "post": {
+        "operationId": "disableSubscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Disable a subscription (no jobs are made)",
+        "tags": [
+          "subscriptions"
+        ]
+      }
+    },
+    "/api/subscriptions/{id}/enable": {
+      "post": {
+        "operationId": "enableSubscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Enable a disabled subscription",
+        "tags": [
+          "subscriptions"
+        ]
+      }
+    },
     "/api/subscriptions/{id}/pause": {
       "post": {
         "operationId": "pauseSubscription",
@@ -43944,7 +44097,7 @@
             "description": "Error"
           }
         },
-        "summary": "Pause a subscription",
+        "summary": "Pause a subscription (its jobs are made and held)",
         "tags": [
           "subscriptions"
         ]
@@ -43978,7 +44131,7 @@
             "description": "Error"
           }
         },
-        "summary": "Resume a subscription",
+        "summary": "Resume a paused subscription",
         "tags": [
           "subscriptions"
         ]

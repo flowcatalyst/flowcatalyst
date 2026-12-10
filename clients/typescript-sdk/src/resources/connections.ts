@@ -19,6 +19,7 @@ export interface ConnectionDto {
 	description: string | null;
 	endpoint: string;
 	externalId: string | null;
+	/** ACTIVE, PAUSED (jobs are held) or DISABLED (its subscriptions make no jobs). */
 	status: string;
 	serviceAccountId: string;
 	clientId: string | null;
@@ -47,7 +48,7 @@ export interface UpdateConnectionRequest {
 	description?: string | null;
 	endpoint?: string;
 	externalId?: string | null;
-	status?: "ACTIVE" | "PAUSED";
+	status?: "ACTIVE" | "PAUSED" | "DISABLED";
 }
 
 export interface ConnectionFilters {
@@ -148,7 +149,8 @@ export class ConnectionsResource {
 	}
 
 	/**
-	 * Pause a connection.
+	 * Pause (hold) a connection: jobs for its subscriptions are still created
+	 * and wait, pending, until {@link activate}.
 	 */
 	pause(id: string): ResultAsync<ConnectionDto, SdkError> {
 		return this.client.request<ConnectionDto>((httpClient, headers) =>
@@ -161,12 +163,43 @@ export class ConnectionsResource {
 	}
 
 	/**
-	 * Activate a connection.
+	 * Activate a paused connection: PAUSED -> ACTIVE, releasing its held jobs.
+	 * The platform refuses a DISABLED connection with 409
+	 * `CONNECTION_DISABLED` (use {@link enable}).
 	 */
 	activate(id: string): ResultAsync<ConnectionDto, SdkError> {
 		return this.client.request<ConnectionDto>((httpClient, headers) =>
 			httpClient.post({
 				url: "/api/connections/{id}/activate",
+				headers,
+				path: { id },
+			}),
+		);
+	}
+
+	/**
+	 * Disable (turn off) a connection: its subscriptions make no jobs until
+	 * {@link enable}, and a new dispatch job naming it is refused with 409
+	 * `CONNECTION_DISABLED`; jobs already pending stay held.
+	 */
+	disable(id: string): ResultAsync<ConnectionDto, SdkError> {
+		return this.client.request<ConnectionDto>((httpClient, headers) =>
+			httpClient.post({
+				url: "/api/connections/{id}/disable",
+				headers,
+				path: { id },
+			}),
+		);
+	}
+
+	/**
+	 * Enable a disabled connection: DISABLED -> ACTIVE. The platform refuses a
+	 * PAUSED connection with 409 `CONNECTION_PAUSED` (use {@link activate}).
+	 */
+	enable(id: string): ResultAsync<ConnectionDto, SdkError> {
+		return this.client.request<ConnectionDto>((httpClient, headers) =>
+			httpClient.post({
+				url: "/api/connections/{id}/enable",
 				headers,
 				path: { id },
 			}),

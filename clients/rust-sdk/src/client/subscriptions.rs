@@ -118,6 +118,8 @@ pub struct SubscriptionResponse {
     pub queue: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
+    /// `ACTIVE`, `PAUSED` (jobs are created and held) or `DISABLED` (no jobs
+    /// are created).
     pub status: String,
     #[serde(default)]
     pub max_age_seconds: u32,
@@ -257,17 +259,39 @@ impl Subscriptions<'_> {
             .await
     }
 
-    /// Pause a subscription.
+    /// Pause (hold) a subscription: dispatch jobs are still created for its
+    /// events and wait, pending, until [`resume`](Self::resume). To stop
+    /// creating jobs at all, use [`disable`](Self::disable).
     pub async fn pause(&self, id: &str) -> Result<(), ClientError> {
         self.client
             .post_empty(&format!("/api/subscriptions/{}/pause", seg(id)))
             .await
     }
 
-    /// Resume a subscription.
+    /// Resume a paused (held) subscription: `PAUSED` to `ACTIVE`, releasing
+    /// its held jobs. The platform refuses a `DISABLED` subscription with 409
+    /// `SUBSCRIPTION_DISABLED` (use [`enable`](Self::enable)).
     pub async fn resume(&self, id: &str) -> Result<(), ClientError> {
         self.client
             .post_empty(&format!("/api/subscriptions/{}/resume", seg(id)))
+            .await
+    }
+
+    /// Disable (turn off) a subscription: no dispatch jobs are created until
+    /// [`enable`](Self::enable). Events stay available for replay after
+    /// enabling.
+    pub async fn disable(&self, id: &str) -> Result<(), ClientError> {
+        self.client
+            .post_empty(&format!("/api/subscriptions/{}/disable", seg(id)))
+            .await
+    }
+
+    /// Enable a disabled subscription: `DISABLED` to `ACTIVE`. The platform
+    /// refuses a `PAUSED` subscription with 409 `SUBSCRIPTION_PAUSED` (use
+    /// [`resume`](Self::resume)).
+    pub async fn enable(&self, id: &str) -> Result<(), ClientError> {
+        self.client
+            .post_empty(&format!("/api/subscriptions/{}/enable", seg(id)))
             .await
     }
 
@@ -419,6 +443,38 @@ mod tests {
             vec![
                 ("status".to_string(), "ACTIVE".to_string()),
                 ("clientId".to_string(), "clt_1".to_string())
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn pause_resume_disable_and_enable_post_their_routes() {
+        use crate::client::test_support::MockPlatform;
+        let stub = MockPlatform::start(&[
+            ("POST", "/api/subscriptions/sub_1/pause", 204, ""),
+            ("POST", "/api/subscriptions/sub_1/resume", 204, ""),
+            ("POST", "/api/subscriptions/sub_1/disable", 204, ""),
+            ("POST", "/api/subscriptions/sub_1/enable", 204, ""),
+        ])
+        .await;
+        let c = stub.client();
+        let subs = c.subscriptions();
+        subs.pause("sub_1").await.unwrap();
+        subs.resume("sub_1").await.unwrap();
+        subs.disable("sub_1").await.unwrap();
+        subs.enable("sub_1").await.unwrap();
+        let reqs = stub.requests();
+        let seen: Vec<(&str, &str)> = reqs
+            .iter()
+            .map(|r| (r.method.as_str(), r.path.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("POST", "/api/subscriptions/sub_1/pause"),
+                ("POST", "/api/subscriptions/sub_1/resume"),
+                ("POST", "/api/subscriptions/sub_1/disable"),
+                ("POST", "/api/subscriptions/sub_1/enable"),
             ]
         );
     }

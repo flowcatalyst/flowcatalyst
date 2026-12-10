@@ -287,6 +287,12 @@ func lockCases() []lockCase {
 		{name: "Connections.Activate", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.Connections().Activate(ctx, "con_1")
 		}},
+		{name: "Connections.Disable", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.Connections().Disable(ctx, "con_1")
+		}},
+		{name: "Connections.Enable", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.Connections().Enable(ctx, "con_1")
+		}},
 		{name: "Connections.Sync", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.Connections().Sync(ctx, "orders", &client.SyncConnectionsRequest{Connections: []client.SyncConnectionItem{{Code: "c", Name: "n"}}}, true)
 		}},
@@ -455,6 +461,12 @@ func lockCases() []lockCase {
 		}},
 		{name: "Subscriptions.Resume", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return nil, c.Subscriptions().Resume(ctx, "sub_1")
+		}},
+		{name: "Subscriptions.Disable", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return nil, c.Subscriptions().Disable(ctx, "sub_1")
+		}},
+		{name: "Subscriptions.Enable", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return nil, c.Subscriptions().Enable(ctx, "sub_1")
 		}},
 		{name: "Subscriptions.Delete", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return nil, c.Subscriptions().Delete(ctx, "sub_1")

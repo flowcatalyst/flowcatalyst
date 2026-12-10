@@ -88,7 +88,8 @@ class Connections
     }
 
     /**
-     * Pause a connection.
+     * Pause (hold) a connection: jobs for its subscriptions are still created
+     * and wait, pending, until activate().
      */
     public function pause(string $id): Connection
     {
@@ -98,11 +99,36 @@ class Connections
     }
 
     /**
-     * Activate a connection.
+     * Activate a paused connection: PAUSED -> ACTIVE, releasing its held
+     * jobs. The platform refuses a DISABLED connection with 409
+     * CONNECTION_DISABLED (use enable()).
      */
     public function activate(string $id): Connection
     {
         $response = $this->client->request('POST', "/api/connections/{$id}/activate");
+
+        return Connection::fromArray($response);
+    }
+
+    /**
+     * Disable (turn off) a connection: its subscriptions create no jobs until
+     * enable(), and a new dispatch job naming it is refused with 409
+     * CONNECTION_DISABLED. Jobs already pending stay held.
+     */
+    public function disable(string $id): Connection
+    {
+        $response = $this->client->request('POST', "/api/connections/{$id}/disable");
+
+        return Connection::fromArray($response);
+    }
+
+    /**
+     * Enable a disabled connection: DISABLED -> ACTIVE. The platform refuses
+     * a PAUSED connection with 409 CONNECTION_PAUSED (use activate()).
+     */
+    public function enable(string $id): Connection
+    {
+        $response = $this->client->request('POST', "/api/connections/{$id}/enable");
 
         return Connection::fromArray($response);
     }

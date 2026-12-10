@@ -634,6 +634,19 @@ the platform. Wire references: `docs/wire-contract.md`, the OpenAPI lock
 
 ## Unreleased
 
+- **Subscription and connection states** (ACTIVE, PAUSED, DISABLED).
+  `Subscriptions.Pause` now **holds**: jobs are still made for the
+  subscription's events and wait, pending, until `Resume` (before, pause made
+  no jobs). New `Subscriptions.Disable` turns a subscription off (no jobs are
+  made; replay stays available after `Enable`) and `Subscriptions.Enable`
+  turns it back on. New `Connections.Disable` (its subscriptions make no jobs;
+  a new dispatch job naming it is refused with 409 `CONNECTION_DISABLED`) and
+  `Connections.Enable`, both returning `*ConnectionResponse` like
+  `Connections.Pause/Activate`. `Resume` refuses a DISABLED subscription
+  (`SUBSCRIPTION_DISABLED`) and `Enable` a PAUSED one (`SUBSCRIPTION_PAUSED`);
+  `Connections.Activate` and `Enable` likewise (`CONNECTION_DISABLED`,
+  `CONNECTION_PAUSED`). `UpdateConnectionRequest.Status` accepts `DISABLED`.
+  Needs a platform with these routes.
 - **Usage records** (`docs/metering-spec.md`): `outbox.TypeUsage`, `outbox.Usage`
   (`NewUsage`, `WithID`, `WithClientCode`, `WithCorrelationID`, `WithReference`,
   `WithMessageGroup`), `UsagePayload`, `UsageRow`, `UsageError` and its codes;

@@ -86,23 +86,25 @@ type SubscriptionResponse struct {
 	ConnectionID     string             `json:"connectionId,omitempty"`
 	Queue            string             `json:"queue,omitempty"`
 	Source           string             `json:"source,omitempty"`
-	Status           string             `json:"status"`
-	MaxAgeSeconds    uint32             `json:"maxAgeSeconds,omitempty"`
-	DispatchPoolID   string             `json:"dispatchPoolId,omitempty"`
-	DispatchPoolCode string             `json:"dispatchPoolCode,omitempty"`
-	DelaySeconds     uint32             `json:"delaySeconds,omitempty"`
-	Sequence         int32              `json:"sequence,omitempty"`
-	Mode             string             `json:"mode"`
-	TimeoutSeconds   uint32             `json:"timeoutSeconds,omitempty"`
-	MaxRetries       uint32             `json:"maxRetries,omitempty"`
-	ServiceAccountID string             `json:"serviceAccountId,omitempty"`
-	DataOnly         bool               `json:"dataOnly,omitempty"`
-	ApplicationCode  string             `json:"applicationCode,omitempty"`
-	ClientScoped     bool               `json:"clientScoped,omitempty"`
-	CustomConfig     []ConfigEntry      `json:"customConfig,omitempty"`
-	CreatedBy        string             `json:"createdBy,omitempty"`
-	CreatedAt        string             `json:"createdAt"`
-	UpdatedAt        string             `json:"updatedAt"`
+	// Status is ACTIVE, PAUSED (jobs are made and held) or DISABLED (no
+	// jobs are made).
+	Status           string        `json:"status"`
+	MaxAgeSeconds    uint32        `json:"maxAgeSeconds,omitempty"`
+	DispatchPoolID   string        `json:"dispatchPoolId,omitempty"`
+	DispatchPoolCode string        `json:"dispatchPoolCode,omitempty"`
+	DelaySeconds     uint32        `json:"delaySeconds,omitempty"`
+	Sequence         int32         `json:"sequence,omitempty"`
+	Mode             string        `json:"mode"`
+	TimeoutSeconds   uint32        `json:"timeoutSeconds,omitempty"`
+	MaxRetries       uint32        `json:"maxRetries,omitempty"`
+	ServiceAccountID string        `json:"serviceAccountId,omitempty"`
+	DataOnly         bool          `json:"dataOnly,omitempty"`
+	ApplicationCode  string        `json:"applicationCode,omitempty"`
+	ClientScoped     bool          `json:"clientScoped,omitempty"`
+	CustomConfig     []ConfigEntry `json:"customConfig,omitempty"`
+	CreatedBy        string        `json:"createdBy,omitempty"`
+	CreatedAt        string        `json:"createdAt"`
+	UpdatedAt        string        `json:"updatedAt"`
 }
 
 // SyncSubscriptionItem matches the platform's SyncSubscriptionInput.
@@ -175,14 +177,32 @@ func (r *SubscriptionsResource) Update(ctx context.Context, id string, req *Upda
 	return r.c.Put(ctx, "/api/subscriptions/"+url.PathEscape(id), req, nil)
 }
 
-// Pause — POST /api/subscriptions/{id}/pause.
+// Pause — POST /api/subscriptions/{id}/pause. Holds the subscription: jobs
+// are still created for its events and wait, pending, until Resume. To stop
+// making jobs at all, use Disable.
 func (r *SubscriptionsResource) Pause(ctx context.Context, id string) error {
 	return r.c.Post(ctx, "/api/subscriptions/"+url.PathEscape(id)+"/pause", nil, nil)
 }
 
-// Resume — POST /api/subscriptions/{id}/resume.
+// Resume — POST /api/subscriptions/{id}/resume. Moves a PAUSED subscription
+// back to ACTIVE and releases its held jobs. The platform refuses a DISABLED
+// subscription with 409 SUBSCRIPTION_DISABLED (use Enable).
 func (r *SubscriptionsResource) Resume(ctx context.Context, id string) error {
 	return r.c.Post(ctx, "/api/subscriptions/"+url.PathEscape(id)+"/resume", nil, nil)
+}
+
+// Disable — POST /api/subscriptions/{id}/disable. Turns the subscription
+// off: no jobs are made for its events until Enable. Events stay available
+// for replay after it is enabled again.
+func (r *SubscriptionsResource) Disable(ctx context.Context, id string) error {
+	return r.c.Post(ctx, "/api/subscriptions/"+url.PathEscape(id)+"/disable", nil, nil)
+}
+
+// Enable — POST /api/subscriptions/{id}/enable. Moves a DISABLED
+// subscription back to ACTIVE. The platform refuses a PAUSED subscription
+// with 409 SUBSCRIPTION_PAUSED (use Resume).
+func (r *SubscriptionsResource) Enable(ctx context.Context, id string) error {
+	return r.c.Post(ctx, "/api/subscriptions/"+url.PathEscape(id)+"/enable", nil, nil)
 }
 
 // Delete — DELETE /api/subscriptions/{id}.

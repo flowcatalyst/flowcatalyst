@@ -26,7 +26,8 @@ type UpdateConnectionRequest struct {
 	Name        string  `json:"name"`
 	Description *string `json:"description,omitempty"`
 	ExternalID  *string `json:"externalId,omitempty"`
-	Status      *string `json:"status,omitempty"`
+	// Status is ACTIVE, PAUSED or DISABLED.
+	Status *string `json:"status,omitempty"`
 	// ApplicationCode re-homes the connection to that application.
 	ApplicationCode *string `json:"applicationCode,omitempty"`
 }
@@ -35,11 +36,13 @@ type UpdateConnectionRequest struct {
 
 // ConnectionResponse is the platform's connection aggregate.
 type ConnectionResponse struct {
-	ID               string `json:"id"`
-	Code             string `json:"code"`
-	Name             string `json:"name"`
-	Description      string `json:"description,omitempty"`
-	ExternalID       string `json:"externalId,omitempty"`
+	ID          string `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	ExternalID  string `json:"externalId,omitempty"`
+	// Status is ACTIVE, PAUSED (jobs are held) or DISABLED (its
+	// subscriptions make no jobs).
 	Status           string `json:"status"`
 	ServiceAccountID string `json:"serviceAccountId"`
 	ClientID         string `json:"clientId,omitempty"`
@@ -126,19 +129,41 @@ func (r *ConnectionsResource) Delete(ctx context.Context, id string) error {
 	return r.c.Delete(ctx, "/api/connections/"+url.PathEscape(id), nil)
 }
 
-// Pause — POST /api/connections/{id}/pause. Returns the updated connection.
+// Pause — POST /api/connections/{id}/pause. Holds the connection: jobs for
+// its subscriptions are still made and wait, pending, until Activate.
+// Returns the updated connection.
 func (r *ConnectionsResource) Pause(ctx context.Context, id string) (*ConnectionResponse, error) {
-	var out ConnectionResponse
-	if err := r.c.Post(ctx, "/api/connections/"+url.PathEscape(id)+"/pause", nil, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return r.transition(ctx, id, "pause")
 }
 
-// Activate — POST /api/connections/{id}/activate. Returns the updated connection.
+// Activate — POST /api/connections/{id}/activate. Moves a PAUSED connection
+// back to ACTIVE and releases its held jobs. The platform refuses a DISABLED
+// connection with 409 CONNECTION_DISABLED (use Enable). Returns the updated
+// connection.
 func (r *ConnectionsResource) Activate(ctx context.Context, id string) (*ConnectionResponse, error) {
+	return r.transition(ctx, id, "activate")
+}
+
+// Disable — POST /api/connections/{id}/disable. Turns the connection off:
+// its subscriptions make no jobs until Enable, and a new dispatch job naming
+// it is refused with 409 CONNECTION_DISABLED; jobs already pending stay held.
+// Returns the updated connection.
+func (r *ConnectionsResource) Disable(ctx context.Context, id string) (*ConnectionResponse, error) {
+	return r.transition(ctx, id, "disable")
+}
+
+// Enable — POST /api/connections/{id}/enable. Moves a DISABLED connection
+// back to ACTIVE. The platform refuses a PAUSED connection with 409
+// CONNECTION_PAUSED (use Activate). Returns the updated connection.
+func (r *ConnectionsResource) Enable(ctx context.Context, id string) (*ConnectionResponse, error) {
+	return r.transition(ctx, id, "enable")
+}
+
+// transition posts one of the connection's status routes and decodes the
+// connection the platform answers with.
+func (r *ConnectionsResource) transition(ctx context.Context, id, action string) (*ConnectionResponse, error) {
 	var out ConnectionResponse
-	if err := r.c.Post(ctx, "/api/connections/"+url.PathEscape(id)+"/activate", nil, &out); err != nil {
+	if err := r.c.Post(ctx, "/api/connections/"+url.PathEscape(id)+"/"+action, nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

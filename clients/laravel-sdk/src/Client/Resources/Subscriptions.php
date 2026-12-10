@@ -82,7 +82,9 @@ class Subscriptions
     }
 
     /**
-     * Pause a subscription.
+     * Pause (hold) a subscription: dispatch jobs are still created for its
+     * events and wait, pending, until resume(). To stop creating jobs at all,
+     * use disable().
      */
     public function pause(string $id): Subscription
     {
@@ -92,13 +94,35 @@ class Subscriptions
     }
 
     /**
-     * Resume a subscription.
+     * Resume a paused (held) subscription: PAUSED -> ACTIVE, releasing its
+     * held jobs. The platform refuses a DISABLED subscription with 409
+     * SUBSCRIPTION_DISABLED (use enable()).
      */
     public function resume(string $id): Subscription
     {
         $response = $this->client->request('POST', "/api/subscriptions/{$id}/resume");
 
         return Subscription::fromArray($response);
+    }
+
+    /**
+     * Disable (turn off) a subscription: no dispatch jobs are created until
+     * enable(). Events stay available for replay after enabling. The
+     * platform responds with 204 No Content.
+     */
+    public function disable(string $id): void
+    {
+        $this->client->request('POST', "/api/subscriptions/{$id}/disable");
+    }
+
+    /**
+     * Enable a disabled subscription: DISABLED -> ACTIVE. The platform
+     * refuses a PAUSED subscription with 409 SUBSCRIPTION_PAUSED (use
+     * resume()). The platform responds with 204 No Content.
+     */
+    public function enable(string $id): void
+    {
+        $this->client->request('POST', "/api/subscriptions/{$id}/enable");
     }
 
     /**

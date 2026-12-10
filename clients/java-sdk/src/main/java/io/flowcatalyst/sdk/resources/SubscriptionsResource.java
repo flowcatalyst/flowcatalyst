@@ -47,12 +47,36 @@ public final class SubscriptionsResource {
         transport.delete("/api/subscriptions/" + Transport.enc(id), Void.class);
     }
 
+    /**
+     * Pause (hold) a subscription: dispatch jobs are still created for its events and wait, pending,
+     * until {@link #resume}. To stop creating jobs at all, use {@link #disable}.
+     */
     public void pause(String id) {
         transport.post("/api/subscriptions/" + Transport.enc(id) + "/pause", null, Void.class);
     }
 
+    /**
+     * Resume a paused (held) subscription: PAUSED to ACTIVE, releasing its held jobs. The platform
+     * refuses a DISABLED subscription with 409 {@code SUBSCRIPTION_DISABLED} (use {@link #enable}).
+     */
     public void resume(String id) {
         transport.post("/api/subscriptions/" + Transport.enc(id) + "/resume", null, Void.class);
+    }
+
+    /**
+     * Disable (turn off) a subscription: no dispatch jobs are created until {@link #enable}. Events
+     * stay available for replay after enabling.
+     */
+    public void disable(String id) {
+        transport.post("/api/subscriptions/" + Transport.enc(id) + "/disable", null, Void.class);
+    }
+
+    /**
+     * Enable a disabled subscription: DISABLED to ACTIVE. The platform refuses a PAUSED subscription
+     * with 409 {@code SUBSCRIPTION_PAUSED} (use {@link #resume}).
+     */
+    public void enable(String id) {
+        transport.post("/api/subscriptions/" + Transport.enc(id) + "/enable", null, Void.class);
     }
 
     /**

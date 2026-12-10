@@ -146,6 +146,60 @@ func TestConnectionsPauseIsPost(t *testing.T) {
 	assert.Equal(t, "/api/connections/con_1/pause", seen.path)
 }
 
+func TestConnectionsStatusRoutesArePosts(t *testing.T) {
+	for _, tc := range []struct {
+		action string
+		status string
+		call   func(c *client.FlowCatalystClient) (*client.ConnectionResponse, error)
+	}{
+		{"activate", "ACTIVE", func(c *client.FlowCatalystClient) (*client.ConnectionResponse, error) {
+			return c.Connections().Activate(context.Background(), "con_1")
+		}},
+		{"disable", "DISABLED", func(c *client.FlowCatalystClient) (*client.ConnectionResponse, error) {
+			return c.Connections().Disable(context.Background(), "con_1")
+		}},
+		{"enable", "ACTIVE", func(c *client.FlowCatalystClient) (*client.ConnectionResponse, error) {
+			return c.Connections().Enable(context.Background(), "con_1")
+		}},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			srv, seen := newMockSrv(t, `{"id":"con_1","code":"c","name":"n","status":"`+tc.status+`","serviceAccountId":"sa_1","source":"UI","createdAt":"","updatedAt":""}`)
+			r, err := tc.call(client.New(srv.URL))
+			require.NoError(t, err)
+			assert.Equal(t, tc.status, r.Status)
+			assert.Equal(t, http.MethodPost, seen.method)
+			assert.Equal(t, "/api/connections/con_1/"+tc.action, seen.path)
+		})
+	}
+}
+
+func TestSubscriptionsStatusRoutesArePosts(t *testing.T) {
+	for _, tc := range []struct {
+		action string
+		call   func(c *client.FlowCatalystClient) error
+	}{
+		{"pause", func(c *client.FlowCatalystClient) error {
+			return c.Subscriptions().Pause(context.Background(), "sub_1")
+		}},
+		{"resume", func(c *client.FlowCatalystClient) error {
+			return c.Subscriptions().Resume(context.Background(), "sub_1")
+		}},
+		{"disable", func(c *client.FlowCatalystClient) error {
+			return c.Subscriptions().Disable(context.Background(), "sub_1")
+		}},
+		{"enable", func(c *client.FlowCatalystClient) error {
+			return c.Subscriptions().Enable(context.Background(), "sub_1")
+		}},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			srv, seen := newMockSrv(t, ``)
+			require.NoError(t, tc.call(client.New(srv.URL)))
+			assert.Equal(t, http.MethodPost, seen.method)
+			assert.Equal(t, "/api/subscriptions/sub_1/"+tc.action, seen.path)
+		})
+	}
+}
+
 func TestRouterUsesRouterBaseURL(t *testing.T) {
 	apiSrv, _ := newMockSrv(t, `{"messageId":"msg_1","inPipeline":false}`)
 	var routerSeen *seenRequest

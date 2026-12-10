@@ -5,6 +5,14 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
 
 ## Unreleased
 
+### Changed
+- `subscriptions().pause(id)` now **holds** the subscription on a platform
+  with the 2026-12-10 states: jobs are still created for its events and wait,
+  pending, until `resume(id)`. Before, a paused subscription made no jobs; that
+  is now `disable(id)`, and existing PAUSED subscriptions are migrated to
+  DISABLED by the platform. `resume` refuses a DISABLED subscription (409
+  `SUBSCRIPTION_DISABLED`).
+
 ### Security
 - `PgSessionStore` / `RedisSessionStore` now store only `h1:` + base64url
   SHA-256 of the session id (the `sid` column / Redis key), never the id the
@@ -14,6 +22,13 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   clear; protect the table/keyspace accordingly.
 
 ### Added
+- `subscriptions().disable(id)` / `enable(id)` (no jobs are made while
+  disabled; replay stays available after enabling; `enable` refuses a PAUSED
+  subscription with 409 `SUBSCRIPTION_PAUSED`).
+- `connections().disable(id)` / `enable(id)`, returning the connection like
+  `pause`/`activate`: a DISABLED connection's subscriptions make no jobs and a
+  new dispatch job naming it is refused with 409 `CONNECTION_DISABLED`.
+  `UpdateConnectionRequest.status` accepts `"DISABLED"`.
 - `Delivery.contextData`: the envelope's `contextData` (the event's context data,
   or a directly created dispatch job's metadata) as `ContextEntry[]`
   (`{ key, value }`), in the order sent. Always an array: `[]` when absent (a

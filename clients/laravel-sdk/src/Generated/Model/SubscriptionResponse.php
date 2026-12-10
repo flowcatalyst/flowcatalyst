@@ -119,6 +119,8 @@ class SubscriptionResponse
      */
     protected $source;
     /**
+     * ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)
+     *
      * @var string|null
      */
     protected $status;
@@ -603,6 +605,8 @@ class SubscriptionResponse
         return $this;
     }
     /**
+     * ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)
+     *
      * @return string|null
      */
     public function getStatus(): ?string
@@ -610,6 +614,8 @@ class SubscriptionResponse
         return $this->status;
     }
     /**
+     * ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)
+     *
      * @param string|null $status
      *
      * @return self

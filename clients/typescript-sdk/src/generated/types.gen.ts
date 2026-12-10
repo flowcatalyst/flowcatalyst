@@ -1284,6 +1284,9 @@ export type ConnectionResponse = {
     name: string;
     serviceAccountId: string;
     source: string;
+    /**
+     * ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)
+     */
     status: string;
     updatedAt: string;
 };
@@ -7036,6 +7039,9 @@ export type SubscriptionResponse = {
     sequence: number;
     serviceAccountId?: string;
     source: string;
+    /**
+     * ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)
+     */
     status: string;
     timeoutSeconds: number;
     updatedAt: string;
@@ -7871,6 +7877,9 @@ export type UpdateConnectionRequest = {
     externalId?: string;
     name: string;
     serviceAccountId?: string;
+    /**
+     * ACTIVE, PAUSED or DISABLED. Superseded by the pause, activate, disable and enable routes; kept for compatibility.
+     */
     status?: string;
     [key: string]: unknown | string | undefined;
 };
@@ -9130,6 +9139,9 @@ export type ConnectionResponseWritable = {
     name: string;
     serviceAccountId: string;
     source: string;
+    /**
+     * ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)
+     */
     status: string;
     updatedAt: string;
 };
@@ -12494,6 +12506,9 @@ export type SubscriptionResponseWritable = {
     sequence: number;
     serviceAccountId?: string;
     source: string;
+    /**
+     * ACTIVE; PAUSED (its jobs are made and held until resumed); DISABLED (its events make no jobs until enabled)
+     */
     status: string;
     timeoutSeconds: number;
     updatedAt: string;
@@ -12815,6 +12830,9 @@ export type UpdateConnectionRequestWritable = {
     externalId?: string;
     name: string;
     serviceAccountId?: string;
+    /**
+     * ACTIVE, PAUSED or DISABLED. Superseded by the pause, activate, disable and enable routes; kept for compatibility.
+     */
     status?: string;
     [key: string]: unknown | string | undefined;
 };
@@ -16849,6 +16867,60 @@ export type ActivateConnectionResponses = {
 };
 
 export type ActivateConnectionResponse = ActivateConnectionResponses[keyof ActivateConnectionResponses];
+
+export type DisableConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/connections/{id}/disable';
+};
+
+export type DisableConnectionErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type DisableConnectionError = DisableConnectionErrors[keyof DisableConnectionErrors];
+
+export type DisableConnectionResponses = {
+    /**
+     * OK
+     */
+    200: ConnectionResponse;
+};
+
+export type DisableConnectionResponse = DisableConnectionResponses[keyof DisableConnectionResponses];
+
+export type EnableConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/connections/{id}/enable';
+};
+
+export type EnableConnectionErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type EnableConnectionError = EnableConnectionErrors[keyof EnableConnectionErrors];
+
+export type EnableConnectionResponses = {
+    /**
+     * OK
+     */
+    200: ConnectionResponse;
+};
+
+export type EnableConnectionResponse = EnableConnectionResponses[keyof EnableConnectionResponses];
 
 export type PauseConnectionData = {
     body?: never;
@@ -26501,6 +26573,60 @@ export type UpdateSubscriptionResponses = {
 };
 
 export type UpdateSubscriptionResponse = UpdateSubscriptionResponses[keyof UpdateSubscriptionResponses];
+
+export type DisableSubscriptionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/subscriptions/{id}/disable';
+};
+
+export type DisableSubscriptionErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type DisableSubscriptionError = DisableSubscriptionErrors[keyof DisableSubscriptionErrors];
+
+export type DisableSubscriptionResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DisableSubscriptionResponse = DisableSubscriptionResponses[keyof DisableSubscriptionResponses];
+
+export type EnableSubscriptionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/subscriptions/{id}/enable';
+};
+
+export type EnableSubscriptionErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type EnableSubscriptionError = EnableSubscriptionErrors[keyof EnableSubscriptionErrors];
+
+export type EnableSubscriptionResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type EnableSubscriptionResponse = EnableSubscriptionResponses[keyof EnableSubscriptionResponses];
 
 export type PauseSubscriptionData = {
     body?: never;

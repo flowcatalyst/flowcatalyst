@@ -42,6 +42,8 @@ class UpdateConnectionRequest implements AdditionalPropertiesInterface
      */
     protected $serviceAccountId;
     /**
+     * ACTIVE, PAUSED or DISABLED. Superseded by the pause, activate, disable and enable routes; kept for compatibility.
+     *
      * @var string|null
      */
     protected $status;
@@ -158,6 +160,8 @@ class UpdateConnectionRequest implements AdditionalPropertiesInterface
         return $this;
     }
     /**
+     * ACTIVE, PAUSED or DISABLED. Superseded by the pause, activate, disable and enable routes; kept for compatibility.
+     *
      * @return string|null
      */
     public function getStatus(): ?string
@@ -165,6 +169,8 @@ class UpdateConnectionRequest implements AdditionalPropertiesInterface
         return $this->status;
     }
     /**
+     * ACTIVE, PAUSED or DISABLED. Superseded by the pause, activate, disable and enable routes; kept for compatibility.
+     *
      * @param string|null $status
      *
      * @return self

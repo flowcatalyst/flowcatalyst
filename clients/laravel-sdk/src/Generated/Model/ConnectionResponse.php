@@ -63,6 +63,8 @@ class ConnectionResponse
      */
     protected $source;
     /**
+     * ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)
+     *
      * @var string|null
      */
     protected $status;
@@ -291,6 +293,8 @@ class ConnectionResponse
         return $this;
     }
     /**
+     * ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)
+     *
      * @return string|null
      */
     public function getStatus(): ?string
@@ -298,6 +302,8 @@ class ConnectionResponse
         return $this->status;
     }
     /**
+     * ACTIVE; PAUSED (its jobs are made and held until activated); DISABLED (its subscriptions make no jobs and a new direct job naming it is refused)
+     *
      * @param string|null $status
      *
      * @return self
