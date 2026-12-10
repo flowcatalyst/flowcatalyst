@@ -325,7 +325,9 @@ export {
 } from "./webhook/signature.js";
 export {
 	parseDelivery,
+	contextValue,
 	DeliveryParseError,
+	type ContextEntry,
 	type Delivery,
 	type DeliveryParseErrorCode,
 } from "./webhook/delivery.js";

@@ -728,17 +728,24 @@ The platform POSTs each dispatch job to your subscription's target with
 the raw bytes, then parse the envelope:
 
 ```typescript
-import { verifyDeliverySignature, parseDelivery, DeliveryParseError } from '@flowcatalyst/sdk';
+import { verifyDeliverySignature, parseDelivery, contextValue, DeliveryParseError } from '@flowcatalyst/sdk';
 
 verifyDeliverySignature({ rawBody, signature, timestamp, secret });
 const delivery = parseDelivery<{ orderId: string }>(rawBody); // string | Buffer | Uint8Array | ArrayBuffer
 // delivery.id is the dispatch job id, identical on every retry: your idempotency key.
 // delivery.type, attemptNumber, time, source, subject, correlationId,
-// messageGroup, clientId, clientCode (only with clientId), data.
+// messageGroup, clientId, clientCode (only with clientId), data, contextData.
+const sourceEventId = contextValue(delivery, 'sourceEventId'); // first entry's value, or undefined
 ```
 
+`delivery.contextData` is the event's context data, `{ key, value }[]` in the
+order sent (for a dispatch job created directly, the job's metadata; a key may
+repeat). It is always an array: `[]` when the envelope has none, and from a
+platform older than 2026-12-10.
+
 `parseDelivery` validates the envelope (`id`, `type`, `attemptNumber`; optional
-members must be strings; `null` counts as absent; unknown members are ignored)
+members must be strings, `contextData` a list of objects with a string `key` and
+`value`; `null` counts as absent; unknown members are ignored)
 and throws `DeliveryParseError` with a `code` (`invalid_json`, `not_an_object`,
 `missing_id`, `missing_type`, `invalid_attempt_number`, `invalid_member`). It
 does not validate `data`: the type parameter is your assertion. When the stored

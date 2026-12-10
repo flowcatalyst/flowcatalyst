@@ -11,6 +11,12 @@
  * then hand the same raw body to `parseDelivery`.
  */
 
+/** One key/value entry of a delivery's `contextData`. */
+export interface ContextEntry {
+	key: string;
+	value: string;
+}
+
 export interface Delivery<T = unknown> {
 	/** The dispatch job id. The same on every retry: use it as the idempotency key. */
 	id: string;
@@ -28,6 +34,14 @@ export interface Delivery<T = unknown> {
 	clientId?: string;
 	/** The client's code; present only together with `clientId`. */
 	clientCode?: string;
+	/**
+	 * The event's context data: the key/value entries its producer attached
+	 * (for a dispatch job created directly, the job's metadata), in the order
+	 * sent; a key may repeat. Always an array: empty when the envelope has none,
+	 * including from a platform older than 2026-12-10. Look a key up with
+	 * `contextValue`.
+	 */
+	contextData: ContextEntry[];
 	/**
 	 * The event payload. When the stored payload was not valid JSON this is a
 	 * string holding it. `T` is the caller's assertion: it is not validated.
@@ -67,9 +81,11 @@ const OPTIONAL_STRINGS = [
  * Parse and validate a delivery envelope from the raw request body.
  *
  * Validates the envelope's shape only (`id`, `type`, `attemptNumber` present
- * and well-typed; optional members strings when present). It does NOT validate
- * `data`: `T` is your assertion about the payload. Optional members that are
- * absent or `null` are absent on the result; unknown members are dropped.
+ * and well-typed; optional members strings when present; `contextData` a list
+ * of `{key, value}` string pairs when present). It does NOT validate `data`:
+ * `T` is your assertion about the payload. Optional members that are absent or
+ * `null` are absent on the result (`contextData` is then `[]`); unknown members
+ * are dropped.
  *
  * Not for data-only subscriptions: their body is the raw payload, with no
  * envelope.
@@ -112,7 +128,12 @@ export function parseDelivery<T = unknown>(
 			"delivery `attemptNumber` is not a positive integer",
 		);
 	}
-	const out: Delivery<T> = { id: o["id"], type: o["type"], attemptNumber: o["attemptNumber"] };
+	const out: Delivery<T> = {
+		id: o["id"],
+		type: o["type"],
+		attemptNumber: o["attemptNumber"],
+		contextData: parseContextData(o["contextData"]),
+	};
 	for (const key of OPTIONAL_STRINGS) {
 		const v = o[key];
 		if (v === undefined || v === null) continue;
@@ -123,4 +144,25 @@ export function parseDelivery<T = unknown>(
 	}
 	if (o["data"] !== undefined && o["data"] !== null) out.data = o["data"] as T;
 	return out;
+}
+
+function parseContextData(v: unknown): ContextEntry[] {
+	if (v === undefined || v === null) return [];
+	const malformed = () =>
+		new DeliveryParseError(
+			"invalid_member",
+			"delivery `contextData` is not a list of objects with a string `key` and `value`",
+		);
+	if (!Array.isArray(v)) throw malformed();
+	return v.map((e: unknown): ContextEntry => {
+		if (e === null || typeof e !== "object" || Array.isArray(e)) throw malformed();
+		const { key, value } = e as Record<string, unknown>;
+		if (typeof key !== "string" || typeof value !== "string") throw malformed();
+		return { key, value };
+	});
+}
+
+/** The value of the first `contextData` entry named `key`, or `undefined`. */
+export function contextValue(delivery: Pick<Delivery, "contextData">, key: string): string | undefined {
+	return (delivery.contextData ?? []).find((e) => e.key === key)?.value;
 }

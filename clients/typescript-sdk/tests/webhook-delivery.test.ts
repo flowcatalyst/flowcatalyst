@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { parseDelivery, DeliveryParseError } from "../src/webhook/delivery.js";
+import { parseDelivery, contextValue, DeliveryParseError } from "../src/webhook/delivery.js";
 import * as root from "../src/index.js";
 
 const golden = readFileSync(
@@ -39,21 +39,47 @@ describe("parseDelivery", () => {
 		assert.equal(d.clientCode, "acme");
 		assert.equal(d.data?.orderId, "ord_0HZXEQ5Y8JY5Z");
 		assert.equal(d.data?.express, true);
+		assert.deepEqual(d.contextData, []);
 	});
-	test("minimal body has only the three required members", () => {
+	test("minimal body has only the three required members and an empty contextData", () => {
 		const d = parseDelivery('{"id":"j1","type":"a:b:c:d","attemptNumber":3}');
-		assert.deepEqual(d, { id: "j1", type: "a:b:c:d", attemptNumber: 3 });
+		assert.deepEqual(d, { id: "j1", type: "a:b:c:d", attemptNumber: 3, contextData: [] });
 		assert.ok(!("data" in d));
 	});
 	test("nulls are absent", () => {
 		const d = parseDelivery(
 			'{"id":"j","type":"t","attemptNumber":1,"time":null,"source":null,"subject":null,"clientId":null,"clientCode":null,"data":null}',
 		);
-		assert.deepEqual(d, { id: "j", type: "t", attemptNumber: 1 });
+		assert.deepEqual(d, { id: "j", type: "t", attemptNumber: 1, contextData: [] });
 	});
 	test("unknown members are ignored", () => {
 		const d = parseDelivery('{"id":"j","type":"t","attemptNumber":1,"future":{"x":1}}');
-		assert.deepEqual(d, { id: "j", type: "t", attemptNumber: 1 });
+		assert.deepEqual(d, { id: "j", type: "t", attemptNumber: 1, contextData: [] });
+	});
+	test("contextData in the order sent, with contextValue for the first entry of a key", () => {
+		const d = parseDelivery(
+			'{"id":"j","type":"t","attemptNumber":1,"data":{},"contextData":[' +
+				'{"key":"sourceEventId","value":"legacy-42"},{"key":"tenant","value":"acme"},' +
+				'{"key":"sourceEventId","value":"legacy-43"},{"key":"empty","value":"","extra":1}]}',
+		);
+		assert.deepEqual(d.contextData, [
+			{ key: "sourceEventId", value: "legacy-42" },
+			{ key: "tenant", value: "acme" },
+			{ key: "sourceEventId", value: "legacy-43" },
+			{ key: "empty", value: "" },
+		]);
+		assert.equal(contextValue(d, "sourceEventId"), "legacy-42");
+		assert.equal(contextValue(d, "empty"), "");
+		assert.equal(contextValue(d, "missing"), undefined);
+	});
+	test("contextData absent, null or empty is an empty list", () => {
+		for (const extra of ["", ',"contextData":null', ',"contextData":[]']) {
+			const d = parseDelivery('{"id":"j","type":"t","attemptNumber":1' + extra + "}");
+			assert.deepEqual(d.contextData, []);
+			assert.equal(contextValue(d, "sourceEventId"), undefined);
+		}
+		// A Delivery built by hand without it (typed loosely) does not crash the lookup.
+		assert.equal(contextValue({} as Pick<root.Delivery, "contextData">, "x"), undefined);
 	});
 	test("non-JSON stored payload arrives as a string in data", () => {
 		const d = parseDelivery('{"id":"j","type":"t","attemptNumber":1,"data":"not json {"}');
@@ -83,10 +109,23 @@ describe("parseDelivery", () => {
 		assert.equal(code('{"id":"j","type":"t","attemptNumber":0}'), "invalid_attempt_number");
 		assert.equal(code('{"id":"j","type":"t","attemptNumber":1.5}'), "invalid_attempt_number");
 		assert.equal(code('{"id":"j","type":"t","attemptNumber":1,"source":7}'), "invalid_member");
+		for (const cd of [
+			'{"key":"a","value":"b"}',
+			'"x"',
+			'["a"]',
+			"[null]",
+			'[["a","b"]]',
+			'[{"key":"a"}]',
+			'[{"key":"a","value":1}]',
+			'[{"key":null,"value":"b"}]',
+		]) {
+			assert.equal(code('{"id":"j","type":"t","attemptNumber":1,"contextData":' + cd + "}"), "invalid_member", cd);
+		}
 		assert.equal(code(new TextEncoder().encode("{")), "invalid_json");
 	});
 	test("exported from the package root", () => {
 		assert.equal(root.parseDelivery, parseDelivery);
+		assert.equal(root.contextValue, contextValue);
 		assert.equal(root.DeliveryParseError, DeliveryParseError);
 	});
 });

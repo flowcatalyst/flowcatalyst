@@ -14,6 +14,13 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   clear; protect the table/keyspace accordingly.
 
 ### Added
+- `Delivery.contextData`: the envelope's `contextData` (the event's context data,
+  or a directly created dispatch job's metadata) as `ContextEntry[]`
+  (`{ key, value }`), in the order sent. Always an array: `[]` when absent (a
+  platform older than 2026-12-10) or `null`, so a parsed delivery now has four
+  members where it had three. `contextValue(delivery, key)` returns the first
+  entry's value or `undefined`. A malformed `contextData` throws
+  `DeliveryParseError` with `invalid_member`.
 - Searchable keys in the definition sync: `defineApplication(...).withSearchableKeys(["order", "shipment"])`
   declares the tag keys the platform indexes; the sync posts them to
   `/api/applications/{appCode}/searchable-keys/sync` right after event types
