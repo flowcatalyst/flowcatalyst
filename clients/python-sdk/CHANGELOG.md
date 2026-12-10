@@ -24,6 +24,11 @@ Additive: new parameters are keyword-only with defaults, so existing calls are u
   `data_type` (a pydantic model, dataclass, `list[...]` ...) validates `data`. Every failure is a
   `DeliveryParseError`. A data-only subscription's body has no envelope; do not use
   `parse_delivery` for it.
+- `Delivery.context_data`: the envelope's `contextData` (the event's context data, or a directly
+  created dispatch job's metadata) as a tuple of the new `ContextEntry(key, value)`, in the order
+  sent; empty when absent (a platform older than 2026-12-10) or `null`, and left out of
+  `model_dump()` when empty. `Delivery.context_value(key)` returns the first entry's value or
+  `None`. A malformed `contextData` is a `DeliveryParseError`.
 
 ### Outbox (`flowcatalyst.outbox`)
 - New transactional outbox writers: `CreateEventDto`, `CreateDispatchJobDto`, `CreateAuditLogDto`

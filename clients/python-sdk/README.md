@@ -134,8 +134,14 @@ scheduled-job firings) and parses the delivery envelope.
 * `parse_delivery(raw_body, data_type=None)` returns a `Delivery[T]`: `id` (the dispatch job id,
   **the same on every retry**: use it as your idempotency key), `type`, `attempt_number`, and the
   optional `time`, `data_content_type`, `source`, `subject`, `correlation_id`, `message_group`,
-  `client_id`, `client_code`, `data`. Pass a pydantic model, dataclass or `list[...]` as
-  `data_type` to validate `data`. Anything wrong with the body is a `DeliveryParseError`.
+  `client_id`, `client_code`, `data`, and `context_data`. Pass a pydantic model, dataclass or
+  `list[...]` as `data_type` to validate `data`. Anything wrong with the body is a
+  `DeliveryParseError`.
+* `delivery.context_data` is the event's context data: a tuple of `ContextEntry(key, value)` in
+  the order sent (for a dispatch job created directly, the job's metadata; a key may repeat), empty
+  when there is none and from a platform older than 2026-12-10. `delivery.context_value("key")`
+  returns the first entry's value or `None`. A `contextData` that is not a list of objects with a
+  string `key` and `value` is a `DeliveryParseError`.
 * **A data-only subscription gets the raw payload with no envelope**, so do not use
   `parse_delivery` for it: validate the body as your own payload type.
 * Answer 2xx when the work is done (or was already done for that `id`); anything else is retried.

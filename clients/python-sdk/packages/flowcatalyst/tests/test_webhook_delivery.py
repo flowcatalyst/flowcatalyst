@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel
 
-from flowcatalyst.webhook import Delivery, DeliveryParseError, parse_delivery
+from flowcatalyst.webhook import ContextEntry, Delivery, DeliveryParseError, parse_delivery
 
 # The example body the console shows for a subscription delivery (copied from
 # internal/ui/pages/testdata/event_snippets/delivery.http.golden).
@@ -97,6 +97,39 @@ def test_full_envelope() -> None:
     data = cast("dict[str, Any]", d.data)
     assert data["status"] == "PLACED"
     assert data["lines"][0]["sku"] == "SKU-42"
+    assert d.context_data == ()
+
+
+def test_context_data() -> None:
+    body = json.loads(FULL)
+    body["contextData"] = [
+        {"key": "sourceEventId", "value": "legacy-42"},
+        {"key": "tenant", "value": "acme"},
+        {"key": "sourceEventId", "value": "legacy-43"},
+        {"key": "empty", "value": "", "extra": 1},
+    ]
+    d = parse_delivery(json.dumps(body), OrderCamel)
+    assert d.context_data == (
+        ContextEntry(key="sourceEventId", value="legacy-42"),
+        ContextEntry(key="tenant", value="acme"),
+        ContextEntry(key="sourceEventId", value="legacy-43"),
+        ContextEntry(key="empty", value=""),
+    )
+    assert d.context_value("sourceEventId") == "legacy-42"
+    assert d.context_value("empty") == ""
+    assert d.context_value("missing") is None
+    assert d.data is not None and d.data.status == "PLACED"
+    dumped = d.model_dump(by_alias=True, mode="json")
+    assert dumped["contextData"][0] == {"key": "sourceEventId", "value": "legacy-42"}
+    assert parse_delivery(json.dumps(dumped)).context_data == d.context_data
+
+
+@pytest.mark.parametrize("extra", ["", ',"contextData":null', ',"contextData":[]'])
+def test_context_data_absent_null_or_empty_is_empty(extra: str) -> None:
+    d = parse_delivery('{"id":"j","type":"t","attemptNumber":1' + extra + "}")
+    assert d.context_data == ()
+    assert d.context_value("sourceEventId") is None
+    assert "contextData" not in d.model_dump(by_alias=True)
 
 
 def test_golden_snippet_still_parses() -> None:
@@ -198,6 +231,13 @@ def test_empty_object_data_is_kept() -> None:
         b'{"id":"j","type":"t","attemptNumber":1,"time":1700000000}',
         b'{"id":"j","type":"t","attemptNumber":1,"source":5}',
         b'{"id":"j","type":"t","attemptNumber":1,"clientCode":false}',
+        b'{"id":"j","type":"t","attemptNumber":1,"contextData":{"key":"a","value":"b"}}',
+        b'{"id":"j","type":"t","attemptNumber":1,"contextData":"x"}',
+        b'{"id":"j","type":"t","attemptNumber":1,"contextData":["a"]}',
+        b'{"id":"j","type":"t","attemptNumber":1,"contextData":[null]}',
+        b'{"id":"j","type":"t","attemptNumber":1,"contextData":[{"key":"a"}]}',
+        b'{"id":"j","type":"t","attemptNumber":1,"contextData":[{"key":"a","value":1}]}',
+        b'{"id":"j","type":"t","attemptNumber":1,"contextData":[{"key":null,"value":"b"}]}',
     ],
 )
 def test_malformed_bodies_raise_delivery_parse_error(body: bytes) -> None:

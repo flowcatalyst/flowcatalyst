@@ -1,6 +1,11 @@
 """Receiving FlowCatalyst deliveries: signature verification and the delivery envelope."""
 
-from flowcatalyst.webhook.delivery import Delivery, DeliveryParseError, parse_delivery
+from flowcatalyst.webhook.delivery import (
+    ContextEntry,
+    Delivery,
+    DeliveryParseError,
+    parse_delivery,
+)
 from flowcatalyst.webhook.signature import (
     DEFAULT_TOLERANCE_SECONDS,
     FUTURE_GRACE_SECONDS,
@@ -22,6 +27,7 @@ __all__ = [
     "SIGNING_SECRET_ENV_VAR",
     "TIMESTAMP_HEADER",
     "WEBHOOK_SIGNATURE_ERROR_CODES",
+    "ContextEntry",
     "Delivery",
     "DeliveryParseError",
     "WebhookSignatureError",
