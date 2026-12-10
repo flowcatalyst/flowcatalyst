@@ -437,3 +437,65 @@ func TestMediatorForwardsStreamPayload(t *testing.T) {
 	assert.Equal(t, "fleet:gps:ping:recorded", decoded.StreamPayload.Code)
 	assert.Equal(t, "KLUv/QBYAAA=", decoded.StreamPayload.PayloadZstd)
 }
+
+// TestMediatorLenient2xxResponseDecoding pins that external webhook 2xx bodies
+// with PascalCase keys, duplicate keys, or invalid UTF-8 in ignored diagnostic
+// fields are decoded leniently (encoding/json v1 semantics) rather than
+// swallowing a strict-decoder error into a silent Success ACK.
+func TestMediatorLenient2xxResponseDecoding(t *testing.T) {
+	cases := []struct {
+		name           string
+		body           []byte
+		wantResult     common.MediationResult
+		wantDelay      int
+		wantFlushGroup bool
+	}{
+		{
+			name:       "PascalCase ack=false with delaySeconds",
+			body:       []byte(`{"Ack":false,"DelaySeconds":30}`),
+			wantResult: common.MediationDeferred,
+			wantDelay:  30,
+		},
+		{
+			name:       "duplicate keys last-value-wins ack=false",
+			body:       []byte(`{"ack":true,"ack":false,"delaySeconds":15}`),
+			wantResult: common.MediationDeferred,
+			wantDelay:  15,
+		},
+		{
+			name:       "invalid UTF-8 in ignored diagnostic message alongside ack=false",
+			body:       []byte("{\"ack\":false,\"delaySeconds\":20,\"message\":\"bad\xffbyte\"}"),
+			wantResult: common.MediationDeferred,
+			wantDelay:  20,
+		},
+		{
+			name:           "PascalCase flushGroup with delaySeconds",
+			body:           []byte(`{"Ack":true,"FlushGroup":true,"DelaySeconds":25}`),
+			wantResult:     common.MediationSuccess,
+			wantDelay:      25,
+			wantFlushGroup: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(tc.body)
+			}))
+			defer srv.Close()
+
+			m := router.NewHTTPMediator(router.DevMediatorConfig(), router.NewBreakerRegistry(router.DefaultBreakerConfig()))
+			defer m.Close()
+
+			out := m.Mediate(
+				context.Background(),
+				&common.Message{ID: "m", MediationType: common.MediationTypeHTTP, MediationTarget: srv.URL},
+			)
+			assert.Equal(t, tc.wantResult, out.Result)
+			assert.Equal(t, tc.wantDelay, out.DelaySeconds)
+			assert.Equal(t, tc.wantFlushGroup, out.FlushGroup)
+		})
+	}
+}

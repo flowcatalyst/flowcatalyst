@@ -113,6 +113,20 @@ const (
 	RegisterExternalRequeue
 )
 
+// isDifferentBrokerCopy reports whether (brokerID, queueID) identifies a
+// distinct broker copy from prev. BrokerMessageIDs are only unique within a
+// single queue (e.g. NATS stream sequences), so identical BrokerMessageIDs on
+// two different queues are distinct copies, not redeliveries of one another.
+func isDifferentBrokerCopy(prev *common.InFlightMessage, brokerID, queueID string) bool {
+	if brokerID != "" && prev.BrokerMessageID != "" && prev.BrokerMessageID != brokerID {
+		return true
+	}
+	if queueID != "" && prev.QueueIdentifier != "" && prev.QueueIdentifier != queueID {
+		return true
+	}
+	return false
+}
+
 // Register claims pipeline ownership for a polled copy of a message, or
 // classifies it as a duplicate of the current owner. Called by the Manager at
 // ROUTE time — before the message is buffered or dispatched — so ordered-group
@@ -124,7 +138,7 @@ func (t *InFlightTracker) Register(im *common.InFlightMessage) RegisterOutcome {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if prev, ok := s.byMessage[im.MessageID]; ok {
-		if im.BrokerMessageID != "" && prev.BrokerMessageID != "" && prev.BrokerMessageID != im.BrokerMessageID {
+		if isDifferentBrokerCopy(prev, im.BrokerMessageID, im.QueueIdentifier) {
 			// Also the deferred case: a second broker copy of a message whose
 			// first copy is parked is a duplicate the platform republished.
 			// The caller deletes it; the parked copy comes back on schedule.
@@ -160,10 +174,7 @@ func (t *InFlightTracker) EnsureTracked(im *common.InFlightMessage) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if prev, ok := s.byMessage[im.MessageID]; ok {
-		if im.BrokerMessageID != "" && prev.BrokerMessageID != "" && prev.BrokerMessageID != im.BrokerMessageID {
-			return false
-		}
-		return true
+		return !isDifferentBrokerCopy(prev, im.BrokerMessageID, im.QueueIdentifier)
 	}
 	s.byMessage[im.MessageID] = im
 	return true
@@ -176,11 +187,9 @@ func (t *InFlightTracker) EnsureTrackedMessage(m *common.Message, brokerID, queu
 	s := t.shardFor(m.ID)
 	s.mu.Lock()
 	if prev, ok := s.byMessage[m.ID]; ok {
+		same := !isDifferentBrokerCopy(prev, brokerID, queueID)
 		s.mu.Unlock()
-		if brokerID != "" && prev.BrokerMessageID != "" && prev.BrokerMessageID != brokerID {
-			return false
-		}
-		return true
+		return same
 	}
 	s.byMessage[m.ID] = common.NewInFlightMessage(m, brokerID, queueID, batchID, receipt)
 	s.mu.Unlock()

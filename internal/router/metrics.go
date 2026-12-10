@@ -163,18 +163,25 @@ func (c *PoolMetricsCollector) RecordSuppressed() {
 func (c *PoolMetricsCollector) RecordRateLimited() {
 	c.totalRateLimited.Add(1)
 
+	c.mu.Lock()
 	slot := time.Now().UnixNano() / c.rlBucketNs
+	c.recordRateLimitedAtSlotLocked(slot)
+	c.mu.Unlock()
+}
+
+func (c *PoolMetricsCollector) recordRateLimitedAtSlotLocked(slot int64) {
 	idx := int(slot % int64(len(c.rlBuckets)))
 	if idx < 0 {
 		idx += len(c.rlBuckets)
 	}
-	c.mu.Lock()
 	b := &c.rlBuckets[idx]
+	if b.slot > slot {
+		return
+	}
 	if b.slot != slot {
 		*b = rateLimitBucket{slot: slot}
 	}
 	b.count++
-	c.mu.Unlock()
 }
 
 // Reset clears every counter and sample. Test helper.
@@ -230,12 +237,16 @@ func (c *PoolMetricsCollector) HistogramSnapshot() MediationHistogram {
 
 func (c *PoolMetricsCollector) addSample(durationMs uint64, success bool) {
 	c.observeDuration(durationMs)
-	nowNs := time.Now().UnixNano()
-	cutoffNs := nowNs - int64(c.cfg.LongWindow)
-	s := metricSample{tsNs: nowNs, durationMs: durationMs, success: success}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	nowNs := time.Now().UnixNano()
+	if c.sampleCount > 0 {
+		if last := c.sampleAtLocked(c.sampleCount - 1).tsNs; nowNs < last {
+			nowNs = last
+		}
+	}
+	cutoffNs := nowNs - int64(c.cfg.LongWindow)
 	// Drop samples older than the long window from the ring head.
 	for c.sampleCount > 0 && c.samples[c.sampleHead].tsNs < cutoffNs {
 		c.sampleHead++
@@ -244,7 +255,7 @@ func (c *PoolMetricsCollector) addSample(durationMs uint64, success bool) {
 		}
 		c.sampleCount--
 	}
-	c.pushSampleLocked(s)
+	c.pushSampleLocked(metricSample{tsNs: nowNs, durationMs: durationMs, success: success})
 }
 
 // pushSampleLocked appends one sample to the circular ring, growing up to
@@ -321,9 +332,9 @@ func (c *PoolMetricsCollector) CompletionRate(window time.Duration) (perSec floa
 // need to know whether a rate is trustworthy — not just whether one exists —
 // look at n.
 func (c *PoolMetricsCollector) CompletionSample(window time.Duration) (n int, span time.Duration) {
+	c.mu.Lock()
 	nowNs := time.Now().UnixNano()
 	cutoffNs := nowNs - int64(window)
-	c.mu.Lock()
 	lo, hi := 0, c.sampleCount
 	for lo < hi {
 		mid := int(uint(lo+hi) >> 1)
@@ -353,15 +364,14 @@ func (c *PoolMetricsCollector) Snapshot() common.EnhancedPoolMetrics {
 	totalRateLimited := c.totalRateLimited.Load()
 	totalSuppressed := c.totalSuppressed.Load()
 
-	now := time.Now()
-	nowNs := now.UnixNano()
+	c.mu.Lock()
+	nowNs := time.Now().UnixNano()
 	shortCutoffNs := nowNs - int64(c.cfg.ShortWindow)
 	longCutoffNs := nowNs - int64(c.cfg.LongWindow)
 	nowSlot := nowNs / c.rlBucketNs
 	shortMinSlot := shortCutoffNs / c.rlBucketNs
 	longMinSlot := longCutoffNs / c.rlBucketNs
 
-	c.mu.Lock()
 	// Copy ring in chronological order so percentile sort doesn't reorder live state.
 	samples := make([]metricSample, c.sampleCount)
 	if c.sampleCount > 0 {

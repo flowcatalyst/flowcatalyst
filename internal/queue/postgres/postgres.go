@@ -31,6 +31,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"fmt"
 	"log/slog"
@@ -261,7 +262,7 @@ UPDATE queue_messages t
 			return nil, err
 		}
 		var m common.Message
-		if err := json.Unmarshal([]byte(payload), &m); err != nil {
+		if err := unmarshalQueuedMessage(payload, &m); err != nil {
 			// Poison row. The claim above has already committed, so returning
 			// here would leave it claimed, visible again after the timeout,
 			// re-claimed, and failing identically forever — taking the rest of
@@ -552,4 +553,17 @@ func (q *Queue) makeVisible(ctx context.Context, receipt string, delaySeconds *u
 
 func errNotFound(receipt string) error {
 	return fmt.Errorf("receipt handle not found: %s", receipt)
+}
+
+// lenientUnmarshalOpts matches encoding/json v1's decoding leniency so legacy
+// or external producers emitting non-strict JSON (case-varied keys, duplicate
+// keys, or invalid UTF-8 in string fields) are not quarantined.
+var lenientUnmarshalOpts = json.JoinOptions(
+	json.MatchCaseInsensitiveNames(true),
+	jsontext.AllowDuplicateNames(true),
+	jsontext.AllowInvalidUTF8(true),
+)
+
+func unmarshalQueuedMessage(payload string, m *common.Message) error {
+	return json.Unmarshal([]byte(payload), m, lenientUnmarshalOpts)
 }

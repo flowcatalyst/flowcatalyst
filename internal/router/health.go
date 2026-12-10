@@ -390,13 +390,21 @@ func newRollingCounter(window time.Duration) *rollingCounter {
 }
 
 func (c *rollingCounter) record(success bool) {
+	c.mu.Lock()
 	slot := time.Now().UnixNano() / c.bucketWidthNs
+	c.recordAtSlotLocked(slot, success)
+	c.mu.Unlock()
+}
+
+func (c *rollingCounter) recordAtSlotLocked(slot int64, success bool) {
 	idx := int(slot % int64(len(c.buckets)))
 	if idx < 0 {
 		idx += len(c.buckets)
 	}
-	c.mu.Lock()
 	b := &c.buckets[idx]
+	if b.slot > slot {
+		return
+	}
 	if b.slot != slot {
 		*b = rcBucket{slot: slot}
 	}
@@ -404,14 +412,13 @@ func (c *rollingCounter) record(success bool) {
 	if success {
 		b.successes++
 	}
-	c.mu.Unlock()
 }
 
 func (c *rollingCounter) successRate() (float64, bool) {
-	nowSlot := time.Now().UnixNano() / c.bucketWidthNs
-	minSlot := nowSlot - int64(len(c.buckets)) + 1
 	var total, successes uint64
 	c.mu.Lock()
+	nowSlot := time.Now().UnixNano() / c.bucketWidthNs
+	minSlot := nowSlot - int64(len(c.buckets)) + 1
 	for i := range c.buckets {
 		b := &c.buckets[i]
 		if b.slot >= minSlot && b.slot <= nowSlot {

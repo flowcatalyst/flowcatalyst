@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -187,4 +188,81 @@ func TestConcurrentPollerSpawnsConfiguredConnections(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return consumer.peakPolls.Load() == 4
 	}, 2*time.Second, 10*time.Millisecond, "expected 4 concurrent poll loops for Connections=4")
+}
+
+func TestHMACPoolCacheScopedBoundedAndIdleEvicting(t *testing.T) {
+	t.Run("accurate count under concurrent first access", func(t *testing.T) {
+		c := &hmacPoolCache{maxEntries: 8}
+		nowNs := time.Now().UTC().UnixNano()
+		var wg sync.WaitGroup
+		for range 16 {
+			wg.Go(func() {
+				p := c.get("shared-secret", nowNs)
+				assert.NotNil(t, p)
+			})
+		}
+		wg.Wait()
+		assert.Equal(t, int64(1), c.len(), "concurrent misses for the same secret must only count once")
+	})
+
+	t.Run("cap triggers LRU eviction and keeps pooling new secrets", func(t *testing.T) {
+		c := &hmacPoolCache{maxEntries: 4, idleTTL: time.Hour, sweepGap: time.Hour}
+		t0 := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC).UnixNano()
+
+		_ = c.get("s1", t0)
+		_ = c.get("s2", t0+int64(2*time.Second))
+		_ = c.get("s3", t0+int64(4*time.Second))
+		_ = c.get("s4", t0+int64(6*time.Second))
+		require.Equal(t, int64(4), c.len())
+
+		// Refresh s1 so s2 becomes the least-recently-used secret.
+		_ = c.get("s1", t0+int64(8*time.Second))
+
+		// Adding s5 past cap must evict s2 and pool s5 instead of disabling pooling.
+		p5 := c.get("s5", t0+int64(10*time.Second))
+		require.NotNil(t, p5)
+		assert.Equal(t, int64(4), c.len())
+		_, hasS2 := c.pools.Load("s2")
+		assert.False(t, hasS2, "least-recently-used secret must be evicted")
+		_, hasS1 := c.pools.Load("s1")
+		assert.True(t, hasS1, "refreshed secret must remain cached")
+		_, hasS5 := c.pools.Load("s5")
+		assert.True(t, hasS5, "new secret past cap must still be pooled")
+	})
+
+	t.Run("idle sweep evicts rotated secrets", func(t *testing.T) {
+		c := &hmacPoolCache{
+			maxEntries: 16,
+			idleTTL:    10 * time.Second,
+			sweepGap:   5 * time.Second,
+		}
+		t0 := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC).UnixNano()
+
+		_ = c.get("rotated-old", t0)
+		_ = c.get("active", t0+int64(8*time.Second))
+		require.Equal(t, int64(2), c.len())
+
+		// At t0+12s, "rotated-old" is idle >= 10s while "active" was used 4s ago.
+		_ = c.get("active", t0+int64(12*time.Second))
+		assert.Equal(t, int64(1), c.len())
+		_, hasOld := c.pools.Load("rotated-old")
+		assert.False(t, hasOld, "idle rotated secret must be swept")
+		_, hasActive := c.pools.Load("active")
+		assert.True(t, hasActive)
+	})
+
+	t.Run("scoped per HTTPMediator and cleared on Close", func(t *testing.T) {
+		m1 := NewHTTPMediator(DevMediatorConfig(), NewBreakerRegistry(DefaultBreakerConfig()))
+		m2 := NewHTTPMediator(DevMediatorConfig(), NewBreakerRegistry(DefaultBreakerConfig()))
+		defer m2.Close()
+
+		sig1, ts1 := m1.signWebhook([]byte(`{"messageId":"1"}`), "secret-a")
+		assert.NotEmpty(t, sig1)
+		assert.NotEmpty(t, ts1)
+		assert.Equal(t, int64(1), m1.hmacPools.len())
+		assert.Equal(t, int64(0), m2.hmacPools.len(), "HMAC pools must not leak across mediators")
+
+		m1.Close()
+		assert.Equal(t, int64(0), m1.hmacPools.len(), "Close must drop cached signing secrets")
+	})
 }

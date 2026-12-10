@@ -90,6 +90,7 @@ package nats
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -549,6 +550,15 @@ func (q *Queue) setIterator(it messagesIterator) {
 	q.msgsCtxMu.Unlock()
 }
 
+// lenientUnmarshalOpts matches encoding/json v1's decoding leniency so legacy
+// or external producers emitting non-strict JSON (case-varied keys, duplicate
+// keys, or invalid UTF-8 in string fields) are not silently term'd.
+var lenientUnmarshalOpts = json.JoinOptions(
+	json.MatchCaseInsensitiveNames(true),
+	jsontext.AllowDuplicateNames(true),
+	jsontext.AllowInvalidUTF8(true),
+)
+
 // toQueuedMessage converts a jetstream.Msg into a common.QueuedMessage,
 // registering it in the pending-ack map. Returns ok=false for a message
 // that was term'd on the spot (unreadable metadata / malformed body) and
@@ -562,7 +572,7 @@ func (q *Queue) toQueuedMessage(msg jetstream.Msg) (common.QueuedMessage, bool) 
 	}
 	receipt := receiptFor(q.cfg.StreamName, meta.Sequence.Stream)
 	var m common.Message
-	if err := json.Unmarshal(msg.Data(), &m); err != nil {
+	if err := json.Unmarshal(msg.Data(), &m, lenientUnmarshalOpts); err != nil {
 		_ = msg.Term() // malformed
 		return common.QueuedMessage{}, false
 	}

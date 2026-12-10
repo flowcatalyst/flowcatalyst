@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"hash"
@@ -20,6 +19,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -134,6 +134,11 @@ type HTTPMediator struct {
 	protoH2     atomic.Uint64
 	protoH1     atomic.Uint64
 	protoCounts sync.Map // string -> *atomic.Uint64
+
+	// hmacPools caches per-secret HMAC-SHA256 pools scoped to this mediator
+	// with bounded size and idle eviction so rotated/deleted secrets are not
+	// pinned for the lifetime of the process.
+	hmacPools hmacPoolCache
 }
 
 // recordProto increments the counter for proto (resp.Proto). Called for
@@ -218,6 +223,7 @@ func (m *HTTPMediator) Close() {
 	if m.pools != nil {
 		m.pools.Close()
 	}
+	m.hmacPools.clear()
 }
 
 // HostPools is exposed for tests/metrics. Production code should not
@@ -436,11 +442,6 @@ var (
 
 	ackTrueCompact = []byte(`{"ack":true}`)
 	ackTrueSpaced  = []byte(`{"ack": true}`)
-
-	// Bounded cache of per-secret HMAC-SHA256 pools so signWebhook avoids
-	// allocating inner/outer SHA-256 states on every signed delivery.
-	webhookHMACPools     sync.Map // string -> *sync.Pool
-	webhookHMACPoolCount counterBox
 )
 
 const (
@@ -450,46 +451,186 @@ const (
 	// non2xxDrainBytes is the amount of a non-2xx body drained before Close so
 	// HTTP/1.1 keep-alive connections can be reused without reading unbounded bodies.
 	non2xxDrainBytes = 4 << 10
+
+	defaultMaxWebhookHMACPools = 4096
+	defaultWebhookHMACIdleTTL  = 15 * time.Minute
+	defaultWebhookHMACSweepGap = 5 * time.Minute
 )
 
-func getWebhookHMACPool(secret string) *sync.Pool {
-	if v, ok := webhookHMACPools.Load(secret); ok {
-		return v.(*sync.Pool)
+type hmacPoolEntry struct {
+	pool       *sync.Pool
+	lastUsedNs atomic.Int64
+}
+
+// hmacPoolCache is a bounded, idle-evicting cache of per-secret HMAC-SHA256
+// sync.Pools. Lookups are lock-free via sync.Map; insertions and evictions
+// serialize on mu so count stays exact and rotated/deleted secrets are
+// reclaimed instead of pinned for the life of the process.
+type hmacPoolCache struct {
+	maxEntries int
+	idleTTL    time.Duration
+	sweepGap   time.Duration
+
+	pools     sync.Map     // string -> *hmacPoolEntry
+	lastSweep atomic.Int64 // UnixNano of the last idle sweep
+
+	mu    sync.Mutex // guards Store/Delete and count transitions
+	count atomic.Int64
+}
+
+func (c *hmacPoolCache) effectiveMaxEntries() int {
+	if c.maxEntries > 0 {
+		return c.maxEntries
 	}
-	if !webhookHMACPoolCount.reserve() {
-		return nil
+	return defaultMaxWebhookHMACPools
+}
+
+func (c *hmacPoolCache) effectiveIdleTTL() time.Duration {
+	if c.idleTTL > 0 {
+		return c.idleTTL
+	}
+	return defaultWebhookHMACIdleTTL
+}
+
+func (c *hmacPoolCache) effectiveSweepGap() time.Duration {
+	if c.sweepGap > 0 {
+		return c.sweepGap
+	}
+	return defaultWebhookHMACSweepGap
+}
+
+func (c *hmacPoolCache) get(secret string, nowNs int64) *sync.Pool {
+	if v, ok := c.pools.Load(secret); ok {
+		e := v.(*hmacPoolEntry)
+		if nowNs-e.lastUsedNs.Load() >= int64(time.Second) {
+			e.lastUsedNs.Store(nowNs)
+		}
+		c.maybeSweepIdle(nowNs)
+		return e.pool
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if v, ok := c.pools.Load(secret); ok {
+		e := v.(*hmacPoolEntry)
+		if nowNs > e.lastUsedNs.Load() {
+			e.lastUsedNs.Store(nowNs)
+		}
+		return e.pool
+	}
+	maxEntries := c.effectiveMaxEntries()
+	if c.count.Load() >= int64(maxEntries) {
+		c.evictLocked(nowNs, maxEntries)
 	}
 	key := []byte(secret)
-	p := &sync.Pool{New: func() any { return hmac.New(sha256.New, key) }}
-	actual, _ := webhookHMACPools.LoadOrStore(secret, p)
-	return actual.(*sync.Pool)
+	e := &hmacPoolEntry{
+		pool: &sync.Pool{New: func() any { return hmac.New(sha256.New, key) }},
+	}
+	e.lastUsedNs.Store(nowNs)
+	c.pools.Store(secret, e)
+	c.count.Add(1)
+	if c.lastSweep.Load() == 0 {
+		c.lastSweep.Store(nowNs)
+	}
+	return e.pool
 }
+
+func (c *hmacPoolCache) maybeSweepIdle(nowNs int64) {
+	gap := int64(c.effectiveSweepGap())
+	last := c.lastSweep.Load()
+	if last == 0 {
+		c.lastSweep.CompareAndSwap(0, nowNs)
+		return
+	}
+	if nowNs-last < gap {
+		return
+	}
+	if c.lastSweep.CompareAndSwap(last, nowNs) {
+		c.mu.Lock()
+		c.evictIdleLocked(nowNs, int64(c.effectiveIdleTTL()))
+		c.mu.Unlock()
+	}
+}
+
+func (c *hmacPoolCache) evictIdleLocked(nowNs, ttlNs int64) {
+	c.pools.Range(func(k, v any) bool {
+		e := v.(*hmacPoolEntry)
+		if nowNs-e.lastUsedNs.Load() >= ttlNs {
+			c.pools.Delete(k)
+			c.count.Add(-1)
+		}
+		return true
+	})
+}
+
+func (c *hmacPoolCache) evictLocked(nowNs int64, maxEntries int) {
+	c.evictIdleLocked(nowNs, int64(c.effectiveIdleTTL()))
+	cur := int(c.count.Load())
+	if cur < maxEntries {
+		return
+	}
+	type candidate struct {
+		key        string
+		lastUsedNs int64
+	}
+	candidates := make([]candidate, 0, cur)
+	c.pools.Range(func(k, v any) bool {
+		candidates = append(candidates, candidate{
+			key:        k.(string),
+			lastUsedNs: v.(*hmacPoolEntry).lastUsedNs.Load(),
+		})
+		return true
+	})
+	slices.SortFunc(candidates, func(a, b candidate) int {
+		if a.lastUsedNs < b.lastUsedNs {
+			return -1
+		}
+		if a.lastUsedNs > b.lastUsedNs {
+			return 1
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	// Free at least 10% headroom (minimum 1) so steady-state rotation past the
+	// cap does not re-scan on every new secret.
+	toEvict := min(max(maxEntries/10, cur-maxEntries+1, 1), len(candidates))
+	for i := range toEvict {
+		c.pools.Delete(candidates[i].key)
+		c.count.Add(-1)
+	}
+}
+
+func (c *hmacPoolCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pools.Range(func(k, _ any) bool {
+		c.pools.Delete(k)
+		return true
+	})
+	c.count.Store(0)
+	c.lastSweep.Store(0)
+}
+
+func (c *hmacPoolCache) len() int64 { return c.count.Load() }
 
 // signWebhook computes the HMAC-SHA256 over `timestamp + payload` and
 // returns (signatureHex, timestampStr). MUST byte-match the established
 // webhook signing contract, pinned by the shared vectors in
 // clients/rust-sdk/tests/fixtures/wire/webhook-signatures.json (checked by
 // pkg/fcsdk/webhook/vectors_test.go).
-func signWebhook(payload []byte, signingSecret string) (sigHex, ts string) {
+func (m *HTTPMediator) signWebhook(payload []byte, signingSecret string) (sigHex, ts string) {
 	// Millisecond-precision ISO8601 UTC, exactly 3 fractional digits.
+	now := time.Now().UTC()
 	var tsBuf [24]byte
-	tsBytes := time.Now().UTC().AppendFormat(tsBuf[:0], "2006-01-02T15:04:05.000Z")
+	tsBytes := now.AppendFormat(tsBuf[:0], "2006-01-02T15:04:05.000Z")
 
-	var mac hash.Hash
-	pool := getWebhookHMACPool(signingSecret)
-	if pool != nil {
-		mac = pool.Get().(hash.Hash)
-		mac.Reset()
-	} else {
-		mac = hmac.New(sha256.New, []byte(signingSecret))
-	}
+	pool := m.hmacPools.get(signingSecret, now.UnixNano())
+	mac := pool.Get().(hash.Hash)
+	mac.Reset()
 	mac.Write(tsBytes)
 	mac.Write(payload)
 	var sumBuf [sha256.Size]byte
 	sum := mac.Sum(sumBuf[:0])
-	if pool != nil {
-		pool.Put(mac)
-	}
+	pool.Put(mac)
 	var hexBuf [sha256.Size * 2]byte
 	hex.Encode(hexBuf[:], sum)
 	return string(hexBuf[:]), string(tsBytes)
@@ -690,7 +831,7 @@ func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message, tar
 	hdr["Content-Type"] = headerContentTypeJSON
 	hdr["Accept"] = headerAcceptJSON
 	if msg.SigningSecret != nil {
-		sig, ts := signWebhook(payload, *msg.SigningSecret)
+		sig, ts := m.signWebhook(payload, *msg.SigningSecret)
 		hdr[canonicalSignatureHeader] = []string{sig}
 		hdr[canonicalTimestampHeader] = []string{ts}
 	}
@@ -755,7 +896,7 @@ func (m *HTTPMediator) mediateOnce(ctx context.Context, msg *common.Message, tar
 				return common.Success(status)
 			}
 			var r mediationResponse
-			if err := jsonv2.Unmarshal(trimmed, &r); err == nil {
+			if err := json.Unmarshal(trimmed, &r); err == nil {
 				if r.Ack != nil && !*r.Ack {
 					out := common.Deferred(deferralDelaySeconds(r, time.Now()), "Target returned ack=false")
 					out.StatusCode = status

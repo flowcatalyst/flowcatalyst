@@ -282,3 +282,30 @@ func TestEnsureTrackedMessageAllocatesOnlyWhenInserting(t *testing.T) {
 	assert.True(t, tr.EnsureTrackedMessage(&fresh, "b-2", "q", "", "rh"))
 	assert.Equal(t, 2, tr.Count(), "missing entry is restored")
 }
+
+// TestInFlightCrossQueueIdenticalBrokerIDIsExternalRequeue pins that two
+// copies of the same application MessageID arriving from DIFFERENT queues with
+// the same bare BrokerMessageID (e.g. "1:1" on two NATS streams) are treated
+// as an external requeue rather than a redelivery: the second copy's receipt
+// handle must never overwrite the owner's, because the owner's ACK goes back
+// to the first queue.
+func TestInFlightCrossQueueIdenticalBrokerIDIsExternalRequeue(t *testing.T) {
+	tr := router.NewInFlightTracker()
+	msg := common.Message{ID: "app-cross-queue"}
+
+	owner := common.NewInFlightMessage(&msg, "1:1", "S1/router", "", "S1:1")
+	require.Equal(t, router.RegisterNew, tr.Register(owner))
+
+	otherQueue := common.NewInFlightMessage(&msg, "1:1", "S2/router", "", "S2:1")
+	assert.Equal(t, router.RegisterExternalRequeue, tr.Register(otherQueue),
+		"same app message ID + same bare broker ID on a different queue must classify as RegisterExternalRequeue")
+	assert.Equal(t, "S1:1", owner.ReceiptHandle,
+		"cross-queue copy must not overwrite the owner's receipt handle")
+
+	assert.False(t, tr.EnsureTracked(otherQueue),
+		"EnsureTracked must reject a cross-queue copy with the same bare broker ID")
+	assert.False(t, tr.EnsureTrackedMessage(&msg, "1:1", "S2/router", "", "S2:1"),
+		"EnsureTrackedMessage must reject a cross-queue copy with the same bare broker ID")
+	assert.True(t, tr.EnsureTrackedMessage(&msg, "1:1", "S1/router", "", "S1:1"),
+		"EnsureTrackedMessage must still accept the owning queue's copy")
+}

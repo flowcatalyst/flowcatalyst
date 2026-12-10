@@ -35,7 +35,8 @@ type fakeExecutor struct {
 	execErr   error   // what the first standalone Exec returns (or all when execErrs is empty)
 	execErrs  []error // optional per-call errors for sequential standalone Exec calls
 	execCalls int
-	queryErr  error // what a standalone Query returns
+	queryErr  error    // what a standalone Query returns
+	queryIDs  []string // optional ids yielded by a standalone Query
 }
 
 func (f *fakeExecutor) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
@@ -53,6 +54,9 @@ func (f *fakeExecutor) Query(_ context.Context, sql string, _ ...any) (pgx.Rows,
 	if f.queryErr != nil {
 		return nil, f.queryErr
 	}
+	if len(f.queryIDs) > 0 {
+		return &stringRows{ids: f.queryIDs}, nil
+	}
 	return &emptyRows{}, nil
 }
 
@@ -63,9 +67,10 @@ func (f *fakeExecutor) SendBatch(_ context.Context, b *pgx.Batch) pgx.BatchResul
 }
 
 // fakeBatchResults answers the companion's read (first Exec), the transition's
-// read (second Exec) and Close with the configured errors.
+// read (second Exec or Query) and Close with the configured errors.
 type fakeBatchResults struct {
 	execErr, secondErr, closeErr error
+	ids                          []string
 	execCalls                    int
 	closed                       int
 }
@@ -82,6 +87,9 @@ func (b *fakeBatchResults) Exec() (pgconn.CommandTag, error) {
 func (b *fakeBatchResults) Query() (pgx.Rows, error) {
 	if b.secondErr != nil {
 		return &emptyRows{err: b.secondErr}, b.secondErr
+	}
+	if len(b.ids) > 0 {
+		return &stringRows{ids: b.ids}, nil
 	}
 	return &emptyRows{}, nil
 }
@@ -211,4 +219,110 @@ func TestAlongsideLeavesTheOriginalLifecycleWithoutCompanion(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, ex.calls, 1)
 	assert.True(t, strings.HasPrefix(ex.calls[0], "exec:"), "the original sends no batch: %s", ex.calls[0])
+}
+
+// stringRows yields one string column per row, for RETURNING j.id tests.
+type stringRows struct {
+	ids []string
+	idx int
+}
+
+func (r *stringRows) Close()                                       {}
+func (r *stringRows) Err() error                                   { return nil }
+func (r *stringRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (r *stringRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (r *stringRows) Next() bool {
+	if r.idx >= len(r.ids) {
+		return false
+	}
+	r.idx++
+	return true
+}
+
+func (r *stringRows) Scan(dest ...any) error {
+	if r.idx == 0 || r.idx > len(r.ids) || len(dest) != 1 {
+		return errors.New("bad scan")
+	}
+	*dest[0].(*string) = r.ids[r.idx-1]
+	return nil
+}
+
+func (r *stringRows) Values() ([]any, error) {
+	if r.idx == 0 || r.idx > len(r.ids) {
+		return nil, errors.New("no row")
+	}
+	return []any{r.ids[r.idx-1]}, nil
+}
+func (r *stringRows) RawValues() [][]byte { return nil }
+func (r *stringRows) Conn() *pgx.Conn     { return nil }
+func (r *stringRows) TypeMap() *pgtype.Map {
+	return nil
+}
+
+func TestCompanion_RunIDsTransitions(t *testing.T) {
+	runCases := []struct {
+		name      string
+		invoke    func(l *dispatchjob.Lifecycle) ([]string, error)
+		sqlSubstr string
+	}{
+		{
+			name: "SettleAcked",
+			invoke: func(l *dispatchjob.Lifecycle) ([]string, error) {
+				return l.SettleAcked(context.Background(), []string{"j1", "j2"}, "settled")
+			},
+			sqlSubstr: "RETURNING j.id",
+		},
+		{
+			name: "SweepStranded",
+			invoke: func(l *dispatchjob.Lifecycle) ([]string, error) {
+				return l.SweepStranded(context.Background(), time.Now().UTC(), "reaper")
+			},
+			sqlSubstr: "RETURNING j.id",
+		},
+	}
+
+	for _, tc := range runCases {
+		t.Run(tc.name+"/sent in one batch", func(t *testing.T) {
+			ex := &fakeExecutor{results: &fakeBatchResults{ids: []string{"j1", "j2"}}}
+			got, err := tc.invoke(dispatchjob.NewLifecycle(ex).Alongside("probe row", companionSQL, 1))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"j1", "j2"}, got)
+			assert.Equal(t, []string{"batch"}, ex.calls)
+			require.Len(t, ex.batches, 1)
+			q := ex.batches[0].QueuedQueries
+			require.Len(t, q, 2)
+			assert.Equal(t, companionSQL, q[0].SQL)
+			assert.Contains(t, q[1].SQL, tc.sqlSubstr)
+			assert.Equal(t, 1, ex.results.closed)
+		})
+
+		t.Run(tc.name+"/unknown outcome does not retry", func(t *testing.T) {
+			res := &fakeBatchResults{secondErr: io.ErrUnexpectedEOF, closeErr: io.ErrUnexpectedEOF}
+			ex := &fakeExecutor{results: res}
+			got, err := tc.invoke(dispatchjob.NewLifecycle(ex).Alongside("probe row", companionSQL, 1))
+			require.Error(t, err)
+			assert.Nil(t, got)
+			assert.True(t, errors.Is(err, io.ErrUnexpectedEOF))
+			assert.Equal(t, []string{"batch"}, ex.calls)
+			assert.Equal(t, 1, res.closed)
+		})
+
+		t.Run(tc.name+"/server rejection falls back to separate writes", func(t *testing.T) {
+			rejected := &pgconn.PgError{Code: "23502", Message: "not-null violation"}
+			res := &fakeBatchResults{execErr: rejected, secondErr: rejected, closeErr: rejected}
+			ex := &fakeExecutor{
+				results:  res,
+				execErr:  errors.New("companion failed again"),
+				queryIDs: []string{"j1"},
+			}
+			got, err := tc.invoke(dispatchjob.NewLifecycle(ex).Alongside("probe row", companionSQL, 1))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"j1"}, got)
+			require.Len(t, ex.calls, 3)
+			assert.Equal(t, "batch", ex.calls[0])
+			assert.Equal(t, "exec:"+companionSQL, ex.calls[1])
+			assert.True(t, strings.HasPrefix(ex.calls[2], "query:"), ex.calls[2])
+			assert.Equal(t, 1, res.closed)
+		})
+	}
 }

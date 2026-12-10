@@ -3,6 +3,12 @@ package nats
 import (
 	"testing"
 	"time"
+
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 )
 
 // A message's identity must be its STREAM sequence, which every delivery of it
@@ -81,5 +87,42 @@ func TestPullOptionsAreAlwaysAcceptedByTheClient(t *testing.T) {
 		if got := len(pullOptions(10, 5, expiry)); got < 3 {
 			t.Fatalf("expiry %s: %d options, want at least the three base options", expiry, got)
 		}
+	}
+}
+
+func TestToQueuedMessageLenientJSON(t *testing.T) {
+	q := &Queue{
+		cfg:        Config{StreamName: "FLOWCATALYST"},
+		identifier: "FLOWCATALYST/fc-router",
+		pending:    make(map[string]jetstream.Msg),
+	}
+	cases := []struct {
+		name   string
+		body   []byte
+		wantID string
+	}{
+		{
+			name:   "PascalCase keys",
+			body:   []byte(`{"Id":"msg-1","MediationType":"HTTP","MediationTarget":"https://example.com/hook"}`),
+			wantID: "msg-1",
+		},
+		{
+			name:   "duplicate keys",
+			body:   []byte(`{"id":"msg-old","id":"msg-2","mediationType":"HTTP","mediationTarget":"https://example.com/hook"}`),
+			wantID: "msg-2",
+		},
+		{
+			name:   "invalid UTF-8 in string field",
+			body:   []byte("{\"id\":\"msg-3\",\"poolCode\":\"P\xff\",\"mediationType\":\"HTTP\",\"mediationTarget\":\"https://example.com/hook\"}"),
+			wantID: "msg-3",
+		},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			qm, ok := q.toQueuedMessage(&fakeMsg{streamSeq: uint64(i + 1), body: tc.body})
+			require.True(t, ok, "non-strict legacy JSON must not be term'd")
+			assert.Equal(t, tc.wantID, qm.Message.ID)
+			assert.Equal(t, common.MediationTypeHTTP, qm.Message.MediationType)
+		})
 	}
 }

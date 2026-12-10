@@ -11,6 +11,7 @@ package sqs
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -329,6 +330,15 @@ func (q *Queue) Poll(ctx context.Context, maxMessages uint32) ([]common.QueuedMe
 	return results, nil
 }
 
+// lenientUnmarshalOpts matches encoding/json v1's decoding leniency so legacy
+// or external producers emitting non-strict JSON (case-varied keys, duplicate
+// keys, or invalid UTF-8 in string fields) are not silently deleted.
+var lenientUnmarshalOpts = json.JoinOptions(
+	json.MatchCaseInsensitiveNames(true),
+	jsontext.AllowDuplicateNames(true),
+	jsontext.AllowInvalidUTF8(true),
+)
+
 func (q *Queue) parseMessage(sm sqstypes.Message) (common.Message, string, string, error) {
 	if sm.Body == nil {
 		return common.Message{}, "", "", errors.New("empty body")
@@ -336,7 +346,7 @@ func (q *Queue) parseMessage(sm sqstypes.Message) (common.Message, string, strin
 	var m common.Message
 	// Unmarshal only reads its input and copies whatever it keeps, so the body
 	// is viewed as bytes rather than copied into a fresh []byte per message.
-	if err := json.Unmarshal(unsafe.Slice(unsafe.StringData(*sm.Body), len(*sm.Body)), &m); err != nil { //nolint:gosec // G103: deliberate zero-copy read-only view; Unmarshal never retains or mutates its input
+	if err := json.Unmarshal(unsafe.Slice(unsafe.StringData(*sm.Body), len(*sm.Body)), &m, lenientUnmarshalOpts); err != nil { //nolint:gosec // G103: deliberate zero-copy read-only view; Unmarshal never retains or mutates its input
 		return common.Message{}, "", "", fmt.Errorf("unmarshal: %w", err)
 	}
 	if sm.ReceiptHandle == nil {

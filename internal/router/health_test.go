@@ -254,3 +254,26 @@ func TestPoolOutcomes_FeedHealthSuccessRate(t *testing.T) {
 		t.Fatalf("rate = (%v, %v), want (0.9, true)", rate, ok)
 	}
 }
+
+func TestRollingCounter_StaleSlotDoesNotWipeNewerBucket(t *testing.T) {
+	rc := newRollingCounter(30 * time.Minute)
+	rc.mu.Lock()
+	nowSlot := time.Now().UnixNano() / rc.bucketWidthNs
+	rc.recordAtSlotLocked(nowSlot, true)
+	rc.recordAtSlotLocked(nowSlot, true)
+	rc.recordAtSlotLocked(nowSlot, false)
+	// Stale write aliasing the same bucket index must be dropped rather than
+	// wiping the newer bucket's counts.
+	staleSlot := nowSlot - int64(len(rc.buckets))
+	rc.recordAtSlotLocked(staleSlot, false)
+	rc.mu.Unlock()
+
+	rate, ok := rc.successRate()
+	if !ok {
+		t.Fatal("successRate returned ok=false after valid writes")
+	}
+	want := 2.0 / 3.0
+	if rate < want-0.001 || rate > want+0.001 {
+		t.Fatalf("successRate = %v, want ~%v (stale slot write must not wipe newer bucket)", rate, want)
+	}
+}

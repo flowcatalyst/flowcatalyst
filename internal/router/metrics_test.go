@@ -1,6 +1,7 @@
 package router
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -241,5 +242,92 @@ func TestPoolMetricsCollector_SuppressedRecording(t *testing.T) {
 	c.Reset()
 	if got := c.Snapshot().TotalSuppressed; got != 0 {
 		t.Fatalf("Reset must clear TotalSuppressed, got %d", got)
+	}
+}
+
+func TestPoolMetricsCollector_MonotonicTimestampsUnderClockStep(t *testing.T) {
+	c := NewPoolMetricsCollectorWithConfig(MetricsConfig{
+		MaxSamples:  64,
+		ShortWindow: 5 * time.Minute,
+		LongWindow:  30 * time.Minute,
+	})
+	// Simulate an NTP backward clock step: an existing sample has a future timestamp.
+	future := time.Now().Add(time.Minute)
+	c.seedSample(future, 10, true)
+
+	// Subsequent samples must clamp monotonically so binary search invariants hold.
+	c.RecordSuccess(20)
+	c.RecordFailure(30)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sampleCount != 3 {
+		t.Fatalf("sampleCount = %d, want 3", c.sampleCount)
+	}
+	for i := 1; i < c.sampleCount; i++ {
+		prev := c.sampleAtLocked(i - 1).tsNs
+		cur := c.sampleAtLocked(i).tsNs
+		if cur < prev {
+			t.Fatalf("sample %d timestamp %d < sample %d timestamp %d", i, cur, i-1, prev)
+		}
+	}
+	if got := c.sampleAtLocked(2).tsNs; got != future.UnixNano() {
+		t.Fatalf("clamped sample tsNs = %d, want %d", got, future.UnixNano())
+	}
+}
+
+func TestPoolMetricsCollector_RateLimitStaleSlotDoesNotWipeNewerBucket(t *testing.T) {
+	c := NewPoolMetricsCollectorWithConfig(MetricsConfig{
+		MaxSamples:  16,
+		ShortWindow: 5 * time.Minute,
+		LongWindow:  30 * time.Minute,
+	})
+	c.mu.Lock()
+	nowSlot := time.Now().UnixNano() / c.rlBucketNs
+	// Record 3 events in the current slot.
+	c.recordRateLimitedAtSlotLocked(nowSlot)
+	c.recordRateLimitedAtSlotLocked(nowSlot)
+	c.recordRateLimitedAtSlotLocked(nowSlot)
+	// Attempt a stale write for an older slot that aliases the exact same bucket index.
+	staleSlot := nowSlot - int64(len(c.rlBuckets))
+	c.recordRateLimitedAtSlotLocked(staleSlot)
+	c.mu.Unlock()
+
+	snap := c.Snapshot()
+	if snap.Last5Min.RateLimitedCount != 3 {
+		t.Fatalf("Last5Min.RateLimitedCount = %d, want 3 (stale write must not wipe newer bucket)", snap.Last5Min.RateLimitedCount)
+	}
+	if snap.Last30Min.RateLimitedCount != 3 {
+		t.Fatalf("Last30Min.RateLimitedCount = %d, want 3", snap.Last30Min.RateLimitedCount)
+	}
+}
+
+func TestPoolMetricsCollector_ConcurrentAddAndSnapshotMonotonic(t *testing.T) {
+	c := NewPoolMetricsCollectorWithConfig(MetricsConfig{
+		MaxSamples:  256,
+		ShortWindow: 5 * time.Minute,
+		LongWindow:  30 * time.Minute,
+	})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for i := range 200 {
+				c.RecordSuccess(uint64(i))
+				c.RecordRateLimited()
+				if i%25 == 0 {
+					_ = c.Snapshot()
+					_, _ = c.CompletionSample(time.Minute)
+				}
+			}
+		})
+	}
+	wg.Wait()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := 1; i < c.sampleCount; i++ {
+		if c.sampleAtLocked(i).tsNs < c.sampleAtLocked(i-1).tsNs {
+			t.Fatalf("out-of-order samples at %d: %d < %d", i, c.sampleAtLocked(i).tsNs, c.sampleAtLocked(i-1).tsNs)
+		}
 	}
 }

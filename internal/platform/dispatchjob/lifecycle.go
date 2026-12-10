@@ -473,9 +473,17 @@ func (l *Lifecycle) runCountAlone(ctx context.Context, t Transition, sql string,
 }
 
 // runIDs executes a transition that needs the moved ids (RETURNING j.id) and
-// does the refusal accounting.
+// does the refusal accounting. A lifecycle with a companion (Alongside) sends
+// the companion with it in one batch.
 func (l *Lifecycle) runIDs(ctx context.Context, t Transition, sel selector, ch *changes) ([]string, error) {
 	sql, args, s := buildTransition(t, sel, ch, returningID)
+	if l.companion != nil {
+		return l.runIDsWithCompanion(ctx, t, sql, args, s)
+	}
+	return l.runIDsAlone(ctx, t, sql, args, s)
+}
+
+func (l *Lifecycle) runIDsAlone(ctx context.Context, t Transition, sql string, args []any, s selection) ([]string, error) {
 	rows, err := l.ex.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -486,6 +494,65 @@ func (l *Lifecycle) runIDs(ctx context.Context, t Transition, sel selector, ch *
 	}
 	l.countRefused(ctx, t, s, len(out))
 	return out, nil
+}
+
+// runIDsWithCompanion is the RETURNING-id sibling of runCountWithCompanion:
+// sends the companion and the transition in one batch, falling back to two
+// separate writes only when the server rejected the batch (*pgconn.PgError).
+func (l *Lifecycle) runIDsWithCompanion(ctx context.Context, t Transition, sql string, args []any, s selection) ([]string, error) {
+	c := l.companion
+	b := &pgx.Batch{}
+	b.Queue(c.sql, c.args...)
+	b.Queue(sql, args...)
+	br := l.ex.SendBatch(ctx, b)
+	_, execErr := br.Exec()
+	rows, queryErr := br.Query()
+	var (
+		out        []string
+		collectErr error
+	)
+	if queryErr == nil {
+		out, collectErr = pgx.CollectRows(rows, pgx.RowTo[string])
+	} else if rows != nil {
+		rows.Close()
+	}
+	// Close always: the connection is held until then. It reports the first
+	// error of the batch, or the commit's.
+	closeErr := br.Close()
+
+	// first is the first error any read reported; rejection the first that
+	// carries the server's rejection.
+	var first, rejection error
+	for _, err := range []error{execErr, queryErr, collectErr, closeErr} {
+		if err == nil {
+			continue
+		}
+		if first == nil {
+			first = err
+		}
+		if _, ok := errors.AsType[*pgconn.PgError](err); ok && rejection == nil {
+			rejection = err
+		}
+	}
+	switch {
+	case first == nil:
+		l.countRefused(ctx, t, s, len(out))
+		return out, nil
+	case rejection == nil:
+		return nil, first
+	}
+
+	var jobID string
+	if s.key != nil {
+		jobID = s.key.id
+	}
+	slog.WarnContext(ctx, "dispatch job: one-round-trip write rejected; writing separately",
+		"transition", t.Name, "job_id", jobID, "what", c.what, "err", rejection)
+	if _, err := l.ex.Exec(ctx, c.sql, c.args...); err != nil {
+		slog.WarnContext(ctx, "dispatch job: companion write failed",
+			"transition", t.Name, "job_id", jobID, "what", c.what, "err", err)
+	}
+	return l.runIDsAlone(ctx, t, sql, args, s)
 }
 
 // runCountWithCompanion sends the companion and the transition as one batch:

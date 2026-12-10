@@ -2,6 +2,7 @@ package common_test
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"testing"
 	"time"
@@ -115,4 +116,47 @@ func TestMessageJSONv2WireParity(t *testing.T) {
 			assert.Equal(t, tc.msg, roundTrip)
 		})
 	}
+}
+
+// TestMessageJSONv2URLQueryAmpersandParity documents and pins the one
+// intentional byte-level difference between encoding/json v1 and v2: v1
+// HTML-escapes '&' as '\u0026' whereas v2 emits literal '&' (matching RFC 8259
+// and Java/Rust/TS producers). Both encodings are semantically identical JSON
+// and round-trip cleanly across v1 and v2; opting into jsontext.EscapeForHTML
+// reproduces v1 byte-for-byte when exact HTML-escaped bytes are required.
+func TestMessageJSONv2URLQueryAmpersandParity(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	msg := common.Message{
+		ID:              "djb_05",
+		PoolCode:        "DEFAULT",
+		MediationType:   common.MediationTypeHTTP,
+		MediationTarget: "https://example.com/api/dispatch/process?a=1&b=2",
+		StreamPayload: &common.StreamPayload{
+			EventID:        "evn_05",
+			Code:           "app:dom:agg:ev",
+			Source:         "app",
+			SubscriptionID: "sub_05",
+			TargetURL:      "https://example.com/hook?a=1&b=2",
+			CreatedAt:      now,
+			PayloadZstd:    "KLUv/QBYAA==",
+		},
+	}
+
+	v1, err := json.Marshal(msg)
+	require.NoError(t, err)
+	v2, err := jsonv2.Marshal(msg)
+	require.NoError(t, err)
+	v2HTML, err := jsonv2.Marshal(msg, jsontext.EscapeForHTML(true))
+	require.NoError(t, err)
+
+	assert.Contains(t, string(v1), `\u0026`)
+	assert.Contains(t, string(v2), `?a=1&b=2`)
+	assert.Equal(t, string(v1), string(v2HTML), "EscapeForHTML(true) matches v1 byte-for-byte")
+	assert.JSONEq(t, string(v1), string(v2), "default v2 output is semantically identical JSON to v1")
+
+	var fromV2InV1, fromV1InV2 common.Message
+	require.NoError(t, json.Unmarshal(v2, &fromV2InV1))
+	require.NoError(t, jsonv2.Unmarshal(v1, &fromV1InV2))
+	assert.Equal(t, msg, fromV2InV1)
+	assert.Equal(t, msg, fromV1InV2)
 }
