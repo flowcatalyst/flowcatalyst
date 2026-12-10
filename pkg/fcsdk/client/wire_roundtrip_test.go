@@ -116,7 +116,7 @@ func TestWireRoundTrip(t *testing.T) {
 		},
 		{
 			"PrincipalResponse", &client.PrincipalResponse{},
-			`{"id":"prn_1","type":"USER","scope":"CLIENT","clientId":"clt_1","name":"n","active":true,"email":"a@b.c","idpType":"INTERNAL","roles":["r"],"isAnchorUser":true,"grantedClientIds":["clt_2"],"serviceAccountId":"sa_1","hasDeveloperCredential":true,"developerCredentialUpdatedAt":"2026-01-02T00:00:00Z","twoFactorMethods":["TOTP"],"inviteLink":"https://x","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z"}`,
+			`{"id":"prn_1","type":"USER","scope":"CLIENT","clientId":"clt_1","name":"n","active":true,"email":"a@b.c","idpType":"INTERNAL","roles":["r"],"isAnchorUser":true,"grantedClientIds":["clt_2"],"serviceAccountId":"sa_1","hasDeveloperCredential":true,"developerCredentialUpdatedAt":"2026-01-02T00:00:00Z","twoFactorMethods":["TOTP"],"inviteLink":"https://x","synthetic":true,"generatedPassword":"pw","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z"}`,
 		},
 		{
 			"UpdateRoleRequest", &client.UpdateRoleRequest{},

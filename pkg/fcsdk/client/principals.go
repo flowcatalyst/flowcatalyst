@@ -30,6 +30,14 @@ type CreateUserRequest struct {
 	// InviteRedirectURI is where the invitation flow sends the user once
 	// they have set their password.
 	InviteRedirectURI string `json:"inviteRedirectUri,omitempty"`
+	// Synthetic marks a non-human test or smoke-test user: the platform sends
+	// it no e-mail and refuses ANCHOR scope, platform roles and
+	// allApplications for it.
+	Synthetic *bool `json:"synthetic,omitempty"`
+	// GeneratePassword asks the platform to generate a strong random password
+	// and return it once, in PrincipalResponse.GeneratedPassword. Not with
+	// Password.
+	GeneratePassword *bool `json:"generatePassword,omitempty"`
 }
 
 // UpdatePrincipalRequest — PUT /api/principals/{id}.
@@ -39,10 +47,21 @@ type UpdatePrincipalRequest struct {
 	Active *bool   `json:"active,omitempty"`
 }
 
-// ResetPasswordRequest — POST /api/principals/{id}/reset-password.
+// ResetPasswordRequest — POST /api/principals/{id}/reset-password. Give
+// NewPassword, or GeneratePassword to have the platform generate one and
+// return it once (ResetPasswordWithResponse).
 type ResetPasswordRequest struct {
-	NewPassword               string `json:"newPassword"`
+	NewPassword               string `json:"newPassword,omitempty"`
+	GeneratePassword          *bool  `json:"generatePassword,omitempty"`
 	EnforcePasswordComplexity *bool  `json:"enforcePasswordComplexity,omitempty"`
+}
+
+// ResetPasswordResponse — the answer to POST /api/principals/{id}/reset-password.
+type ResetPasswordResponse struct {
+	Message string `json:"message"`
+	// GeneratedPassword is set only when the request asked for
+	// GeneratePassword. Shown once: never log it.
+	GeneratedPassword string `json:"generatedPassword,omitempty"`
 }
 
 // AssignRoleRequest — body for POST /api/principals/{id}/roles. The
@@ -78,22 +97,27 @@ type PrincipalFilters struct {
 	// SortField and SortOrder order it (SortOrder is "asc" or "desc").
 	SortField string
 	SortOrder string
+	// Synthetic filters on the synthetic test-user flag ("true" or "false");
+	// empty lists both.
+	Synthetic string
 }
 
 // ─── Response DTOs ───────────────────────────────────────────────────
 
 // PrincipalResponse is the platform's principal aggregate.
 type PrincipalResponse struct {
-	ID               string   `json:"id"`
-	PrincipalType    string   `json:"type"`
-	Scope            string   `json:"scope"`
-	ClientID         string   `json:"clientId,omitempty"`
-	Name             string   `json:"name"`
-	Active           bool     `json:"active"`
-	Email            string   `json:"email,omitempty"`
-	IdpType          string   `json:"idpType,omitempty"`
-	Roles            []string `json:"roles,omitempty"`
-	IsAnchorUser     bool     `json:"isAnchorUser,omitempty"`
+	ID            string   `json:"id"`
+	PrincipalType string   `json:"type"`
+	Scope         string   `json:"scope"`
+	ClientID      string   `json:"clientId,omitempty"`
+	Name          string   `json:"name"`
+	Active        bool     `json:"active"`
+	Email         string   `json:"email,omitempty"`
+	IdpType       string   `json:"idpType,omitempty"`
+	Roles         []string `json:"roles,omitempty"`
+	IsAnchorUser  bool     `json:"isAnchorUser,omitempty"`
+	// Synthetic reports a non-human test or smoke-test user.
+	Synthetic        bool     `json:"synthetic,omitempty"`
 	GrantedClientIDs []string `json:"grantedClientIds,omitempty"`
 	// ServiceAccountID is set for SERVICE principals.
 	ServiceAccountID string `json:"serviceAccountId,omitempty"`
@@ -104,8 +128,12 @@ type PrincipalResponse struct {
 	// InviteLink is set only on the create-user response, when
 	// CreateUserRequest.ReturnInviteLink was requested.
 	InviteLink string `json:"inviteLink,omitempty"`
-	CreatedAt  string `json:"createdAt"`
-	UpdatedAt  string `json:"updatedAt"`
+	// GeneratedPassword is set only on the create-user response, when
+	// CreateUserRequest.GeneratePassword was requested. Shown once: never
+	// log it.
+	GeneratedPassword string `json:"generatedPassword,omitempty"`
+	CreatedAt         string `json:"createdAt"`
+	UpdatedAt         string `json:"updatedAt"`
 }
 
 // PrincipalListResponse — GET /api/principals.
@@ -214,6 +242,7 @@ func (r *PrincipalsResource) List(ctx context.Context, filters *PrincipalFilters
 			Uint32("pageSize", filters.PageSize).
 			String("sortField", filters.SortField).
 			String("sortOrder", filters.SortOrder).
+			String("synthetic", filters.Synthetic).
 			Encode()
 	}
 	var out PrincipalListResponse
@@ -339,10 +368,22 @@ func (r *PrincipalsResource) RevokeClientAccess(ctx context.Context, principalID
 		fmt.Sprintf("/api/principals/%s/client-access/%s", url.PathEscape(principalID), url.PathEscape(clientID)), nil)
 }
 
-// ResetPassword — POST /api/principals/{id}/reset-password. The platform
-// answers { message } only, which this discards.
+// ResetPassword — POST /api/principals/{id}/reset-password, discarding the
+// answer. Use ResetPasswordWithResponse with GeneratePassword, whose
+// password is only in the answer.
 func (r *PrincipalsResource) ResetPassword(ctx context.Context, principalID string, req *ResetPasswordRequest) error {
 	return r.c.Post(ctx, "/api/principals/"+url.PathEscape(principalID)+"/reset-password", req, nil)
+}
+
+// ResetPasswordWithResponse — POST /api/principals/{id}/reset-password,
+// returning the answer (its GeneratedPassword when the request asked for
+// GeneratePassword).
+func (r *PrincipalsResource) ResetPasswordWithResponse(ctx context.Context, principalID string, req *ResetPasswordRequest) (*ResetPasswordResponse, error) {
+	var out ResetPasswordResponse
+	if err := r.c.Post(ctx, "/api/principals/"+url.PathEscape(principalID)+"/reset-password", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Sync — POST /api/applications/{appCode}/principals/sync. When

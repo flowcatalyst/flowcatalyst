@@ -494,12 +494,12 @@ func lockCases() []lockCase {
 			return c.Principals().CreateUser(ctx, &client.CreateUserRequest{Email: "a@b.c", Name: "A"})
 		}},
 		{name: "Principals.List", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
-			return c.Principals().List(ctx, &client.PrincipalFilters{ClientID: "clt_1", Type: "USER", Active: "true", Email: "a", Roles: "r", Page: new(uint32(1)), PageSize: new(uint32(5)), SortField: "name", SortOrder: "asc"})
+			return c.Principals().List(ctx, &client.PrincipalFilters{ClientID: "clt_1", Type: "USER", Active: "true", Email: "a", Roles: "r", Page: new(uint32(1)), PageSize: new(uint32(5)), SortField: "name", SortOrder: "asc", Synthetic: "true"})
 		}},
 		{name: "Principals.Get", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.Principals().Get(ctx, "prn_1")
 		}},
-		{name: "Principals.FindByEmail", clientFiltered: true, queryNotSent: []string{"active", "clientId", "page", "pageSize", "roles", "sortField", "sortOrder", "type"}, call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+		{name: "Principals.FindByEmail", clientFiltered: true, queryNotSent: []string{"active", "clientId", "page", "pageSize", "roles", "sortField", "sortOrder", "synthetic", "type"}, call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.Principals().FindByEmail(ctx, "a@b.c")
 		}},
 		{name: "Principals.Update", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
@@ -534,6 +534,9 @@ func lockCases() []lockCase {
 		}},
 		{name: "Principals.ResetPassword", discardsBody: true, call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return nil, c.Principals().ResetPassword(ctx, "prn_1", &client.ResetPasswordRequest{NewPassword: "Password-123!"})
+		}},
+		{name: "Principals.ResetPasswordWithResponse", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.Principals().ResetPasswordWithResponse(ctx, "prn_1", &client.ResetPasswordRequest{GeneratePassword: new(true)})
 		}},
 		{name: "Principals.Sync", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.Principals().Sync(ctx, "orders", &client.SyncPrincipalsRequest{Principals: []client.SyncPrincipalItem{{Email: "a@b.c", Name: "A", Active: true}}}, true)
