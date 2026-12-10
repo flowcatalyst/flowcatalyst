@@ -487,8 +487,9 @@ does both.
 
 ## Build and test
 
-Needs JDK 25 and the FlowCatalyst framework 0.1.4 in the local Maven repository (or the GitHub Packages
-repository `flowcatalyst/framework`).
+Needs JDK 25 and the FlowCatalyst framework at the version `ingestor/pom.xml` names
+(`flowcatalyst-framework.version`, 0.10.2 today) in the local Maven repository (or the GitHub Packages
+repository `flowcatalyst/framework`), with the Java SDK its BOM pins (`flowcatalyst-sdk.version`, 0.4.0).
 
 ```
 ./mvnw -o -B verify              # offline; add -DskipTests to only package
