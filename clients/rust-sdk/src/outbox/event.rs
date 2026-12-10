@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::error::{InvalidField, OutboxError};
+use super::push::PLATFORM_CLIENT_CODE;
 
 /// A `contextData` entry: a key/value tag stored with the event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -140,6 +141,7 @@ impl CreateEventDto {
 
     /// The FlowCatalyst client (by identifier) this event belongs to; the
     /// platform resolves it to a client id at ingest.
+    /// [`PLATFORM_CLIENT_CODE`] names no client and is left out.
     pub fn client_code(mut self, code: impl Into<String>) -> Self {
         self.client_code = Some(code.into());
         self
@@ -204,7 +206,12 @@ impl CreateEventDto {
             causation_id: self.causation_id.as_deref(),
             deduplication_id: dedup,
             message_group: self.message_group.as_deref(),
-            client_code: self.client_code.as_deref(),
+            // The platform's own context names no client (write-path contract
+            // section 7): `_platform` is no client's identifier, so it is left out.
+            client_code: self
+                .client_code
+                .as_deref()
+                .filter(|c| *c != PLATFORM_CLIENT_CODE),
             context_data: &self.context_data,
         })?)
     }
@@ -301,5 +308,18 @@ mod tests {
         );
         // `to_payload` alone has no row to take it from.
         assert!(!base.to_payload().unwrap().contains("deduplicationId"));
+    }
+
+    #[test]
+    fn the_platforms_own_client_code_is_left_out() {
+        let e = CreateEventDto::new("orders:sales:order:created", &json!({})).unwrap();
+        let p = e
+            .clone()
+            .client_code(PLATFORM_CLIENT_CODE)
+            .to_payload()
+            .unwrap();
+        assert!(!p.contains("clientCode"), "{p}");
+        let p = e.client_code("acme").to_payload().unwrap();
+        assert!(p.contains(r#""clientCode":"acme""#), "{p}");
     }
 }

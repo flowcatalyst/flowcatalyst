@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::error::{InvalidField, OutboxError};
+use super::push::PLATFORM_CLIENT_CODE;
 use super::redaction;
 
 /// An audit entry to write to the outbox, built like the Java SDK's
@@ -139,6 +140,7 @@ impl CreateAuditLogDto {
     }
 
     /// The FlowCatalyst client (by identifier); resolved at ingest.
+    /// [`PLATFORM_CLIENT_CODE`] names no client and is left out.
     pub fn client_code(mut self, code: impl Into<String>) -> Self {
         self.client_code = Some(code.into());
         self
@@ -177,7 +179,12 @@ impl CreateAuditLogDto {
             source: self.source.as_deref(),
             correlation_id: self.correlation_id.as_deref(),
             application_code: self.application_code.as_deref(),
-            client_code: self.client_code.as_deref(),
+            // The platform's own context names no client (write-path contract
+            // section 7): `_platform` is no client's identifier, so it is left out.
+            client_code: self
+                .client_code
+                .as_deref()
+                .filter(|c| *c != PLATFORM_CLIENT_CODE),
             metadata: &self.metadata,
         })?)
     }
@@ -206,5 +213,18 @@ mod tests {
             a.to_payload().unwrap(),
             r#"{"entityType":"Order","entityId":"o1","operation":"Create","operationData":"{\"password\":\"***\",\"total\":1}","principalId":"prn_1","performedAt":"2026-08-07T09:32:12Z"}"#
         );
+    }
+
+    #[test]
+    fn the_platforms_own_client_code_is_left_out() {
+        let a = CreateAuditLogDto::new("Order", "o1", "Create", "prn_1").unwrap();
+        let p = a
+            .clone()
+            .client_code(PLATFORM_CLIENT_CODE)
+            .to_payload()
+            .unwrap();
+        assert!(!p.contains("clientCode"), "{p}");
+        let p = a.client_code("acme").to_payload().unwrap();
+        assert!(p.contains(r#""clientCode":"acme""#), "{p}");
     }
 }
