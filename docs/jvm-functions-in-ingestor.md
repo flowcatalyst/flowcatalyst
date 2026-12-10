@@ -106,7 +106,8 @@ Copied from javalin `function-api`; zero dependencies beyond the JDK; `--release
    (`traceContexts`) came later: `trace`, `tracing`, `setReference` and `conceal`, see the note above.
 6. `Webhook` / `Event`: parse our delivery envelope (`id`, `type`, `source`, `subject`,
    `correlationId`, `messageGroup`, `clientId`, `clientCode`, `time`, `dataContentType`,
-   `attemptNumber`, `data`) and a `dataOnly` body; `Schedule`: our scheduled-job firing body.
+   `attemptNumber`, `data`, and since 2026-12-10 `contextData` as `Event.contextData()`, empty
+   when absent) and a `dataOnly` body; `Schedule`: our scheduled-job firing body.
 7. A test helper (`FakeFunctionContext` style, from javalin's example) so a function is unit-tested
    without a host.
 

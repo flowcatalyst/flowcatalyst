@@ -2,7 +2,9 @@ package io.flowcatalyst.function;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
@@ -133,6 +135,43 @@ class WebhookTest {
         assertThat(event.dataJson()).isNull();
         assertThat(event.time()).isNull();
         assertThat(event.dataContentType()).isNull();
+        assertThat(event.contextData()).isEmpty();
+    }
+
+    @Test
+    void parsesContextDataInTheOrderSent() {
+        // As buildPayloadWithGroup writes it: the job's metadata, in order, duplicates kept.
+        String body = "{\"attemptNumber\":1,\"contextData\":[{\"key\":\"sourceEventId\",\"value\":\"legacy-42\"},"
+                + "{\"key\":\"tenant\",\"value\":\"acme\"},{\"key\":\"sourceEventId\",\"value\":\"legacy-43\"}],"
+                + "\"data\":{\"k\":\"v\"},\"id\":\"djb_1\",\"type\":\"orders:order:created\"}";
+        Event event = Webhook.event(request(body));
+        assertThat(event.contextData()).containsExactly(
+                new Event.ContextEntry("sourceEventId", "legacy-42"),
+                new Event.ContextEntry("tenant", "acme"),
+                new Event.ContextEntry("sourceEventId", "legacy-43"));
+        assertThat(event.contextValue("sourceEventId")).isEqualTo(Optional.of("legacy-42"));
+        assertThat(event.contextValue("missing")).isEmpty();
+        assertThat(event.dataJson()).isEqualTo("{\"k\":\"v\"}");
+    }
+
+    @Test
+    void contextDataNullOrEmptyIsEmpty() {
+        for (String cd : List.of("null", "[]")) {
+            Event event = Webhook.event(request("{\"id\":\"djb_1\",\"type\":\"t\",\"attemptNumber\":1,\"contextData\":" + cd + "}"));
+            assertThat(event.contextData()).isEmpty();
+            assertThat(event.contextValue("sourceEventId")).isEmpty();
+        }
+    }
+
+    @Test
+    void malformedContextDataIsRejected() {
+        for (String cd : List.of("{\"key\":\"a\",\"value\":\"b\"}", "\"x\"", "[\"a\"]", "[null]",
+                "[{\"key\":\"a\"}]", "[{\"key\":\"a\",\"value\":1}]", "[{\"key\":null,\"value\":\"b\"}]")) {
+            assertThatThrownBy(() -> Webhook.event(request(
+                    "{\"id\":\"djb_1\",\"type\":\"t\",\"attemptNumber\":1,\"contextData\":" + cd + "}")))
+                    .as(cd)
+                    .isInstanceOf(WebhookFormatException.class);
+        }
     }
 
     @Test

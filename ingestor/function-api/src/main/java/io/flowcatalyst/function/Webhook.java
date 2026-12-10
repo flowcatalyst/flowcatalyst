@@ -3,6 +3,8 @@ package io.flowcatalyst.function;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 
 /// Parses a `webhook`-endpoint [Request]'s body into the envelope the
 /// platform actually sent: a subscription or direct dispatch job's delivery
@@ -34,7 +36,8 @@ public final class Webhook {
                 optString(obj, "clientCode"),
                 optInstant(obj, "time"),
                 optString(obj, "dataContentType"),
-                optRaw(obj, "data"));
+                optRaw(obj, "data"),
+                contextData(obj));
     }
 
     /// Reads a `dataOnly` delivery: the body is the job's payload verbatim and
@@ -104,6 +107,27 @@ public final class Webhook {
             throw new WebhookFormatException("field '" + key + "' must be a string");
         }
         return str.value();
+    }
+
+    private static List<Event.ContextEntry> contextData(JsonValue.Obj obj) {
+        JsonValue v = obj.members().get("contextData");
+        if (v == null || v instanceof JsonValue.Null) {
+            return List.of();
+        }
+        if (!(v instanceof JsonValue.Arr arr)) {
+            throw new WebhookFormatException("field 'contextData' must be a list");
+        }
+        List<Event.ContextEntry> out = new ArrayList<>(arr.items().size());
+        for (JsonValue item : arr.items()) {
+            if (!(item instanceof JsonValue.Obj entry)
+                    || !(entry.members().get("key") instanceof JsonValue.Str key)
+                    || !(entry.members().get("value") instanceof JsonValue.Str value)) {
+                throw new WebhookFormatException(
+                        "field 'contextData' must be a list of objects with a string 'key' and 'value'");
+            }
+            out.add(new Event.ContextEntry(key.value(), value.value()));
+        }
+        return out;
     }
 
     private static boolean requireBool(JsonValue.Obj obj, String key) {

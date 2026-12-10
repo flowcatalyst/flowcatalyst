@@ -1,7 +1,9 @@
 package io.flowcatalyst.function;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /// A subscription/dispatch-job delivery's envelope, parsed by
 /// [Webhook#event(Request)] from a `webhook`-endpoint [Request]'s body.
@@ -10,7 +12,7 @@ import java.util.Objects;
 ///
 /// ```
 /// {id, type, attemptNumber, time?, dataContentType?, source?, subject?,
-///  correlationId?, messageGroup?, clientId?, clientCode?, data?}
+///  correlationId?, messageGroup?, clientId?, clientCode?, contextData?, data?}
 /// ```
 ///
 /// Only the shape of a **non-`dataOnly`** delivery. A `dataOnly` job sends its
@@ -35,6 +37,11 @@ import java.util.Objects;
 /// @param time            when the job was created, `null` when absent
 /// @param dataContentType the media type of the job's payload, `null` when the job declared none
 /// @param dataJson        the raw JSON text of `data`, `null` when absent
+/// @param contextData     the event's context data (for a dispatch job created
+///                        directly, the job's metadata): its key/value entries in
+///                        the order sent, a key may repeat. Never `null`: empty
+///                        when the envelope has none, including from a platform
+///                        older than 2026-12-10. See [#contextValue(String)].
 public record Event(
         String id,
         String type,
@@ -47,10 +54,52 @@ public record Event(
         String clientCode,
         Instant time,
         String dataContentType,
-        String dataJson) {
+        String dataJson,
+        List<ContextEntry> contextData) {
+
+    /// One key/value entry of a delivery's `contextData`.
+    ///
+    /// @param key   the entry's key
+    /// @param value the entry's value
+    public record ContextEntry(String key, String value) {
+
+        public ContextEntry {
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(value, "value");
+        }
+    }
 
     public Event {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(type, "type");
+        contextData = contextData == null ? List.of() : List.copyOf(contextData);
+    }
+
+    /// The constructor before `contextData` existed; `contextData` is empty.
+    public Event(
+            String id,
+            String type,
+            int attemptNumber,
+            String source,
+            String subject,
+            String correlationId,
+            String messageGroup,
+            String clientId,
+            String clientCode,
+            Instant time,
+            String dataContentType,
+            String dataJson) {
+        this(id, type, attemptNumber, source, subject, correlationId, messageGroup, clientId, clientCode, time,
+                dataContentType, dataJson, List.of());
+    }
+
+    /// The value of the first `contextData` entry named `key`, if there is one.
+    public Optional<String> contextValue(String key) {
+        for (ContextEntry e : contextData) {
+            if (e.key().equals(key)) {
+                return Optional.of(e.value());
+            }
+        }
+        return Optional.empty();
     }
 }

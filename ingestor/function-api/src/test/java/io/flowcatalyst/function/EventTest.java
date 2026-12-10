@@ -25,6 +25,14 @@ class EventTest {
         assertThat(event.clientId()).isNull();
         assertThat(event.clientCode()).isNull();
         assertThat(event.dataJson()).isNull();
+        assertThat(event.contextData()).isEmpty();
+    }
+
+    @Test
+    void contextDataIsNeverNull() {
+        Event event = new Event("id-1", "type", 1, null, null, null, null, null, null, null, null, null, null);
+        assertThat(event.contextData()).isEmpty();
+        assertThat(event.contextValue("k")).isEmpty();
     }
 
     @Test
