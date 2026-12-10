@@ -3,7 +3,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signature as EdSignature, Verifier as _, VerifyingKey as EdVerifyingKey};
+use ed25519_dalek::{Signature as EdSignature, VerifyingKey as EdVerifyingKey};
 use jsonwebtoken::{Algorithm, DecodingKey};
 use ml_dsa::signature::Verifier as _;
 use ml_dsa::{
@@ -18,6 +18,7 @@ use std::io::Read;
 pub const VERSION: &str = "fc-file-sig/v1";
 pub const ZIP_MANIFEST_PATH: &str = "META-INF/signature.fcsig.json";
 pub const MAX_ENVELOPE_BYTES: usize = 256 * 1024;
+pub const MAX_SIGNATURES: usize = 16;
 
 const DOMAIN_PREFIX: &[u8] = b"fc-file-sig/v1\x00";
 const ML_DSA_65_PUB_BYTES: usize = 1952;
@@ -109,7 +110,7 @@ pub struct VerifyOptions {
 #[derive(Clone)]
 enum KeyMaterial {
     Ed25519(EdVerifyingKey),
-    Rsa { n: String, e: String },
+    Rsa(Box<DecodingKey>),
     MlDsa65(Box<MlVerifyingKey<MlDsa65>>),
 }
 
@@ -184,6 +185,9 @@ impl KeySet {
                         .map_err(|_| FileSignError::new("malformed", "invalid Ed25519 key length"))?;
                     let vk = EdVerifyingKey::from_bytes(&arr)
                         .map_err(|e| FileSignError::new("malformed", format!("bad Ed25519 key: {e}")))?;
+                    if keys.contains_key(kid) {
+                        return Err(FileSignError::new("malformed", format!("duplicate kid {kid}")));
+                    }
                     keys.insert(kid.to_string(), PublicKeyEntry { alg: "EdDSA", material: KeyMaterial::Ed25519(vk) });
                 }
                 "RSA" => {
@@ -198,17 +202,31 @@ impl KeySet {
                     let e = obj.get("e").and_then(|v| v.as_str()).unwrap_or("");
                     let nb = decode_b64url(n)?;
                     let eb = decode_b64url(e)?;
-                    if nb.len() * 8 < 2048 || eb.is_empty() {
+                    let n_trimmed = strip_leading_zeros(&nb);
+                    let Some(&n_first) = n_trimmed.first() else {
                         return Err(FileSignError::new("malformed", "RSA modulus < 2048 bits"));
+                    };
+                    let bit_len = (n_trimmed.len() - 1) * 8 + (8 - n_first.leading_zeros() as usize);
+                    if bit_len < 2048 {
+                        return Err(FileSignError::new("malformed", "RSA modulus < 2048 bits"));
+                    }
+                    let e_trimmed = strip_leading_zeros(&eb);
+                    let Some(&e_last) = e_trimmed.last() else {
+                        return Err(FileSignError::new("malformed", "invalid RSA exponent"));
+                    };
+                    if (e_last & 1) == 0 || (e_trimmed.len() == 1 && e_last < 3) {
+                        return Err(FileSignError::new("malformed", "invalid RSA exponent"));
+                    }
+                    let dk = DecodingKey::from_rsa_components(n, e)
+                        .map_err(|err| FileSignError::new("malformed", format!("invalid RSA key: {err}")))?;
+                    if keys.contains_key(kid) {
+                        return Err(FileSignError::new("malformed", format!("duplicate kid {kid}")));
                     }
                     keys.insert(
                         kid.to_string(),
                         PublicKeyEntry {
                             alg: "RS256",
-                            material: KeyMaterial::Rsa {
-                                n: n.to_string(),
-                                e: e.to_string(),
-                            },
+                            material: KeyMaterial::Rsa(Box::new(dk)),
                         },
                     );
                 }
@@ -227,6 +245,9 @@ impl KeySet {
                     let enc = MlEncodedKey::<MlDsa65>::try_from(pub_bytes.as_slice())
                         .map_err(|_| FileSignError::new("malformed", "invalid ML-DSA-65 pub"))?;
                     let vk = MlVerifyingKey::<MlDsa65>::decode(&enc);
+                    if keys.contains_key(kid) {
+                        return Err(FileSignError::new("malformed", format!("duplicate kid {kid}")));
+                    }
                     keys.insert(
                         kid.to_string(),
                         PublicKeyEntry {
@@ -260,12 +281,19 @@ impl KeySet {
         if env.payload_canonical.is_empty() || env.signatures.is_empty() {
             return Err(FileSignError::new("malformed", "missing payloadCanonical or signatures"));
         }
+        if env.signatures.len() > MAX_SIGNATURES {
+            return Err(FileSignError::new(
+                "malformed",
+                format!("too many signatures ({} > {MAX_SIGNATURES})", env.signatures.len()),
+            ));
+        }
         let payload_bytes = decode_b64url(&env.payload_canonical)?;
         let mut signing_input = Vec::with_capacity(DOMAIN_PREFIX.len() + payload_bytes.len());
         signing_input.extend_from_slice(DOMAIN_PREFIX);
         signing_input.extend_from_slice(&payload_bytes);
 
         let mut verified = Vec::new();
+        let mut seen_kids = HashSet::new();
         let mut has_classical = false;
         let mut has_pq = false;
 
@@ -275,6 +303,12 @@ impl KeySet {
             }
             if !is_valid_kid(&entry.kid) {
                 return Err(FileSignError::new("malformed", format!("invalid kid {}", entry.kid)));
+            }
+            if !seen_kids.insert(entry.kid.as_str()) {
+                return Err(FileSignError::new(
+                    "malformed",
+                    format!("duplicate signature kid {}", entry.kid),
+                ));
             }
             let sig_bytes = decode_b64url(&entry.sig)?;
             if entry.alg == "ML-DSA-65" && sig_bytes.len() != ML_DSA_65_SIG_BYTES {
@@ -331,8 +365,8 @@ impl KeySet {
         if payload.version != VERSION {
             return Err(FileSignError::new("unsupported_version", "payload version mismatch"));
         }
-        if payload.issuer.is_empty() || payload.issued_at.is_empty() || payload.files.is_empty() {
-            return Err(FileSignError::new("malformed", "payload missing required fields"));
+        if payload.issuer.is_empty() || !is_valid_rfc3339(&payload.issued_at) || payload.files.is_empty() {
+            return Err(FileSignError::new("malformed", "payload missing or invalid required fields"));
         }
         let mut seen = HashSet::new();
         for f in &payload.files {
@@ -413,27 +447,114 @@ fn verify_reader_against_digest<R: Read>(r: &mut R, want: &FileDigest) -> Result
     let want512 = decode_b64url(&want.sha512)?;
     let got256 = h256.finalize();
     let got512 = h512.finalize();
-    if &got256[..] != want256.as_slice() || &got512[..] != want512.as_slice() {
+    if !ct_eq(&got256[..], &want256) || !ct_eq(&got512[..], &want512) {
         return Err(FileSignError::new("digest_mismatch", format!("{}: digest mismatch", want.path)));
     }
     Ok(())
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
+}
+
+fn strip_leading_zeros(b: &[u8]) -> &[u8] {
+    let first_nonzero = b.iter().position(|&x| x != 0).unwrap_or(b.len());
+    &b[first_nonzero..]
 }
 
 fn verify_material(mat: &KeyMaterial, msg: &[u8], sig_b64: &str, sig_bytes: &[u8]) -> bool {
     match mat {
         KeyMaterial::Ed25519(vk) => {
             let Ok(sig) = EdSignature::from_slice(sig_bytes) else { return false };
-            vk.verify(msg, &sig).is_ok()
+            vk.verify_strict(msg, &sig).is_ok()
         }
-        KeyMaterial::Rsa { n, e } => {
-            let Ok(dk) = DecodingKey::from_rsa_components(n, e) else { return false };
-            jsonwebtoken::crypto::verify(sig_b64, msg, &dk, Algorithm::RS256).unwrap_or(false)
+        KeyMaterial::Rsa(dk) => {
+            jsonwebtoken::crypto::verify(sig_b64, msg, dk, Algorithm::RS256).unwrap_or(false)
         }
         KeyMaterial::MlDsa65(vk) => {
             let Ok(enc) = MlEncodedSig::<MlDsa65>::try_from(sig_bytes) else { return false };
             let Some(sig) = MlSignature::<MlDsa65>::decode(&enc) else { return false };
             vk.verify(msg, &sig).is_ok()
         }
+    }
+}
+
+fn parse_ascii_digits(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut val = 0u32;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        val = val.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
+    }
+    Some(val)
+}
+
+fn is_valid_rfc3339(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() < 20 {
+        return false;
+    }
+    let Some(year) = parse_ascii_digits(&bytes[0..4]) else { return false };
+    if bytes[4] != b'-' {
+        return false;
+    }
+    let Some(month) = parse_ascii_digits(&bytes[5..7]) else { return false };
+    if bytes[7] != b'-' {
+        return false;
+    }
+    let Some(day) = parse_ascii_digits(&bytes[8..10]) else { return false };
+    if !matches!(bytes[10], b'T' | b't') {
+        return false;
+    }
+    let Some(hour) = parse_ascii_digits(&bytes[11..13]) else { return false };
+    if bytes[13] != b':' {
+        return false;
+    }
+    let Some(minute) = parse_ascii_digits(&bytes[14..16]) else { return false };
+    if bytes[16] != b':' {
+        return false;
+    }
+    let Some(second) = parse_ascii_digits(&bytes[17..19]) else { return false };
+
+    let is_leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if is_leap { 29 } else { 28 },
+        _ => return false,
+    };
+    if day < 1 || day > max_day || hour > 23 || minute > 59 || second > 59 {
+        return false;
+    }
+
+    let mut rest = &bytes[19..];
+    if let Some(after_dot) = rest.strip_prefix(b".") {
+        let frac_len = after_dot.iter().take_while(|b| b.is_ascii_digit()).count();
+        if frac_len == 0 {
+            return false;
+        }
+        rest = &after_dot[frac_len..];
+    }
+
+    match rest {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', h1, h2, b':', m1, m2] => {
+            let Some(off_hour) = parse_ascii_digits(&[*h1, *h2]) else { return false };
+            let Some(off_min) = parse_ascii_digits(&[*m1, *m2]) else { return false };
+            off_hour <= 23 && off_min <= 59
+        }
+        _ => false,
     }
 }
 
@@ -545,5 +666,200 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn make_signed_ed25519_case(issued_at: &str) -> (KeySet, serde_json::Value) {
+        use ed25519_dalek::{Signer as _, SigningKey};
+
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let vk = sk.verifying_key();
+        let kid = "rust-ed-1";
+        let jwks = serde_json::json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": kid,
+                "x": URL_SAFE_NO_PAD.encode(vk.to_bytes()),
+            }]
+        });
+        let jwks_bytes = serde_json::to_vec(&jwks).expect("jwks bytes");
+        let ks = KeySet::parse_jwks(&jwks_bytes).expect("parse jwks");
+
+        let content = b"hello rust filesign";
+        let payload = serde_json::json!({
+            "version": VERSION,
+            "issuer": "https://rust-test.example",
+            "issuedAt": issued_at,
+            "files": [{
+                "path": "a.txt",
+                "sha256": URL_SAFE_NO_PAD.encode(Sha256::digest(content)),
+                "sha512": URL_SAFE_NO_PAD.encode(Sha512::digest(content)),
+                "sizeBytes": content.len(),
+            }]
+        });
+        let payload_bytes = serde_json::to_vec(&payload).expect("payload bytes");
+        let mut signing_input = Vec::with_capacity(DOMAIN_PREFIX.len() + payload_bytes.len());
+        signing_input.extend_from_slice(DOMAIN_PREFIX);
+        signing_input.extend_from_slice(&payload_bytes);
+        let sig = sk.sign(&signing_input);
+
+        let env = serde_json::json!({
+            "version": VERSION,
+            "payloadCanonical": URL_SAFE_NO_PAD.encode(&payload_bytes),
+            "signatures": [{
+                "alg": "EdDSA",
+                "kid": kid,
+                "sig": URL_SAFE_NO_PAD.encode(sig.to_bytes()),
+            }]
+        });
+        (ks, env)
+    }
+
+    #[test]
+    fn rejects_leading_zero_padded_weak_rsa_modulus_and_bad_exponent() {
+        // 256 raw bytes, but first 128 bytes are 0x00 -> only 1024 significant bits.
+        let mut padded_weak = vec![0u8; 128];
+        padded_weak.push(0x80);
+        padded_weak.extend(std::iter::repeat_n(0x01u8, 127));
+        assert_eq!(padded_weak.len(), 256);
+
+        let jwks_padded = serde_json::json!({
+            "keys": [{
+                "kty": "RSA",
+                "alg": "RS256",
+                "kid": "rsa-padded",
+                "n": URL_SAFE_NO_PAD.encode(&padded_weak),
+                "e": URL_SAFE_NO_PAD.encode([0x01u8, 0x00, 0x01]),
+            }]
+        });
+        let err = KeySet::parse_jwks(&serde_json::to_vec(&jwks_padded).expect("json"))
+            .expect_err("padded weak RSA modulus must be rejected");
+        assert_eq!(err.reason, "malformed");
+
+        // 256 bytes starting with 0x7f -> 2047 bits -> rejected.
+        let mut bits_2047 = vec![0x7fu8];
+        bits_2047.extend(std::iter::repeat_n(0xffu8, 255));
+        let jwks_2047 = serde_json::json!({
+            "keys": [{
+                "kty": "RSA",
+                "alg": "RS256",
+                "kid": "rsa-2047",
+                "n": URL_SAFE_NO_PAD.encode(&bits_2047),
+                "e": URL_SAFE_NO_PAD.encode([0x01u8, 0x00, 0x01]),
+            }]
+        });
+        let err = KeySet::parse_jwks(&serde_json::to_vec(&jwks_2047).expect("json"))
+            .expect_err("2047-bit RSA modulus must be rejected");
+        assert_eq!(err.reason, "malformed");
+
+        // Valid 2048-bit modulus with bad exponents (e=1, e=2, even e) -> rejected.
+        let mut valid_n = vec![0x80u8];
+        valid_n.extend(std::iter::repeat_n(0x01u8, 255));
+        for bad_e in [&[0x01u8][..], &[0x02u8][..], &[0x01u8, 0x00, 0x00][..]] {
+            let jwks_bad_e = serde_json::json!({
+                "keys": [{
+                    "kty": "RSA",
+                    "alg": "RS256",
+                    "kid": "rsa-bad-e",
+                    "n": URL_SAFE_NO_PAD.encode(&valid_n),
+                    "e": URL_SAFE_NO_PAD.encode(bad_e),
+                }]
+            });
+            let err = KeySet::parse_jwks(&serde_json::to_vec(&jwks_bad_e).expect("json"))
+                .expect_err("invalid RSA exponent must be rejected");
+            assert_eq!(err.reason, "malformed");
+        }
+    }
+
+    #[test]
+    fn rejects_duplicate_kid_in_jwks() {
+        use ed25519_dalek::SigningKey;
+
+        let vk1 = SigningKey::from_bytes(&[1u8; 32]).verifying_key();
+        let vk2 = SigningKey::from_bytes(&[2u8; 32]).verifying_key();
+        let jwks = serde_json::json!({
+            "keys": [
+                {
+                    "kty": "OKP",
+                    "crv": "Ed25519",
+                    "alg": "EdDSA",
+                    "kid": "dup-kid",
+                    "x": URL_SAFE_NO_PAD.encode(vk1.to_bytes()),
+                },
+                {
+                    "kty": "OKP",
+                    "crv": "Ed25519",
+                    "alg": "EdDSA",
+                    "kid": "dup-kid",
+                    "x": URL_SAFE_NO_PAD.encode(vk2.to_bytes()),
+                }
+            ]
+        });
+        let err = KeySet::parse_jwks(&serde_json::to_vec(&jwks).expect("json"))
+            .expect_err("duplicate kid in JWKS must be rejected");
+        assert_eq!(err.reason, "malformed");
+    }
+
+    #[test]
+    fn rejects_duplicate_kid_and_too_many_signatures_in_envelope() {
+        let (ks, env) = make_signed_ed25519_case("2026-04-01T12:00:00Z");
+        let sig0 = env["signatures"][0].clone();
+
+        // Duplicate kid in envelope
+        let mut dup_env = env.clone();
+        dup_env["signatures"] = serde_json::json!([sig0.clone(), sig0.clone()]);
+        let err = ks
+            .verify_envelope(&serde_json::to_vec(&dup_env).expect("json"), &VerifyOptions::default())
+            .expect_err("duplicate kid in envelope must be rejected");
+        assert_eq!(err.reason, "malformed");
+
+        // > 16 signatures in envelope
+        let mut many = vec![sig0.clone()];
+        for i in 1..=MAX_SIGNATURES {
+            many.push(serde_json::json!({
+                "alg": "EdDSA",
+                "kid": format!("extra-kid-{i}"),
+                "sig": sig0["sig"],
+            }));
+        }
+        assert_eq!(many.len(), MAX_SIGNATURES + 1);
+        let mut too_many_env = env;
+        too_many_env["signatures"] = serde_json::Value::Array(many);
+        let err = ks
+            .verify_envelope(&serde_json::to_vec(&too_many_env).expect("json"), &VerifyOptions::default())
+            .expect_err(">16 signatures must be rejected");
+        assert_eq!(err.reason, "malformed");
+    }
+
+    #[test]
+    fn validates_issued_at_as_rfc3339() {
+        for bad in [
+            "not-a-date",
+            "2026-04-01",
+            "2026-02-29T00:00:00Z",
+            "2026-13-01T00:00:00Z",
+            "2026-04-01T12:00:00",
+            "2026-04-01T12:00:00+25:00",
+        ] {
+            let (ks, env) = make_signed_ed25519_case(bad);
+            let err = ks
+                .verify_envelope(&serde_json::to_vec(&env).expect("json"), &VerifyOptions::default())
+                .expect_err("invalid issuedAt must be rejected");
+            assert_eq!(err.reason, "malformed", "issuedAt={bad}");
+        }
+
+        let (ks, env) = make_signed_ed25519_case("2026-04-01T12:34:56.789+02:00");
+        let vm = ks
+            .verify_envelope(&serde_json::to_vec(&env).expect("json"), &VerifyOptions::default())
+            .expect("valid RFC 3339 issuedAt must succeed");
+        assert_eq!(vm.payload.issued_at, "2026-04-01T12:34:56.789+02:00");
+    }
+
+    #[test]
+    fn ct_eq_works() {
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"ab"));
     }
 }

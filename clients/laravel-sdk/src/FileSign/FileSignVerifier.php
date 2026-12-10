@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace FlowCatalyst\FileSign;
 
+use Closure;
+use SplFileInfo;
 use ZipArchive;
 
 /**
@@ -15,11 +17,16 @@ final class FileSignVerifier
     public const VERSION = 'fc-file-sig/v1';
     public const ZIP_MANIFEST_PATH = 'META-INF/signature.fcsig.json';
     public const MAX_ENVELOPE_BYTES = 262144;
+    public const MAX_SIGNATURES = 16;
 
     private const DOMAIN_PREFIX = "fc-file-sig/v1\x00";
     private const ML_DSA_65_PUB_BYTES = 1952;
     private const ML_DSA_65_SIG_BYTES = 3309;
     private const ML_DSA_65_SPKI_PREFIX = '308207b2300b0609608648016503040312038207a100';
+    private const STREAM_CHUNK_BYTES = 65536;
+
+    /** @var (Closure(string): mixed)|null */
+    private static ?Closure $mlDsaKeyLoader = null;
 
     /** @var array<string, array{alg: string, key: mixed}> */
     private array $keys = [];
@@ -40,6 +47,9 @@ final class FileSignVerifier
             }
             $parsed = self::parseJwk($jwk);
             if ($parsed !== null) {
+                if (isset($self->keys[$parsed['kid']])) {
+                    throw new FileSignException(FileSignException::REASON_MALFORMED, "duplicate kid: {$parsed['kid']}");
+                }
                 $self->keys[$parsed['kid']] = ['alg' => $parsed['alg'], 'key' => $parsed['key']];
             }
         }
@@ -75,11 +85,15 @@ final class FileSignVerifier
         if (!is_string($payloadCanonical) || $payloadCanonical === '' || !is_array($signatures) || $signatures === []) {
             throw new FileSignException(FileSignException::REASON_MALFORMED, 'missing payloadCanonical or signatures');
         }
+        if (count($signatures) > self::MAX_SIGNATURES) {
+            throw new FileSignException(FileSignException::REASON_MALFORMED, 'too many signatures');
+        }
 
         $payloadBytes = self::decodeB64Url($payloadCanonical);
         $signingInput = self::DOMAIN_PREFIX . $payloadBytes;
 
         $verified = [];
+        $seenKids = [];
         $hasClassical = false;
         $hasPQ = false;
         $strictAll = (bool) ($options['strictAllSignatures'] ?? false);
@@ -88,9 +102,9 @@ final class FileSignVerifier
             if (!is_array($entry)) {
                 throw new FileSignException(FileSignException::REASON_MALFORMED, 'invalid signature entry');
             }
-            $alg = (string) ($entry['alg'] ?? '');
-            $kid = (string) ($entry['kid'] ?? '');
-            $sigStr = (string) ($entry['sig'] ?? '');
+            $alg = is_string($entry['alg'] ?? null) ? $entry['alg'] : '';
+            $kid = is_string($entry['kid'] ?? null) ? $entry['kid'] : '';
+            $sigStr = is_string($entry['sig'] ?? null) ? $entry['sig'] : '';
 
             if (!in_array($alg, ['EdDSA', 'RS256', 'ML-DSA-65'], true)) {
                 throw new FileSignException(FileSignException::REASON_UNSUPPORTED_ALG, "unsupported alg: {$alg}");
@@ -98,6 +112,10 @@ final class FileSignVerifier
             if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/', $kid)) {
                 throw new FileSignException(FileSignException::REASON_MALFORMED, "invalid kid: {$kid}");
             }
+            if (isset($seenKids[$kid])) {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "duplicate signature kid: {$kid}");
+            }
+            $seenKids[$kid] = true;
             $sigBytes = self::decodeB64Url($sigStr);
             if ($alg === 'ML-DSA-65' && strlen($sigBytes) !== self::ML_DSA_65_SIG_BYTES) {
                 throw new FileSignException(FileSignException::REASON_INVALID_SIGNATURE, 'invalid ML-DSA-65 signature length');
@@ -141,8 +159,10 @@ final class FileSignVerifier
         if (!is_array($payload) || ($payload['version'] ?? '') !== self::VERSION) {
             throw new FileSignException(FileSignException::REASON_MALFORMED, 'invalid payload JSON');
         }
-        if (empty($payload['issuer']) || empty($payload['issuedAt']) || empty($payload['files']) || !is_array($payload['files'])) {
-            throw new FileSignException(FileSignException::REASON_MALFORMED, 'payload missing required fields');
+        if (!is_string($payload['issuer'] ?? null) || $payload['issuer'] === ''
+            || !is_string($payload['issuedAt'] ?? null) || !self::isValidRfc3339($payload['issuedAt'])
+            || empty($payload['files']) || !is_array($payload['files'])) {
+            throw new FileSignException(FileSignException::REASON_MALFORMED, 'payload missing or invalid required fields');
         }
 
         $seen = [];
@@ -183,7 +203,7 @@ final class FileSignVerifier
     }
 
     /**
-     * @param callable(string): string $reader returns raw bytes for each manifest path
+     * @param callable(string): (string|resource|SplFileInfo) $reader returns raw bytes, a readable stream resource, or an SplFileInfo for each manifest path
      * @param array{policy?: string, expectedIssuer?: ?string, expectedClientId?: ?string, expectedPurpose?: ?string, strictAllSignatures?: bool} $options
      * @return array{payload: array<string, mixed>, signatures: list<array{alg: string, kid: string}>, hybrid: bool}
      */
@@ -191,8 +211,44 @@ final class FileSignVerifier
     {
         $vm = $this->verifyEnvelope($envelopeBytes, $options);
         foreach ($vm['payload']['files'] as $fd) {
-            $bytes = $reader($fd['path']);
-            self::compareDigests($fd, $bytes);
+            $data = $reader($fd['path']);
+            if (is_resource($data)) {
+                self::compareStreamDigests($fd, $data, true);
+            } elseif ($data instanceof SplFileInfo) {
+                $stream = @fopen($data->getPathname(), 'rb');
+                if (!is_resource($stream)) {
+                    throw new FileSignException(FileSignException::REASON_FILE_MISSING, "cannot open file: {$fd['path']}");
+                }
+                self::compareStreamDigests($fd, $stream, true);
+            } elseif (is_string($data)) {
+                self::compareDigests($fd, $data);
+            } else {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "reader returned invalid type for {$fd['path']}");
+            }
+        }
+        return $vm;
+    }
+
+    /**
+     * Stream-verify manifest files stored on disk without buffering whole files in memory.
+     *
+     * @param array<string, string> $filePaths map of manifest path => local filesystem path
+     * @param array{policy?: string, expectedIssuer?: ?string, expectedClientId?: ?string, expectedPurpose?: ?string, strictAllSignatures?: bool} $options
+     * @return array{payload: array<string, mixed>, signatures: list<array{alg: string, kid: string}>, hybrid: bool}
+     */
+    public function verifyFilePaths(string $envelopeBytes, array $filePaths, array $options = []): array
+    {
+        $vm = $this->verifyEnvelope($envelopeBytes, $options);
+        foreach ($vm['payload']['files'] as $fd) {
+            $manifestPath = $fd['path'];
+            if (!isset($filePaths[$manifestPath]) || !is_string($filePaths[$manifestPath])) {
+                throw new FileSignException(FileSignException::REASON_FILE_MISSING, "missing file: {$manifestPath}");
+            }
+            $stream = @fopen($filePaths[$manifestPath], 'rb');
+            if (!is_resource($stream)) {
+                throw new FileSignException(FileSignException::REASON_FILE_MISSING, "cannot open file: {$manifestPath}");
+            }
+            self::compareStreamDigests($fd, $stream, true);
         }
         return $vm;
     }
@@ -234,10 +290,16 @@ final class FileSignVerifier
             if ($manifestIdx === null) {
                 throw new FileSignException(FileSignException::REASON_FILE_MISSING, 'zip missing manifest');
             }
-            $manifestBytes = $zip->getFromIndex($manifestIdx);
-            if (!is_string($manifestBytes)) {
+            $manifestStream = self::openZipStream($zip, $manifestIdx, self::ZIP_MANIFEST_PATH);
+            if (!is_resource($manifestStream)) {
                 throw new FileSignException(FileSignException::REASON_MALFORMED, 'cannot read manifest');
             }
+            $manifestBytes = self::readStreamLimited(
+                $manifestStream,
+                self::MAX_ENVELOPE_BYTES,
+                FileSignException::REASON_ENVELOPE_TOO_LARGE,
+                'manifest',
+            );
             $vm = $this->verifyEnvelope($manifestBytes, $options);
             $expected = [];
             foreach ($vm['payload']['files'] as $fd) {
@@ -252,11 +314,11 @@ final class FileSignVerifier
                 if (!isset($entries[$path])) {
                     throw new FileSignException(FileSignException::REASON_FILE_MISSING, "missing zip entry: {$path}");
                 }
-                $data = $zip->getFromIndex($entries[$path]);
-                if (!is_string($data)) {
+                $entryStream = self::openZipStream($zip, $entries[$path], $path);
+                if (!is_resource($entryStream)) {
                     throw new FileSignException(FileSignException::REASON_MALFORMED, "cannot read entry: {$path}");
                 }
-                self::compareDigests($fd, $data);
+                self::compareStreamDigests($fd, $entryStream, true);
             }
             return $vm;
         } finally {
@@ -297,6 +359,96 @@ final class FileSignVerifier
     }
 
     /**
+     * @param array<string, mixed> $fd
+     * @param resource $stream
+     */
+    private static function compareStreamDigests(array $fd, $stream, bool $closeStream = true): void
+    {
+        $expectedSize = (int) $fd['sizeBytes'];
+        $h256 = hash_init('sha256');
+        $h512 = hash_init('sha512');
+        $total = 0;
+        try {
+            while (!feof($stream)) {
+                $toRead = ($expectedSize - $total) >= self::STREAM_CHUNK_BYTES
+                    ? self::STREAM_CHUNK_BYTES
+                    : ($expectedSize - $total) + 1;
+                $chunk = fread($stream, $toRead);
+                if ($chunk === false) {
+                    throw new FileSignException(FileSignException::REASON_MALFORMED, "failed to read {$fd['path']}");
+                }
+                if ($chunk === '') {
+                    break;
+                }
+                $total += strlen($chunk);
+                if ($total > $expectedSize) {
+                    throw new FileSignException(FileSignException::REASON_SIZE_MISMATCH, "size mismatch for {$fd['path']}");
+                }
+                hash_update($h256, $chunk);
+                hash_update($h512, $chunk);
+            }
+        } finally {
+            if ($closeStream && is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+        if ($total !== $expectedSize) {
+            throw new FileSignException(FileSignException::REASON_SIZE_MISMATCH, "size mismatch for {$fd['path']}");
+        }
+        $got256 = hash_final($h256, true);
+        $got512 = hash_final($h512, true);
+        $want256 = self::decodeB64Url((string) $fd['sha256']);
+        $want512 = self::decodeB64Url((string) $fd['sha512']);
+        if (!hash_equals($want256, $got256) || !hash_equals($want512, $got512)) {
+            throw new FileSignException(FileSignException::REASON_DIGEST_MISMATCH, "digest mismatch for {$fd['path']}");
+        }
+    }
+
+    private static function openZipStream(ZipArchive $zip, int $idx, string $name): mixed
+    {
+        if (method_exists($zip, 'getStreamIndex')) {
+            $stream = $zip->getStreamIndex($idx);
+            if (is_resource($stream)) {
+                return $stream;
+            }
+        }
+        return $zip->getStream($name);
+    }
+
+    /**
+     * @param resource $stream
+     */
+    private static function readStreamLimited($stream, int $maxBytes, string $tooLargeReason, string $label): string
+    {
+        $buf = '';
+        $total = 0;
+        try {
+            while (!feof($stream)) {
+                $toRead = ($maxBytes - $total) >= self::STREAM_CHUNK_BYTES
+                    ? self::STREAM_CHUNK_BYTES
+                    : ($maxBytes - $total) + 1;
+                $chunk = fread($stream, $toRead);
+                if ($chunk === false) {
+                    throw new FileSignException(FileSignException::REASON_MALFORMED, "failed to read {$label}");
+                }
+                if ($chunk === '') {
+                    break;
+                }
+                $total += strlen($chunk);
+                if ($total > $maxBytes) {
+                    throw new FileSignException($tooLargeReason, "{$label} exceeds limit");
+                }
+                $buf .= $chunk;
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+        return $buf;
+    }
+
+    /**
      * @param array<string, mixed> $jwk
      * @return array{kid: string, alg: string, key: mixed}|null
      */
@@ -316,6 +468,9 @@ final class FileSignVerifier
             if (($jwk['crv'] ?? '') !== 'Ed25519' || $alg !== 'EdDSA') {
                 return null;
             }
+            if (array_key_exists('d', $jwk)) {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "JWK carries private member d for {$kid}");
+            }
             $raw = self::decodeB64Url((string) ($jwk['x'] ?? ''));
             if (strlen($raw) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
                 throw new FileSignException(FileSignException::REASON_MALFORMED, "invalid Ed25519 key {$kid}");
@@ -327,12 +482,27 @@ final class FileSignVerifier
             if ($alg !== 'RS256') {
                 return null;
             }
+            if (array_key_exists('d', $jwk)) {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "JWK carries private member d for {$kid}");
+            }
             $n = self::decodeB64Url((string) ($jwk['n'] ?? ''));
             $e = self::decodeB64Url((string) ($jwk['e'] ?? ''));
-            $pem = self::rsaPublicPem($n, $e);
-            $key = openssl_pkey_get_public($pem);
+            $nTrimmed = ltrim($n, "\x00");
+            $eTrimmed = ltrim($e, "\x00");
+            if ($nTrimmed === '' || self::bigEndianBitLength($nTrimmed) < 2048) {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "RSA key {$kid} modulus under 2048 bits");
+            }
+            if ($eTrimmed === '' || (ord($eTrimmed[strlen($eTrimmed) - 1]) & 1) === 0 || (strlen($eTrimmed) === 1 && ord($eTrimmed[0]) < 3)) {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "invalid RSA exponent for {$kid}");
+            }
+            $pem = self::rsaPublicPem($nTrimmed, $eTrimmed);
+            $key = @openssl_pkey_get_public($pem);
             if ($key === false) {
                 throw new FileSignException(FileSignException::REASON_MALFORMED, "invalid RSA key {$kid}");
+            }
+            $details = openssl_pkey_get_details($key);
+            if (!is_array($details) || ($details['bits'] ?? 0) < 2048) {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "RSA key {$kid} modulus under 2048 bits");
             }
             return ['kid' => $kid, 'alg' => 'RS256', 'key' => $key];
         }
@@ -340,19 +510,71 @@ final class FileSignVerifier
             if (($jwk['alg'] ?? '') !== 'ML-DSA-65') {
                 return null;
             }
+            if (array_key_exists('priv', $jwk)) {
+                throw new FileSignException(FileSignException::REASON_MALFORMED, "AKP JWK carries private member priv for {$kid}");
+            }
             $raw = self::decodeB64Url((string) ($jwk['pub'] ?? ''));
             if (strlen($raw) !== self::ML_DSA_65_PUB_BYTES) {
                 throw new FileSignException(FileSignException::REASON_MALFORMED, "invalid ML-DSA-65 key {$kid}");
             }
             $spki = hex2bin(self::ML_DSA_65_SPKI_PREFIX) . $raw;
             $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64, "\n") . "-----END PUBLIC KEY-----\n";
-            $key = openssl_pkey_get_public($pem);
+            $key = self::$mlDsaKeyLoader !== null
+                ? (self::$mlDsaKeyLoader)($pem)
+                : @openssl_pkey_get_public($pem);
             if ($key === false) {
-                throw new FileSignException(FileSignException::REASON_MALFORMED, "OpenSSL cannot load ML-DSA-65 key {$kid}");
+                // OpenSSL < 3.5 does not support ML-DSA-65. Clear error queue and skip this PQ key
+                // so classical policy still works against a hybrid JWKS while hybrid/pq fail closed.
+                while (openssl_error_string() !== false) {
+                    // drain OpenSSL error stack
+                }
+                return null;
             }
             return ['kid' => $kid, 'alg' => 'ML-DSA-65', 'key' => $key];
         }
         return null;
+    }
+
+    private static function bigEndianBitLength(string $trimmed): int
+    {
+        $len = strlen($trimmed);
+        if ($len === 0) {
+            return 0;
+        }
+        $first = ord($trimmed[0]);
+        $topBits = 0;
+        while ($first > 0) {
+            $topBits++;
+            $first >>= 1;
+        }
+        return ($len - 1) * 8 + $topBits;
+    }
+
+    private static function isValidRfc3339(string $ts): bool
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/', $ts, $m)) {
+            return false;
+        }
+        $year = (int) $m[1];
+        $month = (int) $m[2];
+        $day = (int) $m[3];
+        $hour = (int) $m[4];
+        $minute = (int) $m[5];
+        $second = (int) $m[6];
+        if (!checkdate($month, $day, $year)) {
+            return false;
+        }
+        if ($hour > 23 || $minute > 59 || $second > 59) {
+            return false;
+        }
+        if (isset($m[8]) && $m[8] !== '') {
+            $offHour = (int) $m[9];
+            $offMin = (int) $m[10];
+            if ($offHour > 23 || $offMin > 59) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static function verifyKeySignature(string $alg, mixed $key, string $msg, string $sig): bool

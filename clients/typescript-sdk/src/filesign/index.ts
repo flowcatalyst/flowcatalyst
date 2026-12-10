@@ -8,6 +8,7 @@ export const HEADER_CONTENT_DIGEST = "Content-Digest";
 export const HEADER_SIGNATURE_MANIFEST = "X-FC-Signature-Manifest";
 export const MAX_ENVELOPE_BYTES = 256 * 1024;
 export const MAX_HEADER_MANIFEST_BYTES = 12 * 1024;
+export const MAX_SIGNATURES = 16;
 
 export const ALG_EDDSA = "EdDSA";
 export const ALG_RS256 = "RS256";
@@ -124,6 +125,31 @@ const ED25519_SIG_BYTES = 64;
 const KID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
 const SEG_RE = /^[A-Za-z0-9._-]+$/;
+const RFC3339_RE = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
+const MAX_ENVELOPE_B64URL_LEN = Math.ceil((MAX_ENVELOPE_BYTES * 4) / 3);
+
+function isValidRfc3339(ts: string): boolean {
+	const m = RFC3339_RE.exec(ts);
+	if (!m) return false;
+	const year = Number(m[1]);
+	const month = Number(m[2]);
+	const day = Number(m[3]);
+	const hour = Number(m[4]);
+	const minute = Number(m[5]);
+	const second = Number(m[6]);
+	if (month < 1 || month > 12) return false;
+	const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+	const maxDay =
+		month === 2 ? (isLeap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+	if (day < 1 || day > maxDay) return false;
+	if (hour > 23 || minute > 59 || second > 59) return false;
+	if (m[8] !== undefined) {
+		const offHour = Number(m[9]);
+		const offMin = Number(m[10]);
+		if (offHour > 23 || offMin > 59) return false;
+	}
+	return true;
+}
 
 function encodeB64Url(buf: Buffer | Uint8Array): string {
 	return Buffer.from(buf).toString("base64url");
@@ -232,12 +258,19 @@ function parseJwk(jwk: Record<string, unknown>): PublicKeyEntry | undefined {
 		if (raw.length !== ML_DSA_65_PUB_BYTES) {
 			throw new FileSignError("malformed", `invalid ML-DSA-65 key length for ${kid}`);
 		}
-		const key = crypto.createPublicKey({
-			key: Buffer.concat([ML_DSA_65_SPKI_PREFIX, raw]),
-			format: "der",
-			type: "spki",
-		});
-		return { kid, alg: ALG_ML_DSA_65, key };
+		try {
+			const key = crypto.createPublicKey({
+				key: Buffer.concat([ML_DSA_65_SPKI_PREFIX, raw]),
+				format: "der",
+				type: "spki",
+			});
+			return { kid, alg: ALG_ML_DSA_65, key };
+		} catch {
+			// Runtime/OpenSSL does not support ML-DSA-65 (e.g. Node <24 / OpenSSL <3.5).
+			// Skip the unsupported PQ key so classical verification works against a hybrid JWKS,
+			// while hybrid and pq policies still fail closed.
+			return undefined;
+		}
 	}
 
 	return undefined;
@@ -386,25 +419,39 @@ export async function verifyEnvelope(
 	if (env.version !== VERSION) {
 		throw new FileSignError("unsupported_version", `unsupported version ${String(env.version)}`);
 	}
-	if (!env.payloadCanonical || !Array.isArray(env.signatures) || env.signatures.length === 0) {
+	if (!env.payloadCanonical || typeof env.payloadCanonical !== "string" || !Array.isArray(env.signatures) || env.signatures.length === 0) {
 		throw new FileSignError("malformed", "missing payloadCanonical or signatures");
+	}
+	if (env.signatures.length > MAX_SIGNATURES) {
+		throw new FileSignError("malformed", `too many signatures (${env.signatures.length} > ${MAX_SIGNATURES})`);
 	}
 
 	const payloadBytes = decodeB64Url(env.payloadCanonical);
 	const signingInput = Buffer.concat([DOMAIN_PREFIX, payloadBytes]);
 
 	const verified: Array<{ alg: string; kid: string }> = [];
+	const seenKids = new Set<string>();
 	let hasClassical = false;
 	let hasPQ = false;
 
 	for (const entry of env.signatures) {
+		if (!entry || typeof entry !== "object") {
+			throw new FileSignError("malformed", "invalid signature entry");
+		}
 		const alg = entry.alg;
 		const kid = entry.kid;
 		if (alg !== ALG_EDDSA && alg !== ALG_RS256 && alg !== ALG_ML_DSA_65) {
 			throw new FileSignError("unsupported_alg", `unsupported alg ${String(alg)}`);
 		}
-		if (!KID_RE.test(kid)) {
+		if (typeof kid !== "string" || !KID_RE.test(kid)) {
 			throw new FileSignError("malformed", `invalid kid ${String(kid)}`);
+		}
+		if (seenKids.has(kid)) {
+			throw new FileSignError("malformed", `duplicate signature kid ${kid}`);
+		}
+		seenKids.add(kid);
+		if (typeof entry.sig !== "string") {
+			throw new FileSignError("malformed", "missing signature value");
 		}
 		const sigBytes = decodeB64Url(entry.sig);
 		if (alg === ALG_ML_DSA_65 && sigBytes.length !== ML_DSA_65_SIG_BYTES) {
@@ -450,8 +497,15 @@ export async function verifyEnvelope(
 	if (payload.version !== VERSION) {
 		throw new FileSignError("unsupported_version", `payload version mismatch`);
 	}
-	if (!payload.issuer || !payload.issuedAt || !Array.isArray(payload.files) || payload.files.length === 0) {
-		throw new FileSignError("malformed", "payload missing issuer, issuedAt, or files");
+	if (
+		typeof payload.issuer !== "string" ||
+		!payload.issuer ||
+		typeof payload.issuedAt !== "string" ||
+		!isValidRfc3339(payload.issuedAt) ||
+		!Array.isArray(payload.files) ||
+		payload.files.length === 0
+	) {
+		throw new FileSignError("malformed", "payload missing or invalid issuer, issuedAt, or files");
 	}
 
 	const seen = new Set<string>();
@@ -538,7 +592,14 @@ export function contentDigestHeader(sha256: Buffer, sha512: Buffer): string {
 }
 
 export function parseManifestHeader(headerValue: string): Buffer {
-	const raw = decodeB64Url(headerValue.trim());
+	const trimmed = headerValue.trim();
+	if (!trimmed) {
+		throw new FileSignError("malformed", "empty manifest header");
+	}
+	if (trimmed.length > MAX_ENVELOPE_B64URL_LEN) {
+		throw new FileSignError("envelope_too_large", "manifest header exceeds limit");
+	}
+	const raw = decodeB64Url(trimmed);
 	if (raw.length > MAX_ENVELOPE_BYTES) {
 		throw new FileSignError("envelope_too_large", "manifest header exceeds limit");
 	}
