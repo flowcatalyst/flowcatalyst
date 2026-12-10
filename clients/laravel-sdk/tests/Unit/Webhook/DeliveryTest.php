@@ -48,6 +48,36 @@ JSON;
         $this->assertSame('ord_1', $d->data['orderId']);
         $this->assertSame(129.95, $d->data['total']);
         $this->assertSame(2, $d->data['lines'][0]['quantity']);
+        $this->assertSame([], $d->contextData);
+    }
+
+    public function testContextData(): void
+    {
+        $body = '{"id":"j1","type":"t","attemptNumber":1,"data":{},"contextData":['
+            . '{"key":"sourceEventId","value":"legacy-42"},{"key":"tenant","value":"acme"},'
+            . '{"key":"sourceEventId","value":"legacy-43"},{"key":"empty","value":"","extra":1}]}';
+        $d = Delivery::fromJson($body);
+
+        $this->assertSame([
+            ['key' => 'sourceEventId', 'value' => 'legacy-42'],
+            ['key' => 'tenant', 'value' => 'acme'],
+            ['key' => 'sourceEventId', 'value' => 'legacy-43'],
+            ['key' => 'empty', 'value' => ''],
+        ], $d->contextData);
+        $this->assertSame('legacy-42', $d->contextValue('sourceEventId'));
+        $this->assertSame('', $d->contextValue('empty'));
+        $this->assertNull($d->contextValue('missing'));
+    }
+
+    public function testContextDataAbsentNullOrEmptyIsEmpty(): void
+    {
+        foreach (['', ',"contextData":null', ',"contextData":[]'] as $extra) {
+            $d = Delivery::fromJson('{"id":"j1","type":"t","attemptNumber":1' . $extra . '}');
+            $this->assertSame([], $d->contextData);
+            $this->assertNull($d->contextValue('sourceEventId'));
+        }
+        // Constructed without it (positional arguments of before): empty.
+        $this->assertSame([], (new Delivery('j1', 't', 1))->contextData);
     }
 
     public function testMinimalBody(): void
@@ -115,6 +145,13 @@ JSON;
             'attempt string' => ['{"id":"i","type":"t","attemptNumber":"1"}', DeliveryParseException::INVALID_FIELD, 'attemptNumber'],
             'bad time' => ['{"id":"i","type":"t","attemptNumber":1,"time":"yesterday"}', DeliveryParseException::INVALID_FIELD, 'time'],
             'non-string source' => ['{"id":"i","type":"t","attemptNumber":1,"source":7}', DeliveryParseException::INVALID_FIELD, 'source'],
+            'contextData object' => ['{"id":"i","type":"t","attemptNumber":1,"contextData":{"key":"a","value":"b"}}', DeliveryParseException::INVALID_FIELD, 'contextData'],
+            'contextData string' => ['{"id":"i","type":"t","attemptNumber":1,"contextData":"x"}', DeliveryParseException::INVALID_FIELD, 'contextData'],
+            'contextData string element' => ['{"id":"i","type":"t","attemptNumber":1,"contextData":["a"]}', DeliveryParseException::INVALID_FIELD, 'contextData'],
+            'contextData null element' => ['{"id":"i","type":"t","attemptNumber":1,"contextData":[null]}', DeliveryParseException::INVALID_FIELD, 'contextData'],
+            'contextData missing value' => ['{"id":"i","type":"t","attemptNumber":1,"contextData":[{"key":"a"}]}', DeliveryParseException::INVALID_FIELD, 'contextData'],
+            'contextData numeric value' => ['{"id":"i","type":"t","attemptNumber":1,"contextData":[{"key":"a","value":1}]}', DeliveryParseException::INVALID_FIELD, 'contextData'],
+            'contextData null key' => ['{"id":"i","type":"t","attemptNumber":1,"contextData":[{"key":null,"value":"b"}]}', DeliveryParseException::INVALID_FIELD, 'contextData'],
         ];
     }
 

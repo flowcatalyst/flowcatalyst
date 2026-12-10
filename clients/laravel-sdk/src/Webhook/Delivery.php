@@ -19,8 +19,8 @@ use Illuminate\Http\Request;
  * NOT for data-only subscriptions: those receive the bare event payload with no
  * envelope, so use $request->json()->all() for them.
  *
- * Absent and null optional members both read as null; unknown members are
- * ignored.
+ * Absent and null optional members both read as null (contextData as an empty
+ * list); unknown members are ignored.
  */
 final class Delivery
 {
@@ -32,6 +32,11 @@ final class Delivery
      * @param mixed $data The event payload, decoded with json_decode(..., true): JSON objects become
      *                    associative arrays (so an empty object {} is []), numbers become int/float.
      *                    null when absent. It is a string when the stored payload was not valid JSON.
+     * @param list<array{key: string, value: string}> $contextData The event's context data: the
+     *                    key/value entries its producer attached (for a dispatch job created directly,
+     *                    the job's metadata), in the order sent; a key may repeat. Empty when the
+     *                    envelope has none, including from a platform older than 2026-12-10. Look a
+     *                    key up with {@see self::contextValue()}.
      */
     public function __construct(
         public readonly string $id,
@@ -46,7 +51,20 @@ final class Delivery
         public readonly ?string $clientId = null,
         public readonly ?string $clientCode = null,
         public readonly mixed $data = null,
+        public readonly array $contextData = [],
     ) {}
+
+    /** The value of the first contextData entry named $key, or null when there is none. */
+    public function contextValue(string $key): ?string
+    {
+        foreach ($this->contextData as $entry) {
+            if ($entry['key'] === $key) {
+                return $entry['value'];
+            }
+        }
+
+        return null;
+    }
 
     /**
      * Parse the raw request body.
@@ -89,6 +107,7 @@ final class Delivery
             clientId: self::optionalString($m, 'clientId'),
             clientCode: self::optionalString($m, 'clientCode'),
             data: $m['data'] ?? null,
+            contextData: self::contextData($m),
         );
     }
 
@@ -128,6 +147,31 @@ final class Delivery
         }
 
         return $v;
+    }
+
+    /**
+     * @param array<string, mixed> $m
+     *
+     * @return list<array{key: string, value: string}>
+     */
+    private static function contextData(array $m): array
+    {
+        $v = $m['contextData'] ?? null;
+        if ($v === null) {
+            return [];
+        }
+        if (!is_array($v) || !array_is_list($v)) {
+            throw DeliveryParseException::invalidField('contextData', 'a list of {key, value} objects');
+        }
+        $out = [];
+        foreach ($v as $entry) {
+            if (!is_array($entry) || !is_string($entry['key'] ?? null) || !is_string($entry['value'] ?? null)) {
+                throw DeliveryParseException::invalidField('contextData', 'a list of objects with a string key and value');
+            }
+            $out[] = ['key' => $entry['key'], 'value' => $entry['value']];
+        }
+
+        return $out;
     }
 
     /** @param array<string, mixed> $m */

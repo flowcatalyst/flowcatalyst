@@ -1254,7 +1254,7 @@ public function handleWebhook(Request $request)
 
 A delivery body is an envelope (`id`, `type`, `attemptNumber`, optional `time`,
 `source`, `subject`, `correlationId`, `messageGroup`, `clientId`, `clientCode`,
-`dataContentType`) around the event payload in `data`. `Delivery` parses it
+`dataContentType`, `contextData`) around the event payload in `data`. `Delivery` parses it
 after the signature check:
 
 ```php
@@ -1271,7 +1271,15 @@ $delivery->id;            // idempotency key: identical on every retry
 $delivery->attemptNumber; // >= 1
 $delivery->type;          // event type code
 $delivery->data;          // payload, json_decode(..., true): objects are associative arrays
+$delivery->contextData;   // [['key' => 'sourceEventId', 'value' => '...'], ...], [] when none
+$delivery->contextValue('sourceEventId'); // the first entry's value, or null
 ```
+
+`contextData` is the event's context data, the key/value entries its producer
+attached (for a dispatch job created directly, the job's metadata), in the order
+sent; a key may repeat. It is `[]` when the envelope has none, and from a
+platform older than 2026-12-10. A `contextData` that is not a list of objects with
+a string `key` and `value` throws `DeliveryParseException` (`INVALID_FIELD`).
 
 Absent and `null` optional members both read as `null`; unknown members are
 ignored. `data` is a string when the stored payload was not valid JSON, and an
