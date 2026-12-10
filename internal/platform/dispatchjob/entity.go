@@ -17,6 +17,7 @@ package dispatchjob
 import (
 	"encoding/json"
 	"time"
+	"unicode/utf8"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/payloadstore"
@@ -118,6 +119,24 @@ func ParseErrorType(s string) (ErrorType, bool) {
 type Metadata struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+}
+
+// Limits on a job's metadata and on an event's context data, which fan-out
+// copies onto every job the event raises and the delivery envelope carries as
+// contextData: at most MaxMetadataEntries entries, each key at most
+// MaxMetadataKeyLen characters and each value at most MaxMetadataValueLen.
+// A function's dispatch and event ingest (owner ruling 2026-12-10) both hold
+// them.
+const (
+	MaxMetadataEntries  = 50
+	MaxMetadataKeyLen   = 100
+	MaxMetadataValueLen = 1000
+)
+
+// MetadataEntryTooLong reports whether key or value is over its limit,
+// counted in characters (Unicode code points).
+func MetadataEntryTooLong(key, value string) bool {
+	return utf8.RuneCountInString(key) > MaxMetadataKeyLen || utf8.RuneCountInString(value) > MaxMetadataValueLen
 }
 
 // Attempt records one delivery attempt against a job. Stored in

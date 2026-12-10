@@ -345,7 +345,7 @@ func TestDispatch_FieldValidation(t *testing.T) {
 		"reserved upper":    {abi.Dispatch{Metadata: []abi.KV{{Key: "FN.x", Value: "forged"}}}, `{}`, "DISPATCH_METADATA_RESERVED"},
 		"empty key":         {abi.Dispatch{Metadata: []abi.KV{{Key: " ", Value: "v"}}}, `{}`, "DISPATCH_METADATA_INVALID"},
 		"duplicate key":     {abi.Dispatch{Metadata: []abi.KV{{Key: "a", Value: "1"}, {Key: "a", Value: "2"}}}, `{}`, "DISPATCH_METADATA_INVALID"},
-		"too many":          {abi.Dispatch{Metadata: manyKV(maxDispatchMetadata + 1)}, `{}`, "DISPATCH_METADATA_TOO_MANY"},
+		"too many":          {abi.Dispatch{Metadata: manyKV(dispatchjob.MaxMetadataEntries + 1)}, `{}`, "DISPATCH_METADATA_TOO_MANY"},
 		"long correlation":  {abi.Dispatch{CorrelationID: strings.Repeat("c", 101)}, `{}`, "DISPATCH_CORRELATION_TOO_LONG"},
 	} {
 		_, err := f.call(anchorCtx(), f.req(c.d, c.payload))

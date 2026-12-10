@@ -545,6 +545,23 @@ rest of the batch lands. No SDK sends `time` yet: the Go, TypeScript, Laravel, J
 Rust outbox payloads carry no time member (the Go SDK's comment says "the platform
 stamps it at ingest"); the Python SDK has no outbox.
 
+**Event context data** (`POST /api/events`, `POST /api/events/batch`,
+`/bff/events/batch`; owner ruling 2026-12-10). An event's `contextData` holds
+the limits of a dispatch job's metadata, because fan-out copies it onto every
+job the event raises and the delivery envelope carries it: at most 50 entries,
+each `key` at most 100 characters and each `value` at most 1000 (characters
+are Unicode code points; `dispatchjob.MaxMetadataEntries`,
+`MaxMetadataKeyLen`, `MaxMetadataValueLen`, the limits a function's
+`dispatch` metadata already held). A key may repeat, and an empty key or value
+is not refused. Over a limit: the singular route answers `400 VALIDATION`
+(`contextData has 51 entries; at most 50 are allowed`, or `contextData[i]: a
+key may have at most 100 characters and a value at most 1000`) and stores
+nothing; a batch item answers `BAD_REQUEST` with the same message in its own
+slot and the rest of the batch lands, so the outbox processor marks that row
+terminal (`BAD_REQUEST`) like any other refused item. A function's
+`event.emit` carries no context data. Before 2026-12-10 there was no limit
+beyond the request-size caps.
+
 **Event source** (both event routes): an absent, `null` or blank `source` is
 stored as the trimmed type's `{application}:{subdomain}`, its first two `:`
 segments (`orders:sales:order:created` → `orders:sales`), or the first alone
@@ -1019,9 +1036,10 @@ this endpoint; it never sees the real webhook). The request:
   `[]`) when the job has none. A `dataOnly` delivery does not carry it (its
   body is the raw payload). It is built in one place
   (`buildPayloadWithGroup`), so the first attempt, retries, the stream path
-  (`StreamPayload.metadata`) and the console's request preview agree. No
-  limit of its own: it is bounded by the event and job request-size caps. A
-  receiver treats an absent `contextData` (a platform before 2026-12-10) as
+  (`StreamPayload.metadata`) and the console's request preview agree. An
+  event's context data is capped at ingest (50 entries, keys of 100
+  characters, values of 1000; "Event context data" above), the limits a job's
+  metadata from a function's dispatch holds. A receiver treats an absent `contextData` (a platform before 2026-12-10) as
   empty.
 
 Client-identifier resolution is cached in memory

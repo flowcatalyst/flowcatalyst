@@ -23,12 +23,10 @@ import (
 )
 
 // Limits on what a function may put on a job. A job is a message, not a
-// transfer.
+// transfer. Its metadata holds the limits every job's metadata and every
+// event's context data hold (dispatchjob.MaxMetadataEntries and the rest).
 const (
 	maxDispatchPayloadBytes = 256 << 10
-	maxDispatchMetadata     = 50
-	maxMetadataKeyLen       = 100
-	maxMetadataValueLen     = 1000
 	maxCorrelationIDLen     = 100
 	// reservedMetadataPrefix is the platform's: every function-created job
 	// carries fn.* provenance entries the guest cannot forge or shadow.
@@ -397,8 +395,9 @@ func (s *State) targetProblem(ctx context.Context, target *function.Function, pa
 // jobMetadata validates the guest's entries and appends the platform's fn.*
 // provenance, which the guest cannot supply.
 func jobMetadata(in []abi.KV, fn *function.Function, req fncontrol.DispatchRequest) ([]dispatchjob.Metadata, error) {
-	if len(in) > maxDispatchMetadata {
-		return nil, usecase.Validation("DISPATCH_METADATA_TOO_MANY", "metadata is over 50 entries")
+	if len(in) > dispatchjob.MaxMetadataEntries {
+		return nil, usecase.Validation("DISPATCH_METADATA_TOO_MANY",
+			"metadata is over "+strconv.Itoa(dispatchjob.MaxMetadataEntries)+" entries")
 	}
 	out := make([]dispatchjob.Metadata, 0, len(in)+3)
 	seen := map[string]bool{}
@@ -407,8 +406,10 @@ func jobMetadata(in []abi.KV, fn *function.Function, req fncontrol.DispatchReque
 		switch {
 		case k == "":
 			return nil, usecase.Validation("DISPATCH_METADATA_INVALID", "a metadata key is empty")
-		case len(k) > maxMetadataKeyLen || len(kv.Value) > maxMetadataValueLen:
-			return nil, usecase.Validation("DISPATCH_METADATA_INVALID", "metadata key "+k+": key over 100 or value over 1000 characters")
+		case dispatchjob.MetadataEntryTooLong(k, kv.Value):
+			return nil, usecase.Validation("DISPATCH_METADATA_INVALID", "metadata key "+k+": key over "+
+				strconv.Itoa(dispatchjob.MaxMetadataKeyLen)+" or value over "+
+				strconv.Itoa(dispatchjob.MaxMetadataValueLen)+" characters")
 		case strings.HasPrefix(strings.ToLower(k), reservedMetadataPrefix):
 			return nil, usecase.Validation("DISPATCH_METADATA_RESERVED", "metadata keys starting with "+reservedMetadataPrefix+" are the platform's")
 		case seen[k]:

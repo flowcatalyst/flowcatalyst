@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/event"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
@@ -125,6 +127,9 @@ func (s *State) create(ctx context.Context, in *apicommon.In[CreateEventRequest]
 	// subdomain (F14, eventSource).
 	if req.Source = eventSource(req.Source, req.EventType); req.Source == "" {
 		return nil, httperror.BadRequest("VALIDATION", "source is required")
+	}
+	if msg := contextDataProblem(req.ContextData); msg != "" {
+		return nil, httperror.BadRequest("VALIDATION", msg)
 	}
 
 	// Application confinement: an application-scoped caller may only ingest
@@ -407,6 +412,25 @@ func validateBatchItem(it *BatchEventItem) string {
 	}
 	if len(it.Data) == 0 || string(it.Data) == "null" {
 		return "data is required"
+	}
+	return contextDataProblem(it.Context)
+}
+
+// contextDataProblem refuses an event's context data over the limits a job's
+// metadata holds (owner ruling 2026-12-10): fan-out copies it onto every job
+// the event raises and the delivery envelope carries it as contextData. ""
+// when it is within them.
+func contextDataProblem(entries []ContextEntryDTO) string {
+	if len(entries) > dispatchjob.MaxMetadataEntries {
+		return "contextData has " + strconv.Itoa(len(entries)) + " entries; at most " +
+			strconv.Itoa(dispatchjob.MaxMetadataEntries) + " are allowed"
+	}
+	for i, c := range entries {
+		if dispatchjob.MetadataEntryTooLong(c.Key, c.Value) {
+			return "contextData[" + strconv.Itoa(i) + "]: a key may have at most " +
+				strconv.Itoa(dispatchjob.MaxMetadataKeyLen) + " characters and a value at most " +
+				strconv.Itoa(dispatchjob.MaxMetadataValueLen)
+		}
 	}
 	return ""
 }

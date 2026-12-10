@@ -26,8 +26,13 @@ flowchart LR
   permission, that `type`, `source` and `data` are present, that an
   application-scoped credential only publishes types belonging to its own
   application (`<application-code>:` prefix) and that the caller has
-  access to the client, and that the data is no larger than the largest
-  payload (see [Payloads](#payloads)). An event whose type is not registered is still
+  access to the client, that the data is no larger than the largest
+  payload (see [Payloads](#payloads)), and, since 2026-12-10, that its context
+  data has at most 50 entries, each key at most 100 characters and each value
+  at most 1000 (the limits of a function's dispatch metadata; the context data
+  reaches every subscriber in the delivery envelope). An event over them is
+  refused: `400 VALIDATION` on the single route, a `BAD_REQUEST` result for
+  that item in a batch, whose other items are stored. An event whose type is not registered is still
   stored as a fact; it simply matches no subscription, so nothing is
   delivered for it.
 - **The outbox** decouples ingestion from processing: accepting an event
