@@ -597,6 +597,7 @@ final class Reconciler {
       String line = "ingestion " + ingestion.id() + " version " + ingestion.version() + " failed to start" + (e instanceof UnsupportedIngestionException ? ": " + reason : "");
       failures.failed(ingestion.id() + ":start", line, e instanceof UnsupportedIngestionException ? null : e);
       removeRoute(ingestion.id());
+      Kamelets.forget(camel, ingestion.id());
       return new RouteState(ingestion.id(), ingestion.version(), RouteState.Status.FAILED, reason);
     }
   }
@@ -746,6 +747,8 @@ final class Reconciler {
       // The endpoint was built for this route alone: let go of its connections and clients.
       camel.removeEndpoint(source);
       ServiceHelper.stopAndShutdownService(source);
+      Kamelets.clearEndpointProperties(source);
+      Kamelets.forget(camel, ingestionId);
       LOG.info("stopped ingestion {}", ingestionId);
       return clean;
     } catch (Exception e) {

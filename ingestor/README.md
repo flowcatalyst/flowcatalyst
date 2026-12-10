@@ -83,7 +83,9 @@ failures and test answers are dropped with an error log line, so reporting goes 
 ## Kinds
 
 Built in: `http`, `sftp`, `s3`, `sqs`, `rabbitmq`, `database-poll`, `api-poll`. Added by extensions: any
-other kind (the `generator` example is in `ingestor-extensions/generator`). `camel-route` is a kind the
+other kind — either a Java extension (the `generator` example is in `ingestor-extensions/generator`) or a
+standalone Apache Camel 4.24 source Kamelet (`kamelet-<name>`, see [docs/kamelets.md](docs/kamelets.md)
+and `examples/kamelet-example`). `camel-route` is a kind the
 runtime reports only when `INGEST_CAMEL_ROUTES_ENABLED=true`; the platform then requires
 `platform:ingestion:ingestion:route` of whoever writes one, a permission only anchor users can hold, because a
 route runs with the runtime's own network, identity and environment. See [docs/camel-routes.md](docs/camel-routes.md).
@@ -167,6 +169,7 @@ one.
 | `api-poll` with a `cursor` | the request: `<url>?<param>=<cursor sent>` | no key without a cursor (every poll asks the same address) |
 | `http` | the caller's `Idempotency-Key` request header | no key: a request sent again makes its jobs again |
 | an extension kind | what the extension gives (`PayloadIdentity`, see [docs/extensions.md](docs/extensions.md)) | no key |
+| a Kamelet kind (`kamelet-*`) | `flowcatalyst.io/payload-identity` annotation (or built-in header rule for `kafka-source`, `smb-source`, `debezium-postgresql-source`) | no key |
 | `camel-route` | the exchange property `ingestPayloadIdentity`, if a step sets it | no key |
 
 Consequences to know: the platform keeps a key for 7 days, so a `status`-track row set back to pending within
@@ -207,9 +210,10 @@ Every value is a key in `config/application.yaml` and an environment variable na
 | `FLOWCATALYST_CLIENT_SECRET` | `flowcatalyst.client-secret` | | its secret. **Required**; or `config/secrets.local.yaml` (never committed) |
 | `FLOWCATALYST_APPLICATION` | `flowcatalyst.application` | `ingestor` | names the account's application to the client library; the runtime API does not use it |
 | `INGEST_RUNTIME_ID` | `ingest.runtime-id` | `runtime-<hostname>` | names this runtime; two running runtimes must never share one. `[A-Za-z0-9._:-]`, at most 100. A second live process under the same id is refused by the platform (`409 RUNTIME_ID_IN_USE`): it renews no lease, logs an ERROR every round, fails readiness, and keeps polling until the other is gone |
-| `INGEST_EXTENSIONS_DIR` | `ingest.extensions-dir` | unset | a directory of extension jars, loaded at start in addition to those on the class path |
-| `INGEST_EXTENSIONS_MANIFEST` | `ingest.extensions-manifest` | unset | `s3://<bucket>/<key>` of a manifest pinning the extension jars (same bucket, SHA-256 checked) to load at start; exclusive with jars in `INGEST_EXTENSIONS_DIR`. See [docs/extensions.md](docs/extensions.md) |
+| `INGEST_EXTENSIONS_DIR` | `ingest.extensions-dir` | unset | a directory of extension jars and/or standalone `*.kamelet.yaml` source Kamelets, loaded at start in addition to those on the class path |
+| `INGEST_EXTENSIONS_MANIFEST` | `ingest.extensions-manifest` | unset | `s3://<bucket>/<key>` of a manifest pinning extension jars and/or `*.kamelet.yaml` files (same bucket, SHA-256 checked) to load at start; exclusive with files in `INGEST_EXTENSIONS_DIR`. See [docs/extensions.md](docs/extensions.md) and [docs/kamelets.md](docs/kamelets.md) |
 | `INGEST_CAMEL_ROUTES_ENABLED` | `ingest.camel-routes-enabled` | `false` | report and run the `camel-route` kind |
+| `INGEST_KAMELETS_REQUIRED_PERMISSION` | `ingest.kamelets-required-permission` | unset | optional default platform permission required to create or change Kamelet source ingestions (unset: same RBAC as Java extensions; individual Kamelets can override via `flowcatalyst.io/required-permission`) |
 | `INGEST_POLL_INTERVAL` | `ingest.poll-interval` | `PT1M` | how often to poll and report. The platform's lease is 3 minutes |
 | `INGEST_FUNCTIONS_ENABLED` | `ingest.functions-enabled` | `true` | host JVM functions (docs/jvm-functions-in-ingestor.md): fetch the pool's desired state from the platform's function control plane, load the `jvm` versions in it and serve `/fn/{address}[@{alias}\|@v{n}]/{path}` on this server. The runtime's service account must also hold `platform:function-runner`. The server's `HTTP_MAX_BODY_BYTES` (default 5 MiB, framework 0.1.5) caps every function's request body. An `auth: "platform"` endpoint answers only callers that reach the function's client (anchor callers always; `403 FORBIDDEN` otherwise, before the body is read) unless its `function.json` entry declares `"reach": "any"` |
 | `INGEST_FUNCTIONS_POOL` | `ingest.functions-pool` | `default` | the function pool this process serves (the `pool` of its desired-state request) |

@@ -101,6 +101,15 @@
       <groupId>org.apache.camel</groupId>
       <artifactId>camel-log</artifactId>
     </dependency>
+    <!-- Standalone Kamelet source support and Camel 4.24 default JSON data-type transformation. -->
+    <dependency>
+      <groupId>org.apache.camel</groupId>
+      <artifactId>camel-kamelet</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.camel</groupId>
+      <artifactId>camel-jackson3</artifactId>
+    </dependency>
     <!-- The rabbitmq source: the plain client, consumed by RabbitMqEndpoint. Camel's own component needs Spring. -->
     <dependency>
       <groupId>com.rabbitmq</groupId>

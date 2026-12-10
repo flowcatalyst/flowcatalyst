@@ -17,8 +17,11 @@ source:
 ```
 
 Write an extension when a source needs Java: a vendor's API with state of its own (a feed token, a call per
-asset), a client's SDK, a protocol. For something a few Camel steps can do, a [Camel route](camel-routes.md)
-is lighter. The worked example is `ingestor-extensions/generator`, which makes up records on a schedule.
+asset), a client's SDK, a protocol. When an Apache Camel 4.24 source Kamelet already covers the protocol
+(Kafka, Debezium PostgreSQL CDC, SMB, SOAP, etc.), you can deploy a standalone `.kamelet.yaml` or a
+Kamelet bundle JAR through the exact same `INGEST_EXTENSIONS_DIR` / `INGEST_EXTENSIONS_MANIFEST` path
+without writing Java — see [Kamelet source kinds](kamelets.md). For something a few Camel steps can do,
+a [Camel route](camel-routes.md) is lighter. The worked example is `ingestor-extensions/generator`, which makes up records on a schedule.
 
 ## How the runtime gets it
 

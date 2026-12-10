@@ -150,22 +150,24 @@ final class ExtensionManifest {
   }
 
   /**
-   * Downloads the listed jars, each checked against its SHA-256 while it streams, into a fresh
-   * directory only this process can read; the directory is removed when the process ends.
+   * Downloads the listed artifacts (extension jars and standalone {@code .kamelet.yaml} files),
+   * each checked against its SHA-256 while it streams, into a fresh directory only this process can
+   * read; the directory is removed when the process ends.
    *
-   * @return the jars, in manifest order, each named {@code <name>.jar}
-   * @throws IllegalStateException when a jar is missing, cannot be read, or does not match its hash
+   * @return the files, in manifest order, each named {@code <name>.jar} or {@code <name>.kamelet.yaml}
+   * @throws IllegalStateException when a file is missing, cannot be read, or does not match its hash
    */
   List<Path> download(ExtensionObjects objects) {
     Path directory = privateDirectory();
     Runtime.getRuntime().addShutdownHook(new Thread(() -> remove(directory), "extensions-cleanup"));
-    List<Path> jars = new ArrayList<>();
+    List<Path> downloaded = new ArrayList<>();
     for (Entry entry : entries) {
-      Path jar = directory.resolve(entry.name() + ".jar");
+      String suffix = entry.key().endsWith(Extensions.KAMELET_SUFFIX) ? Extensions.KAMELET_SUFFIX : ".jar";
+      Path file = directory.resolve(entry.name() + suffix);
       String actual;
       try (InputStream raw = objects.open(bucket, entry.key());
           DigestInputStream in = new DigestInputStream(raw, MessageDigest.getInstance("SHA-256"))) {
-        Files.copy(in, jar);
+        Files.copy(in, file);
         actual = HexFormat.of().formatHex(in.getMessageDigest().digest());
       } catch (IOException e) {
         throw new IllegalStateException("the extension " + entry.name() + " (s3://" + bucket + "/" + entry.key() + ", listed by " + location + ") cannot be fetched: " + e.getMessage(), e);
@@ -174,13 +176,13 @@ final class ExtensionManifest {
       }
       if (!actual.equals(entry.sha256())) {
         throw new IllegalStateException(
-            "the extension " + entry.name() + ".jar (s3://" + bucket + "/" + entry.key() + ", listed by " + location + ") does not match the manifest: expected sha256 "
+            "the extension " + entry.name() + suffix + " (s3://" + bucket + "/" + entry.key() + ", listed by " + location + ") does not match the manifest: expected sha256 "
                 + entry.sha256() + ", got " + actual);
       }
       LOG.info("extensions: {} {} sha256 {} from {} (source commit {})", entry.name(), entry.version(), actual.substring(0, 12), location, source);
-      jars.add(jar);
+      downloaded.add(file);
     }
-    return List.copyOf(jars);
+    return List.copyOf(downloaded);
   }
 
   private static Path privateDirectory() {

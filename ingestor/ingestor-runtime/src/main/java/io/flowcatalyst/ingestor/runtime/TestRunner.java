@@ -90,7 +90,7 @@ final class TestRunner implements Function<TestRequest, ConnectionTest> {
     List<String> steps = new ArrayList<>();
     IngestExtension.Tested tested;
     try {
-      tested = extensions.test(camel, ingestion, custom, secrets, http, tests.incrementAndGet(), steps);
+      tested = extensions.test(camel, ingestion, custom, secrets, http, tests.incrementAndGet(), steps, guard);
     } catch (UnsupportedIngestionException e) {
       return result(id, ConnectionTest.Outcome.FAILED, List.of(ExchangeCounters.clean(e.getMessage()) + "."), null, null);
     } catch (InterruptedException e) {
@@ -100,7 +100,8 @@ final class TestRunner implements Function<TestRequest, ConnectionTest> {
       return failed(id, steps, e);
     }
     if (tested == null) {
-      return result(id, ConnectionTest.Outcome.NOT_SUPPORTED, List.of("The " + custom.type() + " source offers no test."), null, null);
+      List<String> out = steps.isEmpty() ? List.of("The " + custom.type() + " source offers no test.") : List.copyOf(steps);
+      return result(id, ConnectionTest.Outcome.NOT_SUPPORTED, out, null, null);
     }
     return result(id, tested.outcome(), steps, tested.records(), null);
   }

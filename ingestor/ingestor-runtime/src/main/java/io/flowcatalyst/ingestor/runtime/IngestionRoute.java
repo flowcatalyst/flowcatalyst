@@ -38,6 +38,7 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
 import org.apache.camel.Expression;
+import org.apache.camel.Route;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.component.aws2.s3.AWS2S3Constants;
 import org.apache.camel.component.aws2.s3.AWS2S3Endpoint;
@@ -49,6 +50,7 @@ import org.apache.camel.component.file.GenericFileEndpoint;
 import org.apache.camel.component.file.GenericFileOperationFailedException;
 import org.apache.camel.component.file.remote.RemoteFileOperations;
 import org.apache.camel.component.file.remote.SftpEndpoint;
+import org.apache.camel.component.kamelet.KameletEndpoint;
 import org.apache.camel.model.TryDefinition;
 import org.apache.camel.support.DefaultExchange;
 import org.apache.camel.support.PluginHelper;
@@ -361,6 +363,13 @@ final class IngestionRoute extends RouteBuilder {
       String tail = source.getEndpointUri();
       String yaml = CamelRoutes.prepare(route, ingestion.id() + SOURCE_ROUTE, tail, failures(tail));
       PluginHelper.getRoutesLoader(context).loadRoutes(ResourceHelper.fromString("ingestion-" + ingestion.id() + ".yaml", yaml));
+    }
+    if (source instanceof KameletEndpoint && polls != null) {
+      Route sourceRoute = context.getRoute(Kamelets.routeId(ingestion.id()));
+      if (sourceRoute != null && sourceRoute.getEndpoint() instanceof ScheduledPollEndpoint polled) {
+        polled.setPollStrategy(polls);
+        polled.setExceptionHandler(polls);
+      }
     }
   }
 
@@ -1044,8 +1053,38 @@ final class IngestionRoute extends RouteBuilder {
         String queue = exchange.getFromEndpoint() instanceof Sqs2Endpoint endpoint ? endpoint.getConfiguration().getQueueUrl() : null;
         yield id == null ? null : (queue == null ? sqs.region() + "/" + sqs.queue() : queue) + "|" + id;
       }
-      default -> null;
+      default -> evaluatePayloadIdentity(exchange);
     };
+  }
+
+  private @Nullable String evaluatePayloadIdentity(Exchange exchange) {
+    String expr = endpoints.payloadIdentityExpression(ingestion);
+    if (expr == null || expr.isBlank()) {
+      return null;
+    }
+    try {
+      String evaluated =
+          exchange.getContext().resolveLanguage("simple").createExpression(expr).evaluate(exchange, String.class);
+      if (evaluated == null || evaluated.isBlank()) {
+        return null;
+      }
+      // Require at least one alphanumeric character so missing headers ("||" / "@|") never produce a colliding key.
+      boolean meaningful = false;
+      for (int i = 0; i < evaluated.length(); i++) {
+        if (Character.isLetterOrDigit(evaluated.charAt(i))) {
+          meaningful = true;
+          break;
+        }
+      }
+      if (!meaningful) {
+        return null;
+      }
+      exchange.setProperty(IDENTITY, evaluated);
+      return evaluated;
+    } catch (RuntimeException e) {
+      LOG.debug("ingestion {}: payload identity expression '{}' failed: {}", ingestion.id(), expr, e.getMessage());
+      return null;
+    }
   }
 
   /**

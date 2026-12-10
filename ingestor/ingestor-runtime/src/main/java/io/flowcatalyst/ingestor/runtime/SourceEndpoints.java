@@ -3,6 +3,7 @@ package io.flowcatalyst.ingestor.runtime;
 import io.flowcatalyst.ingestor.contract.Ingestion;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Endpoint;
+import org.jspecify.annotations.Nullable;
 
 /** Turns an ingestion's source into the Camel endpoint its route consumes from. */
 public interface SourceEndpoints {
@@ -26,5 +27,17 @@ public interface SourceEndpoints {
    */
   default Runnable guard(Ingestion ingestion) {
     return () -> {};
+  }
+
+  /**
+   * Optional Camel Simple expression producing {@code ingestPayloadIdentity} for an exchange from
+   * this ingestion's source (for example, from a Kamelet's {@code flowcatalyst.io/payload-identity}
+   * annotation).
+   *
+   * @param ingestion the ingestion
+   * @return the Simple expression, or null when none applies
+   */
+  default @Nullable String payloadIdentityExpression(Ingestion ingestion) {
+    return null;
   }
 }

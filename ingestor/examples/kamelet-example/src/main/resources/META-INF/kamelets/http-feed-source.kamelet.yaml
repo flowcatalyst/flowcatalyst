@@ -1,0 +1,57 @@
+apiVersion: camel.apache.org/v1
+kind: Kamelet
+metadata:
+  name: http-feed-source
+  labels:
+    camel.apache.org/kamelet.type: "source"
+  annotations:
+    camel.apache.org/provider: "FlowCatalyst Example"
+    flowcatalyst.io/payload-identity: "http-feed|${header.ETag}"
+spec:
+  definition:
+    title: "HTTP Feed Source"
+    description: |-
+      Polls an authenticated HTTP JSON feed on a fixed interval and emits the response body.
+
+      Demonstrates platform config binding, client-scoped secret injection (`format: password`),
+      and optional deterministic idempotency via `flowcatalyst.io/payload-identity`.
+    required:
+      - feedUrl
+      - apiKey
+    properties:
+      feedUrl:
+        title: Feed URL
+        description: Full HTTPS URL of the JSON feed to poll.
+        type: string
+      apiKey:
+        title: API Key
+        description: Name of the client secret holding the bearer token sent in Authorization.
+        type: string
+        format: password
+        x-descriptors:
+          - urn:camel:group:credentials
+      periodMs:
+        title: Poll Period (ms)
+        description: Delay between polls in milliseconds.
+        type: integer
+        minimum: 1000
+        default: 60000
+  dependencies:
+    - "camel:timer"
+    - "camel:http"
+    - "camel:kamelet"
+  template:
+    from:
+      uri: "timer:http-feed"
+      parameters:
+        period: "{{periodMs}}"
+      steps:
+        - setHeader:
+            name: "Authorization"
+            expression:
+              constant:
+                expression: "Bearer {{apiKey}}"
+        - to:
+            uri: "{{feedUrl}}"
+        - to:
+            uri: "kamelet:sink"

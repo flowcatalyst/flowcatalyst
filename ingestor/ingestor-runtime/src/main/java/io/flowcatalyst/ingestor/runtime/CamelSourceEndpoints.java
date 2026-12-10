@@ -157,6 +157,15 @@ final class CamelSourceEndpoints implements SourceEndpoints {
   }
 
   @Override
+  public @Nullable String payloadIdentityExpression(Ingestion ingestion) {
+    if (ingestion.source() instanceof Source.Custom custom) {
+      KameletDefinition def = extensions.kamelet(custom.type());
+      return def == null ? null : def.payloadIdentityExpression();
+    }
+    return null;
+  }
+
+  @Override
   public Endpoint endpoint(CamelContext camel, Ingestion ingestion) {
     return switch (ingestion.source()) {
       case Source.Http _ -> camel.getEndpoint(HttpIngest.endpoint(ingestion));
@@ -167,7 +176,7 @@ final class CamelSourceEndpoints implements SourceEndpoints {
       case Source.DatabasePoll poll -> databasePoll(camel, ingestion, poll);
       case Source.ApiPoll api -> apiPoll(camel, ingestion, api);
       case Source.Custom custom when custom.type().equals(CamelRoutes.TYPE) -> camelRoute(camel, ingestion);
-      case Source.Custom custom -> extensions.endpoint(camel, ingestion, custom, secrets, state, http);
+      case Source.Custom custom -> extensions.endpoint(camel, ingestion, custom, secrets, state, http, guard);
     };
   }
 

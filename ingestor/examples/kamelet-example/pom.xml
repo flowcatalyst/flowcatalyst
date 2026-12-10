@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.flowcatalyst.examples</groupId>
+  <artifactId>kamelet-example</artifactId>
+  <version>0.1.0</version>
+  <name>kamelet-example</name>
+  <description>A Kamelet source bundle JAR for the FlowCatalyst ingestor runtime (docs/kamelets.md). Not part of the ingestor build.</description>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Must match the runtime's ExtensionApi.MAJOR (1). -->
+    <ingestor.extension-api>1</ingestor.extension-api>
+    <camel.version>4.24.0</camel.version>
+  </properties>
+
+  <!--
+    Add any extra Apache Camel components your Kamelet uses here (e.g. camel-kafka, camel-smb,
+    camel-debezium-postgres) and shade them into the bundle JAR with maven-shade-plugin (excluding
+    camel-core-engine / camel-kamelet / slf4j-api which the runtime already provides).
+
+    The example Kamelet in src/main/resources/META-INF/kamelets/ uses only timer and http, which
+    are already in ingestor-runtime, so no extra dependencies are needed here.
+  -->
+
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.5.1</version>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Ingestor-Extension-Api>${ingestor.extension-api}</Ingestor-Extension-Api>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

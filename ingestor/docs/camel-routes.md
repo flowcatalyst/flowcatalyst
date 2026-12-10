@@ -8,7 +8,9 @@ not use.
 
 Prefer a built-in kind when one fits. They keep a payload until its jobs exist (a file moved to `.done/`
 only then, a message acknowledged only then), put unreadable ones aside, keep watermarks and cursors, and
-read the ingestion's secrets for its client. A route does what its own steps say and nothing more.
+read the ingestion's secrets for its client. If you want a reusable, form-driven connector for an
+enterprise protocol (Kafka, Debezium CDC, SMB, SOAP, etc.) with platform config and client secret
+injection, deploy an Apache Camel 4.24 [Kamelet source kind](kamelets.md) instead. A route does what its own steps say and nothing more.
 
 ## Switching it on
 

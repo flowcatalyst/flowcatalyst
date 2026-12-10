@@ -93,6 +93,11 @@ public final class RuntimeModule {
           .withDefault(false)
           .describedAs("Whether the runtime reports the camel-route kind and runs its ingestions. A route runs with this runtime's network, identity and environment.");
 
+  /** Optional platform permission required to author Kamelet source ingestions. */
+  public static final Setting<String> KAMELETS_REQUIRED_PERMISSION =
+      Setting.string("ingest.kamelets-required-permission")
+          .describedAs("Optional platform permission required to create or change Kamelet source ingestions (unset: same as Java extensions).");
+
   /** Whether this process hosts JVM functions. */
   public static final Setting<Boolean> FUNCTIONS_ENABLED =
       Setting.bool("ingest.functions-enabled")
@@ -244,6 +249,7 @@ public final class RuntimeModule {
     d.declare(EXTENSIONS_DIR);
     d.declare(EXTENSIONS_MANIFEST);
     d.declare(CAMEL_ROUTES_ENABLED);
+    d.declare(KAMELETS_REQUIRED_PERMISSION);
     d.declare(FUNCTIONS_ENABLED);
     d.declare(FUNCTIONS_POOL);
     d.declare(FUNCTIONS_DB_MAX_POOLS);
@@ -398,14 +404,16 @@ public final class RuntimeModule {
     // Loaded now, so that an extension that cannot be carried stops the runtime from starting.
     Path directory = config.find(EXTENSIONS_DIR).map(Path::of).orElse(null);
     Optional<String> manifest = config.find(EXTENSIONS_MANIFEST);
+    String kameletPermission = config.find(KAMELETS_REQUIRED_PERMISSION).map(String::strip).filter(s -> !s.isEmpty()).orElse(null);
     Extensions extensions =
         manifest.isEmpty()
-            ? Extensions.load(directory, config.get(CAMEL_ROUTES_ENABLED))
+            ? Extensions.load(directory, config.get(CAMEL_ROUTES_ENABLED), kameletPermission)
             : Extensions.load(
                 directory,
                 manifest.get(),
                 new S3ExtensionObjects(config.find(AWS_ENDPOINT).orElse(null)),
-                config.get(CAMEL_ROUTES_ENABLED));
+                config.get(CAMEL_ROUTES_ENABLED),
+                kameletPermission);
 
     // As the runtime's service account: its token carries platform:ingestion:runtime:operate.
     ServiceClient platformClient =
@@ -442,11 +450,13 @@ public final class RuntimeModule {
     SourceHealth health = new SourceHealth();
 
     DefaultCamelContext camel = new DefaultCamelContext();
+    Kamelets.configureBeforeStart(camel, extensions);
     // A route stopped is given this long to finish its exchange in flight, then cut off; a
     // stop of the whole runtime stops them all at once (RuntimeModule.stop).
     camel.getShutdownStrategy().setTimeout(Reconciler.ROUTE_STOP.toSeconds());
     boot.onClose(ID + "-camel", camel);
     camel.start();
+    Kamelets.verifyAndLoadTemplates(camel, extensions);
     ProducerTemplate template = camel.createProducerTemplate();
 
     Reconciler reconciler =

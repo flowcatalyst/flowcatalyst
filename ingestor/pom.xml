@@ -45,19 +45,19 @@
       SDK at the version Camel's aws2 components are built against.
     -->
     <flowcatalyst-framework.version>0.9.0</flowcatalyst-framework.version>
-    <camel.version>4.22.1</camel.version>
-    <amqp-client.version>5.37.0</amqp-client.version>
+    <camel.version>4.24.0</camel.version>
+    <amqp-client.version>5.38.0</amqp-client.version>
 
     <!-- build -->
-    <errorprone.version>2.50.0</errorprone.version>
-    <nullaway.version>0.14.2</nullaway.version>
+    <errorprone.version>2.53.0</errorprone.version>
+    <nullaway.version>0.14.4</nullaway.version>
     <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
-    <maven-surefire-plugin.version>3.6.0</maven-surefire-plugin.version>
+    <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
     <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
     <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
-    <maven-install-plugin.version>3.1.4</maven-install-plugin.version>
-    <maven-shade-plugin.version>3.6.0</maven-shade-plugin.version>
-    <flatten-maven-plugin.version>1.7.3</flatten-maven-plugin.version>
+    <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
+    <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
+    <flatten-maven-plugin.version>1.10.1</flatten-maven-plugin.version>
   </properties>
 
   <!--

@@ -40,7 +40,7 @@ An ingestion is addressed as **`application/client/code`** (for example
 | `sftp`, `s3` | Files in a directory or bucket, polled |
 | `sqs`, `rabbitmq` | Messages from a queue |
 | `database-poll`, `api-poll` | A table or an HTTP API, polled on an interval |
-| `custom` | A kind a runtime adds as an extension (`kind: custom`, `type`, `settings`) |
+| `custom` | A kind a runtime adds as an extension (`kind: custom`, `type`, `settings`) — either a Java extension, a standalone Apache Camel 4.24 source Kamelet (`kamelet-<name>`), or `camel-route` |
 
 An `http` source may set `accept`, `rateLimit` and one of three `auth` kinds; the endpoint, the
 checks, the answers and the headers are described under "HTTP ingestions".
