@@ -56,14 +56,31 @@ type IngestionTarget struct {
 	WrapNonJSON    bool                `json:"wrapNonJson,omitempty"`
 }
 
+// IngestionSignatureVerification requires inbound payloads or files to carry a
+// valid cryptographic signature before the runtime splits or dispatches them.
+type IngestionSignatureVerification struct {
+	Format          string     `json:"format"`
+	Policy          string     `json:"policy,omitempty"`
+	Attached        bool       `json:"attached,omitempty"`
+	DetachedSuffix  string     `json:"detachedSuffix,omitempty"`
+	JWKSURL         string     `json:"jwksUrl,omitempty"`
+	TrustSecret     *SecretRef `json:"trustSecret,omitempty"`
+	TrustAsCA       bool       `json:"trustAsCa,omitempty"`
+	PinFingerprint  string     `json:"pinFingerprint,omitempty"`
+	ExpectedIssuer  string     `json:"expectedIssuer,omitempty"`
+	ExpectedPurpose string     `json:"expectedPurpose,omitempty"`
+	AllowLegacySHA1 bool       `json:"allowLegacySha1,omitempty"`
+}
+
 // IngestionDefinition is the part of an ingestion a version holds, without its
 // identity: what a test of an unsaved definition takes.
 type IngestionDefinition struct {
-	Name               string          `json:"name"`
-	Source             IngestionSource `json:"source"`
-	Split              IngestionSplit  `json:"split"`
-	Target             IngestionTarget `json:"target"`
-	KeepFailedPayloads bool            `json:"keepFailedPayloads,omitempty"`
+	Name                  string                          `json:"name"`
+	Source                IngestionSource                 `json:"source"`
+	Split                 IngestionSplit                  `json:"split"`
+	Target                IngestionTarget                 `json:"target"`
+	SignatureVerification *IngestionSignatureVerification `json:"signatureVerification,omitempty"`
+	KeepFailedPayloads    bool                            `json:"keepFailedPayloads,omitempty"`
 }
 
 // ─── Request DTOs ────────────────────────────────────────────────────
@@ -72,15 +89,16 @@ type IngestionDefinition struct {
 // INTEGRATION application, Client a client id (clt_...) or identifier, Code
 // lowercase letters, digits and hyphens, unique within both.
 type CreateIngestionRequest struct {
-	Application        string          `json:"application"`
-	Client             string          `json:"client"`
-	Code               string          `json:"code"`
-	Name               string          `json:"name"`
-	Note               string          `json:"note,omitempty"`
-	Source             IngestionSource `json:"source"`
-	Split              IngestionSplit  `json:"split"`
-	Target             IngestionTarget `json:"target"`
-	KeepFailedPayloads bool            `json:"keepFailedPayloads,omitempty"`
+	Application           string                          `json:"application"`
+	Client                string                          `json:"client"`
+	Code                  string                          `json:"code"`
+	Name                  string                          `json:"name"`
+	Note                  string                          `json:"note,omitempty"`
+	Source                IngestionSource                 `json:"source"`
+	Split                 IngestionSplit                  `json:"split"`
+	Target                IngestionTarget                 `json:"target"`
+	SignatureVerification *IngestionSignatureVerification `json:"signatureVerification,omitempty"`
+	KeepFailedPayloads    bool                            `json:"keepFailedPayloads,omitempty"`
 	// Live makes the first version live; the platform's default is true, false
 	// saves it to be made live later.
 	Live *bool `json:"live,omitempty"`
@@ -90,24 +108,26 @@ type CreateIngestionRequest struct {
 type UpdateIngestionRequest struct {
 	// ExpectedVersion is the live version the caller read (0 when none is
 	// live); a different current version is a 409.
-	ExpectedVersion    int64           `json:"expectedVersion"`
-	Name               string          `json:"name"`
-	Note               string          `json:"note,omitempty"`
-	Source             IngestionSource `json:"source"`
-	Split              IngestionSplit  `json:"split"`
-	Target             IngestionTarget `json:"target"`
-	KeepFailedPayloads bool            `json:"keepFailedPayloads,omitempty"`
+	ExpectedVersion       int64                           `json:"expectedVersion"`
+	Name                  string                          `json:"name"`
+	Note                  string                          `json:"note,omitempty"`
+	Source                IngestionSource                 `json:"source"`
+	Split                 IngestionSplit                  `json:"split"`
+	Target                IngestionTarget                 `json:"target"`
+	SignatureVerification *IngestionSignatureVerification `json:"signatureVerification,omitempty"`
+	KeepFailedPayloads    bool                            `json:"keepFailedPayloads,omitempty"`
 }
 
 // SaveIngestionVersionRequest — POST /api/ingestions/{id}/versions. A saved
 // version is not run until it is live.
 type SaveIngestionVersionRequest struct {
-	Name               string          `json:"name"`
-	Note               string          `json:"note,omitempty"`
-	Source             IngestionSource `json:"source"`
-	Split              IngestionSplit  `json:"split"`
-	Target             IngestionTarget `json:"target"`
-	KeepFailedPayloads bool            `json:"keepFailedPayloads,omitempty"`
+	Name                  string                          `json:"name"`
+	Note                  string                          `json:"note,omitempty"`
+	Source                IngestionSource                 `json:"source"`
+	Split                 IngestionSplit                  `json:"split"`
+	Target                IngestionTarget                 `json:"target"`
+	SignatureVerification *IngestionSignatureVerification `json:"signatureVerification,omitempty"`
+	KeepFailedPayloads    bool                            `json:"keepFailedPayloads,omitempty"`
 	// Live also makes the saved version live (needs the promote permission).
 	Live *bool `json:"live,omitempty"`
 }
@@ -126,15 +146,16 @@ type TestIngestionRequest struct {
 // Active is the platform's default (true) when nil; an apply sets it, so a
 // pause made since is undone.
 type IngestionSetItem struct {
-	Application        string          `json:"application"`
-	Client             string          `json:"client"`
-	Code               string          `json:"code"`
-	Name               string          `json:"name"`
-	Active             *bool           `json:"active,omitempty"`
-	Source             IngestionSource `json:"source"`
-	Split              IngestionSplit  `json:"split"`
-	Target             IngestionTarget `json:"target"`
-	KeepFailedPayloads bool            `json:"keepFailedPayloads,omitempty"`
+	Application           string                          `json:"application"`
+	Client                string                          `json:"client"`
+	Code                  string                          `json:"code"`
+	Name                  string                          `json:"name"`
+	Active                *bool                           `json:"active,omitempty"`
+	Source                IngestionSource                 `json:"source"`
+	Split                 IngestionSplit                  `json:"split"`
+	Target                IngestionTarget                 `json:"target"`
+	SignatureVerification *IngestionSignatureVerification `json:"signatureVerification,omitempty"`
+	KeepFailedPayloads    bool                            `json:"keepFailedPayloads,omitempty"`
 }
 
 // SetFile is a definition file as it is in the repository, kept with an apply.
@@ -157,24 +178,25 @@ type ApplyIngestionSetRequest struct {
 // PAUSED. ManagedBy is the id of the set that owns it (read-only until the set
 // is released).
 type IngestionResponse struct {
-	ID                 string          `json:"id"`
-	ApplicationID      string          `json:"applicationId"`
-	ApplicationCode    string          `json:"applicationCode"`
-	ClientID           string          `json:"clientId"`
-	ClientIdentifier   string          `json:"clientIdentifier"`
-	Code               string          `json:"code"`
-	Status             string          `json:"status"`
-	Version            int64           `json:"version"`
-	LatestVersion      int64           `json:"latestVersion"`
-	CreatedAt          string          `json:"createdAt"`
-	UpdatedAt          string          `json:"updatedAt"`
-	Name               string          `json:"name"`
-	Source             IngestionSource `json:"source"`
-	Split              IngestionSplit  `json:"split"`
-	Target             IngestionTarget `json:"target"`
-	KeepFailedPayloads bool            `json:"keepFailedPayloads,omitempty"`
-	ManagedBy          string          `json:"managedBy,omitempty"`
-	RuntimeNotice      string          `json:"runtimeNotice,omitempty"`
+	ID                    string                          `json:"id"`
+	ApplicationID         string                          `json:"applicationId"`
+	ApplicationCode       string                          `json:"applicationCode"`
+	ClientID              string                          `json:"clientId"`
+	ClientIdentifier      string                          `json:"clientIdentifier"`
+	Code                  string                          `json:"code"`
+	Status                string                          `json:"status"`
+	Version               int64                           `json:"version"`
+	LatestVersion         int64                           `json:"latestVersion"`
+	CreatedAt             string                          `json:"createdAt"`
+	UpdatedAt             string                          `json:"updatedAt"`
+	Name                  string                          `json:"name"`
+	Source                IngestionSource                 `json:"source"`
+	Split                 IngestionSplit                  `json:"split"`
+	Target                IngestionTarget                 `json:"target"`
+	SignatureVerification *IngestionSignatureVerification `json:"signatureVerification,omitempty"`
+	KeepFailedPayloads    bool                            `json:"keepFailedPayloads,omitempty"`
+	ManagedBy             string                          `json:"managedBy,omitempty"`
+	RuntimeNotice         string                          `json:"runtimeNotice,omitempty"`
 	// Notices counts undismissed notices (failures the platform refused,
 	// category "rejected"); LatestNotice is the newest one's message.
 	Notices        int64  `json:"notices,omitempty"`
@@ -246,18 +268,19 @@ type IngestionListResponse struct {
 
 // IngestionVersionResponse is one saved version of an ingestion.
 type IngestionVersionResponse struct {
-	ID                 string          `json:"id"`
-	Version            int64           `json:"version"`
-	Live               bool            `json:"live"`
-	CreatedAt          string          `json:"createdAt"`
-	CreatedBy          string          `json:"createdBy,omitempty"`
-	AppliedFrom        string          `json:"appliedFrom,omitempty"`
-	Name               string          `json:"name"`
-	Note               string          `json:"note,omitempty"`
-	Source             IngestionSource `json:"source"`
-	Split              IngestionSplit  `json:"split"`
-	Target             IngestionTarget `json:"target"`
-	KeepFailedPayloads bool            `json:"keepFailedPayloads,omitempty"`
+	ID                    string                          `json:"id"`
+	Version               int64                           `json:"version"`
+	Live                  bool                            `json:"live"`
+	CreatedAt             string                          `json:"createdAt"`
+	CreatedBy             string                          `json:"createdBy,omitempty"`
+	AppliedFrom           string                          `json:"appliedFrom,omitempty"`
+	Name                  string                          `json:"name"`
+	Note                  string                          `json:"note,omitempty"`
+	Source                IngestionSource                 `json:"source"`
+	Split                 IngestionSplit                  `json:"split"`
+	Target                IngestionTarget                 `json:"target"`
+	SignatureVerification *IngestionSignatureVerification `json:"signatureVerification,omitempty"`
+	KeepFailedPayloads    bool                            `json:"keepFailedPayloads,omitempty"`
 	// Draft is a version saved but not live; Digest identifies its
 	// definition (equal definitions have equal digests).
 	Draft  bool                  `json:"draft,omitempty"`
