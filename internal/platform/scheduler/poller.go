@@ -28,74 +28,99 @@ var claimTimeout = 30 * time.Second
 // runs detached from the lane's context (see lane.process).
 var finishTimeout = 10 * time.Second
 
-type pausedSnapshot struct {
-	paused          map[string]struct{} // subscription ids (connSubs ∪ replaySubs)
-	pausedSlice     []string            // immutable, non-nil
-	conns           map[string]struct{} // connection ids
+type holdSnapshot struct {
+	held            map[string]struct{} // subscription ids (statusSubs ∪ replaySubs)
+	heldSlice       []string            // immutable, non-nil
+	conns           map[string]struct{} // connection ids not ACTIVE
 	connsSlice      []string            // immutable, non-nil
-	connSubs        map[string]struct{} // subscriptions of PAUSED connections
+	statusSubs      map[string]struct{} // subscriptions held by their own or their connection's status
 	replaySubs      map[string]struct{} // subscriptions with PENDING/RUNNING replays
-	pausedRefreshed time.Time
+	statusRefreshed time.Time
 	replayRefreshed time.Time
 }
 
-// PausedConnectionCache caches what the claim holds back: the ids of the
-// subscriptions whose deliveries are held, and the ids of the paused connections
-// (a job that names its own connection, as a function's fn.dispatch does, has no
-// subscription). The poller filters jobs matching either; those jobs sit in
-// PENDING until the hold ends. A subscription is held for one of two reasons:
-// its connection is PAUSED, or it has a replay PENDING or RUNNING
-// (msg_subscription_replays), so the replayed older events are delivered before
-// newer ones. Live replay holds refresh on replayTTL (capped at
-// DefaultReplayHoldCacheTTL = 5s) so the scheduler sees a newly requested replay
-// well within stream.ReplayWorker's 10s settle window, while slow-moving paused
-// connections stay on ttl.
-type PausedConnectionCache struct {
+// heldSubscriptionsSQL is every subscription whose jobs wait (owner's ruling
+// 2026-12-10): one that is not ACTIVE (PAUSED holds its jobs; a DISABLED one
+// makes none, and those it made before are held, not deleted), or whose
+// connection is not ACTIVE (the same two rules, a connection's).
+const heldSubscriptionsSQL = `SELECT s.id FROM msg_subscriptions s
+  LEFT JOIN msg_connections c ON c.id = s.connection_id
+ WHERE s.status <> 'ACTIVE' OR c.status <> 'ACTIVE'`
+
+// heldConnectionsSQL is every connection whose own jobs wait: PAUSED or
+// DISABLED. A job that names its own connection (a function's fn.dispatch,
+// an SDK job with a connectionId, an ingestion's target) has no subscription.
+const heldConnectionsSQL = `SELECT id FROM msg_connections WHERE status <> 'ACTIVE'`
+
+// HoldCache caches what the claim holds back: the ids of the subscriptions
+// whose deliveries are held, and the ids of the connections whose own jobs
+// are (a job that names its own connection, as a function's fn.dispatch does,
+// has no subscription). The poller filters jobs matching either; those jobs
+// sit in PENDING until the hold ends. A subscription is held when it is not
+// ACTIVE (PAUSED or DISABLED), when its connection is not ACTIVE, or while it
+// has a replay PENDING or RUNNING (msg_subscription_replays), so the replayed
+// older events are delivered before newer ones. A connection is held when it
+// is PAUSED or DISABLED. Live replay holds refresh on replayTTL (capped at
+// DefaultReplayHoldCacheTTL = 5s) so the scheduler sees a newly requested
+// replay well within stream.ReplayWorker's 10s settle window, while
+// slow-moving statuses stay on ttl.
+type HoldCache struct {
 	pool      *pgxpool.Pool
 	ttl       time.Duration
 	replayTTL time.Duration
 
 	refreshMu sync.Mutex
-	snap      atomic.Pointer[pausedSnapshot]
+	snap      atomic.Pointer[holdSnapshot]
 }
 
-// NewPausedConnectionCache wires the cache. Live replay holds refresh at most
-// every DefaultReplayHoldCacheTTL (or ttl when ttl is shorter, including 0 for
+// NewHoldCache wires the cache. Live replay holds refresh at most every
+// DefaultReplayHoldCacheTTL (or ttl when ttl is shorter, including 0 for
 // uncached reads).
-func NewPausedConnectionCache(pool *pgxpool.Pool, ttl time.Duration) *PausedConnectionCache {
+func NewHoldCache(pool *pgxpool.Pool, ttl time.Duration) *HoldCache {
 	replayTTL := min(ttl, DefaultReplayHoldCacheTTL)
-	c := &PausedConnectionCache{pool: pool, ttl: ttl, replayTTL: replayTTL}
-	c.snap.Store(&pausedSnapshot{
-		paused:      make(map[string]struct{}),
-		pausedSlice: []string{},
-		conns:       make(map[string]struct{}),
-		connsSlice:  []string{},
-		connSubs:    make(map[string]struct{}),
-		replaySubs:  make(map[string]struct{}),
+	c := &HoldCache{pool: pool, ttl: ttl, replayTTL: replayTTL}
+	c.snap.Store(&holdSnapshot{
+		held:       make(map[string]struct{}),
+		heldSlice:  []string{},
+		conns:      make(map[string]struct{}),
+		connsSlice: []string{},
+		statusSubs: make(map[string]struct{}),
+		replaySubs: make(map[string]struct{}),
 	})
 	return c
 }
 
 // WithReplayHoldTTL overrides the refresh interval for live subscription replay
 // holds (msg_subscription_replays).
-func (c *PausedConnectionCache) WithReplayHoldTTL(ttl time.Duration) *PausedConnectionCache {
+func (c *HoldCache) WithReplayHoldTTL(ttl time.Duration) *HoldCache {
 	c.replayTTL = ttl
 	return c
 }
 
-// PausedSubscriptionIDs returns the cached set of held subscriptions (paused
-// connection or live replay), refreshing if stale.
-func (c *PausedConnectionCache) PausedSubscriptionIDs(ctx context.Context) (map[string]struct{}, error) {
+// HeldSubscriptionIDs returns the cached set of held subscriptions (by status,
+// their connection's status, or a live replay), refreshing if stale.
+func (c *HoldCache) HeldSubscriptionIDs(ctx context.Context) (map[string]struct{}, error) {
 	s, err := c.current(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return cloneIDSet(s.paused), nil
+	return cloneIDSet(s.held), nil
 }
 
-// PausedConnectionIDs returns the ids of the PAUSED connections, refreshing if
-// stale.
-func (c *PausedConnectionCache) PausedConnectionIDs(ctx context.Context) (map[string]struct{}, error) {
+// IsSubscriptionHeld reports whether the subscription is in the held set,
+// refreshing if stale, without copying the set.
+func (c *HoldCache) IsSubscriptionHeld(ctx context.Context, subscriptionID string) (bool, error) {
+	s, err := c.current(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, held := s.held[subscriptionID]
+	return held, nil
+}
+
+// HeldConnectionIDs returns the ids of the PAUSED and DISABLED connections,
+// refreshing if stale.
+func (c *HoldCache) HeldConnectionIDs(ctx context.Context) (map[string]struct{}, error) {
 	s, err := c.current(ctx)
 	if err != nil {
 		return nil, err
@@ -103,15 +128,14 @@ func (c *PausedConnectionCache) PausedConnectionIDs(ctx context.Context) (map[st
 	return cloneIDSet(s.conns), nil
 }
 
-// PausedSlices returns immutable, non-nil slices of the held subscription
-// (paused connection or live replay) and paused connection ids from one
-// snapshot, avoiding per-claim map clones.
-func (c *PausedConnectionCache) PausedSlices(ctx context.Context) (subs, conns []string, err error) {
+// HeldSlices returns immutable, non-nil slices of the held subscription and
+// held connection ids from one snapshot, avoiding per-claim map clones.
+func (c *HoldCache) HeldSlices(ctx context.Context) (subs, conns []string, err error) {
 	s, err := c.current(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.pausedSlice, s.connsSlice, nil
+	return s.heldSlice, s.connsSlice, nil
 }
 
 func cloneIDSet(src map[string]struct{}) map[string]struct{} {
@@ -122,16 +146,16 @@ func cloneIDSet(src map[string]struct{}) map[string]struct{} {
 	return out
 }
 
-func (c *PausedConnectionCache) stale(s *pausedSnapshot, now time.Time) (pausedStale, replayStale bool) {
-	pausedStale = c.ttl <= 0 || s.pausedRefreshed.IsZero() || now.Sub(s.pausedRefreshed) >= c.ttl
+func (c *HoldCache) stale(s *holdSnapshot, now time.Time) (statusStale, replayStale bool) {
+	statusStale = c.ttl <= 0 || s.statusRefreshed.IsZero() || now.Sub(s.statusRefreshed) >= c.ttl
 	replayStale = c.replayTTL <= 0 || s.replayRefreshed.IsZero() || now.Sub(s.replayRefreshed) >= c.replayTTL
-	return pausedStale, replayStale
+	return statusStale, replayStale
 }
 
-func (c *PausedConnectionCache) current(ctx context.Context) (*pausedSnapshot, error) {
+func (c *HoldCache) current(ctx context.Context) (*holdSnapshot, error) {
 	now := time.Now()
 	if s := c.snap.Load(); s != nil {
-		if ps, rs := c.stale(s, now); !ps && !rs {
+		if ss, rs := c.stale(s, now); !ss && !rs {
 			return s, nil
 		}
 	}
@@ -139,25 +163,22 @@ func (c *PausedConnectionCache) current(ctx context.Context) (*pausedSnapshot, e
 	defer c.refreshMu.Unlock()
 	now = time.Now()
 	s := c.snap.Load()
-	pausedStale, replayStale := c.stale(s, now)
-	if !pausedStale && !replayStale {
+	statusStale, replayStale := c.stale(s, now)
+	if !statusStale && !replayStale {
 		return s, nil
 	}
-	connSubs, conns, connsSlice, pausedRefreshed := s.connSubs, s.conns, s.connsSlice, s.pausedRefreshed
-	if pausedStale {
+	statusSubs, conns, connsSlice, statusRefreshed := s.statusSubs, s.conns, s.connsSlice, s.statusRefreshed
+	if statusStale {
 		var err error
-		connSubs, _, err = scanIDSet(ctx, c.pool,
-			`SELECT s.id FROM msg_subscriptions s
-			   JOIN msg_connections c ON c.id = s.connection_id
-			  WHERE c.status = 'PAUSED'`)
+		statusSubs, _, err = scanIDSet(ctx, c.pool, heldSubscriptionsSQL)
 		if err != nil {
 			return nil, err
 		}
-		conns, connsSlice, err = scanIDSet(ctx, c.pool, `SELECT id FROM msg_connections WHERE status = 'PAUSED'`)
+		conns, connsSlice, err = scanIDSet(ctx, c.pool, heldConnectionsSQL)
 		if err != nil {
 			return nil, err
 		}
-		pausedRefreshed = now
+		statusRefreshed = now
 	}
 	replaySubs, replayRefreshed := s.replaySubs, s.replayRefreshed
 	if replayStale {
@@ -170,20 +191,20 @@ func (c *PausedConnectionCache) current(ctx context.Context) (*pausedSnapshot, e
 		}
 		replayRefreshed = now
 	}
-	paused, pausedSlice := unionIDSets(connSubs, replaySubs)
-	next := &pausedSnapshot{
-		paused:          paused,
-		pausedSlice:     pausedSlice,
+	held, heldSlice := unionIDSets(statusSubs, replaySubs)
+	next := &holdSnapshot{
+		held:            held,
+		heldSlice:       heldSlice,
 		conns:           conns,
 		connsSlice:      connsSlice,
-		connSubs:        connSubs,
+		statusSubs:      statusSubs,
 		replaySubs:      replaySubs,
-		pausedRefreshed: pausedRefreshed,
+		statusRefreshed: statusRefreshed,
 		replayRefreshed: replayRefreshed,
 	}
 	c.snap.Store(next)
-	slog.Debug("paused connection cache refreshed",
-		"paused_subscriptions", len(paused), "paused_connections", len(conns), "replay_holds", len(replaySubs))
+	slog.Debug("hold cache refreshed",
+		"held_subscriptions", len(held), "held_connections", len(conns), "replay_holds", len(replaySubs))
 	return next, nil
 }
 
@@ -225,7 +246,7 @@ func scanIDSet(ctx context.Context, pool *pgxpool.Pool, sql string) (map[string]
 }
 
 // PendingJobPoller is the claiming half of the dispatch scheduler: it claims
-// PENDING jobs ready to dispatch, applies the pause and block-on-error
+// PENDING jobs ready to dispatch, applies the status and block-on-error
 // hold-backs, and hands the rest to the lanes (lane.go), which publish them and
 // mark them QUEUED. The poller never waits for a publish; it blocks only when
 // BufferCapacity jobs are already in flight.
@@ -299,13 +320,13 @@ func (pp *permitPool) inUse() int {
 }
 
 type PendingJobPoller struct {
-	cfg         Config
-	pool        *pgxpool.Pool
-	lc          *dispatchjob.Lifecycle
-	dispatcher  *MessageGroupDispatcher
-	pausedCache *PausedConnectionCache
+	cfg        Config
+	pool       *pgxpool.Pool
+	lc         *dispatchjob.Lifecycle
+	dispatcher *MessageGroupDispatcher
+	holdCache  *HoldCache
 	// poolCodes composes each job's published pool code from its
-	// dispatch_pool_id + client_id. Same refresh cadence as pausedCache.
+	// dispatch_pool_id + client_id. Same refresh cadence as holdCache.
 	poolCodes *PoolCodeResolver
 	// IsLeader gates claiming: when non-nil and false, the poller idles.
 	// Within-group ordering needs a single active scheduler (the in-flight set
@@ -333,17 +354,17 @@ type PendingJobPoller struct {
 	lanes      []*lane
 
 	// Seams. The defaults talk to Postgres and the dispatcher; tests replace them.
-	claimRows func(ctx context.Context, limit int, paused, heldGroups, inFlight, pausedConns, heldPools []string) ([]dispatchClaim, error)
+	claimRows func(ctx context.Context, limit int, heldSubs, heldGroups, inFlight, heldConns, heldPools []string) ([]dispatchClaim, error)
 	// holdBack returns each candidate group's earliest holder; last is each
 	// candidate group's LAST candidate in the claim (only a holder positioned before
 	// a candidate matters, which bounds the lookup).
 	holdBack      func(ctx context.Context, last map[string]jobKey) (map[string]jobKey, error)
-	pausedSlices  func(ctx context.Context) (subs, conns []string, err error)
+	heldSlices    func(ctx context.Context) (subs, conns []string, err error)
 	heldPoolSlice func(ctx context.Context) ([]string, error)
-	pausedIDs     func(ctx context.Context) (map[string]struct{}, error)
-	// pausedConnIDs: the PAUSED connections' ids, for jobs naming their own
+	heldSubIDs    func(ctx context.Context) (map[string]struct{}, error)
+	// heldConnIDs: the PAUSED and DISABLED connections' ids, for jobs naming their own
 	// connection. nil is "none" (test engines that do not model it).
-	pausedConnIDs func(ctx context.Context) (map[string]struct{}, error)
+	heldConnIDs func(ctx context.Context) (map[string]struct{}, error)
 	// heldPoolIDs: the SUSPENDED and ARCHIVED dispatch pools' ids; their jobs
 	// wait PENDING (dispatchpool.HeldStatuses). nil is "none".
 	heldPoolIDs func(ctx context.Context) (map[string]struct{}, error)
@@ -367,22 +388,22 @@ type PendingJobPoller struct {
 }
 
 // NewPendingJobPoller wires the poller. The pool-code resolver shares
-// pausedCache's TTL: both cache slow-moving config read on every claim.
-func NewPendingJobPoller(cfg Config, pool *pgxpool.Pool, dispatcher *MessageGroupDispatcher, pausedCache *PausedConnectionCache) *PendingJobPoller {
+// holdCache's TTL: both cache slow-moving config read on every claim.
+func NewPendingJobPoller(cfg Config, pool *pgxpool.Pool, dispatcher *MessageGroupDispatcher, holdCache *HoldCache) *PendingJobPoller {
 	p := newPoller(cfg)
 	p.pool = pool
 	p.lc = dispatchjob.NewLifecycle(pool)
 	p.dispatcher = dispatcher
-	p.pausedCache = pausedCache
-	p.poolCodes = NewPoolCodeResolver(pool, cfg.PausedCacheTTL)
-	p.claimRows = func(ctx context.Context, limit int, paused, held, inFlight, pausedConns, heldPools []string) ([]dispatchClaim, error) {
-		return queryClaim(ctx, p.lc, limit, paused, held, inFlight, pausedConns, heldPools)
+	p.holdCache = holdCache
+	p.poolCodes = NewPoolCodeResolver(pool, cfg.HoldCacheTTL)
+	p.claimRows = func(ctx context.Context, limit int, heldSubs, heldGroups, inFlight, heldConns, heldPools []string) ([]dispatchClaim, error) {
+		return queryClaim(ctx, p.lc, limit, heldSubs, heldGroups, inFlight, heldConns, heldPools)
 	}
 	p.holdBack = func(ctx context.Context, last map[string]jobKey) (map[string]jobKey, error) {
 		return blockedGroups(ctx, pool, last)
 	}
-	p.pausedSlices = pausedCache.PausedSlices
-	p.heldPoolSlice = dispatchpool.NewHeldPoolCache(dispatchpool.NewRepository(pool), cfg.PausedCacheTTL).IDSlice
+	p.heldSlices = holdCache.HeldSlices
+	p.heldPoolSlice = dispatchpool.NewHeldPoolCache(dispatchpool.NewRepository(pool), cfg.HoldCacheTTL).IDSlice
 	p.poolCode = p.poolCodes.Resolve
 	p.publish = dispatcher.PublishClaim
 	p.markQueued = p.updateQueued
@@ -522,39 +543,39 @@ func (p *PendingJobPoller) claimHeld(ctx context.Context, want int) claimResult 
 	// The excluded sets go INTO the claim query (never nil: `<> ALL(NULL)` is
 	// NULL, which would exclude every row). Prefer the zero-alloc slice seams
 	// unless a test installed the map-returning seams.
-	var pausedIDs, pausedConns []string
-	if p.pausedIDs == nil && p.pausedConnIDs == nil && p.pausedSlices != nil {
+	var heldSubIDs, heldConns []string
+	if p.heldSubIDs == nil && p.heldConnIDs == nil && p.heldSlices != nil {
 		var err error
-		pausedIDs, pausedConns, err = p.pausedSlices(ctx)
+		heldSubIDs, heldConns, err = p.heldSlices(ctx)
 		if err != nil {
 			return claimResult{err: err}
 		}
 	} else {
-		pausedIDs = []string{}
-		if p.pausedIDs != nil {
-			paused, err := p.pausedIDs(ctx)
+		heldSubIDs = []string{}
+		if p.heldSubIDs != nil {
+			subs, err := p.heldSubIDs(ctx)
 			if err != nil {
 				return claimResult{err: err}
 			}
-			pausedIDs = make([]string, 0, len(paused))
-			for id := range paused {
-				pausedIDs = append(pausedIDs, id)
+			heldSubIDs = make([]string, 0, len(subs))
+			for id := range subs {
+				heldSubIDs = append(heldSubIDs, id)
 			}
 		}
-		pausedConns = []string{}
-		if p.pausedConnIDs != nil {
-			pc, err := p.pausedConnIDs(ctx)
+		heldConns = []string{}
+		if p.heldConnIDs != nil {
+			pc, err := p.heldConnIDs(ctx)
 			if err != nil {
 				return claimResult{err: err}
 			}
-			pausedConns = make([]string, 0, len(pc))
+			heldConns = make([]string, 0, len(pc))
 			for id := range pc {
-				pausedConns = append(pausedConns, id)
+				heldConns = append(heldConns, id)
 			}
 		}
 	}
-	schedMetrics.pausedSubscriptions.Set(float64(len(pausedIDs)))
-	schedMetrics.pausedConnections.Set(float64(len(pausedConns)))
+	schedMetrics.heldSubscriptions.Set(float64(len(heldSubIDs)))
+	schedMetrics.heldConnections.Set(float64(len(heldConns)))
 
 	// And the held (SUSPENDED / ARCHIVED) pools: their jobs wait, unclaimed.
 	heldPools := []string{}
@@ -589,7 +610,7 @@ func (p *PendingJobPoller) claimHeld(ctx context.Context, want int) claimResult 
 	snap := p.inflight.snapshot()
 
 	claimStart := time.Now()
-	claims, err := p.claimRows(ctx, want, pausedIDs, p.held.active(time.Now()), snap.ids, pausedConns, heldPools)
+	claims, err := p.claimRows(ctx, want, heldSubIDs, p.held.active(time.Now()), snap.ids, heldConns, heldPools)
 	schedMetrics.claimDuration.Observe(time.Since(claimStart).Seconds())
 	if err != nil {
 		return claimResult{err: err}
@@ -675,7 +696,7 @@ func (p *PendingJobPoller) claimHeld(ctx context.Context, want int) claimResult 
 		slog.Debug("message group blocked, holding ordered jobs", "held", held, "dispatching", len(dispatchable))
 	}
 	if len(dispatchable) == 0 {
-		p.warnIfStarved(len(claims), want, held, len(pausedIDs))
+		p.warnIfStarved(len(claims), want, held, len(heldSubIDs))
 		return claimResult{claimed: len(claims)}
 	}
 
@@ -729,8 +750,8 @@ func (p *PendingJobPoller) laneFor(group string) int {
 
 // queryClaim is the default claimRows: the lifecycle's claim of the job table
 // (one plain SELECT), in delivery order.
-func queryClaim(ctx context.Context, lc *dispatchjob.Lifecycle, limit int, paused, held, inFlight, pausedConns, heldPools []string) ([]dispatchClaim, error) {
-	rows, err := lc.ClaimPending(ctx, limit, paused, held, inFlight, pausedConns, heldPools)
+func queryClaim(ctx context.Context, lc *dispatchjob.Lifecycle, limit int, heldSubs, heldGroups, inFlight, heldConns, heldPools []string) ([]dispatchClaim, error) {
+	rows, err := lc.ClaimPending(ctx, limit, heldSubs, heldGroups, inFlight, heldConns, heldPools)
 	if err != nil {
 		return nil, err
 	}
@@ -780,17 +801,17 @@ const starveWarnEvery = time.Minute
 // of starvation: the LIMIT window is filled with rows that are held back behind
 // a failed sibling, so nothing behind them is ever reached, and without this it
 // is completely silent.
-// Paused-subscription rows no longer count — the claim query excludes them — so
-// the paused figure is the size of the excluded set, for context. At most once
+// Held-subscription rows no longer count — the claim query excludes them — so
+// the held figure is the size of the excluded set, for context. At most once
 // per starveWarnEvery.
-func (p *PendingJobPoller) warnIfStarved(claimed, want, held, pausedSubscriptions int) {
+func (p *PendingJobPoller) warnIfStarved(claimed, want, held, heldSubscriptions int) {
 	if claimed < want || !p.starveWarnDue(time.Now()) {
 		return
 	}
 	slog.Warn("dispatch poller claimed a full batch and submitted none of it; jobs behind it may be starved",
 		"claimed", claimed,
 		"held_skipped", held,
-		"paused_subscriptions_excluded", pausedSubscriptions)
+		"held_subscriptions_excluded", heldSubscriptions)
 }
 
 // starveWarnDue reports whether a starvation warning may be logged at now, and

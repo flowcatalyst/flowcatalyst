@@ -51,7 +51,7 @@ func TestPollOnce_PausedConnectionHoldsItsOwnJobs(t *testing.T) {
 		cfg.BatchSize = 50
 		return NewPendingJobPoller(cfg, pool,
 			NewMessageGroupDispatcher(pool, &capturePublisher{}, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process"),
-			NewPausedConnectionCache(pool, time.Minute))
+			NewHoldCache(pool, time.Minute))
 	}
 
 	mustPoll(t, newPoller(), ctx)

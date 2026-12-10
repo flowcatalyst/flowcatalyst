@@ -154,12 +154,12 @@ func subReplayBody(v subReplayView) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "history", Disabled: !v.Active, Attrs: subReplayOpenAttrs(v)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var6), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "history", Disabled: !v.MakesJobs, Attrs: subReplayOpenAttrs(v)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var6), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if !v.Active {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<span class=\"text-sm text-muted-foreground\">Resume the subscription to replay its events</span>")
+			if !v.MakesJobs {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<span class=\"text-sm text-muted-foreground\">Enable the subscription to replay its events</span>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -182,7 +182,7 @@ func subReplayBody(v subReplayView) templ.Component {
 }
 
 func subReplayOpenAttrs(v subReplayView) templ.Attributes {
-	if !v.Active {
+	if !v.MakesJobs {
 		return templ.Attributes{"aria-disabled": "true"}
 	}
 	return templ.Attributes{"data-on:click": v.openExpr()}

@@ -164,19 +164,19 @@ func TestJobKeyOrdering(t *testing.T) {
 		before(jobKey{sequence: 1, createdAt: early, id: "a"}), "a job is not before itself")
 }
 
-func TestPausedConnectionCache_ReplayHoldTTLCapped(t *testing.T) {
+func TestHoldCache_ReplayHoldTTLCapped(t *testing.T) {
 	cfg := DefaultConfig()
 	assert.Equal(t, DefaultReplayHoldCacheTTL, cfg.ReplayHoldCacheTTL)
 	assert.Less(t, cfg.ReplayHoldCacheTTL, 10*time.Second, "replay hold cache TTL must stay below stream.ReplayWorker's 10s settle window")
 
-	c := NewPausedConnectionCache(nil, time.Minute)
+	c := NewHoldCache(nil, time.Minute)
 	assert.Equal(t, time.Minute, c.ttl)
 	assert.Equal(t, DefaultReplayHoldCacheTTL, c.replayTTL, "replay hold TTL is capped even when paused-connection TTL is 60s")
 
-	short := NewPausedConnectionCache(nil, 2*time.Second)
+	short := NewHoldCache(nil, 2*time.Second)
 	assert.Equal(t, 2*time.Second, short.replayTTL)
 
-	uncached := NewPausedConnectionCache(nil, 0)
+	uncached := NewHoldCache(nil, 0)
 	assert.Equal(t, time.Duration(0), uncached.replayTTL)
 
 	c.WithReplayHoldTTL(3 * time.Second)

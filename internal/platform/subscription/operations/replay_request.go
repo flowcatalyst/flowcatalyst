@@ -60,8 +60,11 @@ func RequestSubscriptionReplay(
 			if err := auth.CheckScopeAccess(auth.FromContext(ctx), ids.StringPtr(s.ClientID)); err != nil {
 				return nil, err
 			}
-			if s.Status != subscription.StatusActive {
-				return nil, usecase.Validation(ReplayNotActive, "the subscription is not active; resume it first")
+			// A PAUSED subscription replays too: its replayed jobs are held
+			// with the rest. A DISABLED one makes no jobs (owner's ruling
+			// 2026-12-10).
+			if !s.Status.MakesJobs() {
+				return nil, usecase.Validation(ReplayNotActive, "the subscription is disabled; enable it first")
 			}
 			preview, err := planner.preview(ctx, s, cmd.From)
 			if err != nil {

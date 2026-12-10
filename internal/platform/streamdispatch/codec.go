@@ -4,7 +4,8 @@
 // out in memory, compressed once with zstd, and published directly to the
 // dispatch queue with a self-contained StreamPayload (zero secrets).
 //
-// Paused connections, held dispatch pools, and oversized payloads (>190 KiB
+// Held subscriptions (paused or disabled, or on a paused or disabled
+// connection), held dispatch pools, and oversized payloads (>190 KiB
 // compressed base64) fall back cleanly so zero data is lost.
 package streamdispatch
 

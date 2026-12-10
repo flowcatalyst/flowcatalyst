@@ -1,12 +1,12 @@
 // Package scheduler is the
 // dispatch-job scheduler: polls PENDING dispatch jobs, groups by
-// message_group, applies pause/block filters, and publishes to the
+// message_group, applies hold/block filters, and publishes to the
 // message queue (SQS in prod, in-process queue in dev) for the router
 // to consume.
 //
 // Layout:
 //
-//	poller.go          — PendingJobPoller (claims, hold-backs) + PausedConnectionCache
+//	poller.go          — PendingJobPoller (claims, hold-backs) + HoldCache
 //	lane.go            — the dispatcher lanes: publish, mark QUEUED, ordering under failure
 //	dispatcher.go      — MessageGroupDispatcher: renders and publishes a claimed batch
 //	stale_recovery.go  — StaleQueuedJobPoller recovers stuck QUEUED / PROCESSING jobs
@@ -45,8 +45,9 @@ type Config struct {
 	// LaneBatch is the most jobs a lane publishes (and marks QUEUED) in one go.
 	LaneBatch int
 
-	// PausedCacheTTL is how often to refresh the paused-connections set.
-	PausedCacheTTL time.Duration
+	// HoldCacheTTL is how often to refresh the held subscriptions and
+	// connections (HoldCache).
+	HoldCacheTTL time.Duration
 
 	// ReplayHoldCacheTTL is how often to refresh live subscription replay holds
 	// (msg_subscription_replays). Must stay well below stream.ReplayWorker's
@@ -116,7 +117,7 @@ func DefaultConfig() Config {
 		BufferCapacity:     DefaultBufferCapacity,
 		Dispatchers:        DefaultDispatchers,
 		LaneBatch:          DefaultLaneBatch,
-		PausedCacheTTL:     60 * time.Second,
+		HoldCacheTTL:       60 * time.Second,
 		ReplayHoldCacheTTL: DefaultReplayHoldCacheTTL,
 		// A QUEUED job whose message the router has parked for capacity can sit
 		// QUEUED well past 15 minutes; reverting it republishes it, and the copy is
@@ -143,7 +144,7 @@ type Scheduler struct {
 	dispatcher  *MessageGroupDispatcher
 	stale       *StaleQueuedJobPoller
 	backlog     *backlogSampler
-	pausedCache *PausedConnectionCache
+	holdCache   *HoldCache
 	authService *DispatchAuthService
 
 	// IsLeader, when set, gates the poller + stale-recovery loops so only the
@@ -159,12 +160,12 @@ type Scheduler struct {
 // verifies.
 func New(cfg Config, pool *pgxpool.Pool, publisher DispatchPublisher, hmacSecret string) *Scheduler {
 	authSvc := NewDispatchAuthService(hmacSecret)
-	pausedCache := NewPausedConnectionCache(pool, cfg.PausedCacheTTL)
+	holdCache := NewHoldCache(pool, cfg.HoldCacheTTL)
 	if cfg.ReplayHoldCacheTTL > 0 {
-		pausedCache.WithReplayHoldTTL(cfg.ReplayHoldCacheTTL)
+		holdCache.WithReplayHoldTTL(cfg.ReplayHoldCacheTTL)
 	}
 	dispatcher := NewMessageGroupDispatcher(pool, publisher, authSvc, cfg.ProcessingEndpoint)
-	poller := NewPendingJobPoller(cfg, pool, dispatcher, pausedCache)
+	poller := NewPendingJobPoller(cfg, pool, dispatcher, holdCache)
 	stale := NewStaleQueuedJobPoller(pool, cfg.StaleQueuedAfter, cfg.StaleProcessingAfter, cfg.StaleScanInterval)
 	backlog := newBacklogSampler(pool)
 	return &Scheduler{
@@ -175,7 +176,7 @@ func New(cfg Config, pool *pgxpool.Pool, publisher DispatchPublisher, hmacSecret
 		dispatcher:  dispatcher,
 		stale:       stale,
 		backlog:     backlog,
-		pausedCache: pausedCache,
+		holdCache:   holdCache,
 		authService: authSvc,
 	}
 }

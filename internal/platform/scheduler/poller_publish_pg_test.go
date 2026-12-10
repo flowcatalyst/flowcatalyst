@@ -59,7 +59,7 @@ func TestPollOnce_NothingIsQueuedOrLockedDuringThePublish(t *testing.T) {
 
 	mid := &midPublishPublisher{t: t, pool: pool}
 	dispatcher := NewMessageGroupDispatcher(pool, mid, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process")
-	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewPausedConnectionCache(pool, time.Minute))
+	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewHoldCache(pool, time.Minute))
 
 	mustPoll(t, poller, ctx)
 	require.True(t, mid.observed, "the publisher was reached")
@@ -73,7 +73,7 @@ func TestPollOnce_NothingIsQueuedOrLockedDuringThePublish(t *testing.T) {
 	// The restarted worker's poll publishes the claim again.
 	capture := &capturePublisher{}
 	dispatcher = NewMessageGroupDispatcher(pool, capture, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process")
-	poller = NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewPausedConnectionCache(pool, time.Minute))
+	poller = NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewHoldCache(pool, time.Minute))
 	mustPoll(t, poller, ctx)
 	assert.Equal(t, "QUEUED", jobStatus(t, pool, id1))
 	assert.Equal(t, "QUEUED", jobStatus(t, pool, id2))
@@ -108,7 +108,7 @@ func TestPollOnce_PartialPublishMarksOnlyThePublishedQueued(t *testing.T) {
 	seedJob(t, pool, id1, "PENDING", group, "")
 	seedJob(t, pool, id2, "PENDING", group, "")
 	dispatcher := NewMessageGroupDispatcher(pool, partialPublisher{}, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process")
-	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewPausedConnectionCache(pool, time.Minute))
+	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewHoldCache(pool, time.Minute))
 
 	mustPoll(t, poller, ctx)
 	assert.Equal(t, "QUEUED", jobStatus(t, pool, id1), "the published job is QUEUED")

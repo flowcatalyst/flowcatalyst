@@ -190,19 +190,24 @@ func TestReplaySectionPermissions(t *testing.T) {
 	mustContain(t, h.do(t, u, req{target: "/ui/subscriptions/sub_1/replay", datastar: true}), "From (UTC)")
 }
 
-// 2. A subscription that is not active shows the button disabled with the
-// reason, and a start is refused with the operation's message.
+// 2. A DISABLED subscription shows the button disabled with the reason, and a
+// start is refused with the operation's message. A PAUSED one replays (its
+// jobs are held with the rest).
 func TestReplayNotActive(t *testing.T) {
 	h := newReplayHarness()
+	// sub_2 is PAUSED: the form opens.
+	mustContain(t, h.do(t, anchorAdmin(), req{target: "/ui/subscriptions/sub_2/replay", datastar: true}), "From (UTC)")
+
+	h.subs.subs[1].Status = subscription.StatusDisabled
 	body := h.do(t, anchorAdmin(), req{target: "/ui/subscriptions/sub_2", datastar: true})
-	mustContain(t, body, `aria-disabled="true"`, " disabled", "Resume the subscription to replay its events")
+	mustContain(t, body, `aria-disabled="true"`, " disabled", "Enable the subscription to replay its events")
 	mustNotContain(t, body, "@get(&#39;/ui/subscriptions/sub_2/replay&#39;")
 	// The form does not open for it either.
 	mustNotContain(t, h.do(t, anchorAdmin(), req{target: "/ui/subscriptions/sub_2/replay", datastar: true}), "From (UTC)")
 
-	h.rops.err = usecase.Validation(subops.ReplayNotActive, "the subscription is not active; resume it first")
+	h.rops.err = usecase.Validation(subops.ReplayNotActive, "the subscription is disabled; enable it first")
 	out := h.do(t, anchorAdmin(), req{method: http.MethodPost, target: "/ui/subscriptions/sub_2/replay", datastar: true, form: url.Values{"from": {replayFromOK}}})
-	mustContain(t, out, "the subscription is not active; resume it first")
+	mustContain(t, out, "the subscription is disabled; enable it first")
 	if len(h.replays.rows) != 0 {
 		t.Fatal("a replay was created")
 	}

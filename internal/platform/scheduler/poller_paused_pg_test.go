@@ -39,10 +39,10 @@ func TestPollOnce_PausedJobsDoNotStarveTheQueue(t *testing.T) {
 
 	// More paused jobs than one claim holds, in groups that sort before the
 	// active job's ("00" < "01"), ahead of every other test's "grp_*" rows.
-	var pausedIDs []string
+	var heldJobIDs []string
 	for i := range batchSize + 2 {
 		id := fmt.Sprintf("djstarvepa%02d", i)
-		pausedIDs = append(pausedIDs, id)
+		heldJobIDs = append(heldJobIDs, id)
 		seedJob(t, pool, id, "PENDING", fmt.Sprintf("00_starve_paused_%02d", i), subID)
 	}
 	seedJob(t, pool, activeID, "PENDING", "01_starve_active", "")
@@ -52,11 +52,11 @@ func TestPollOnce_PausedJobsDoNotStarveTheQueue(t *testing.T) {
 	capture := &capturePublisher{}
 	poller := NewPendingJobPoller(cfg, pool,
 		NewMessageGroupDispatcher(pool, capture, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process"),
-		NewPausedConnectionCache(pool, time.Minute))
+		NewHoldCache(pool, time.Minute))
 
 	mustPoll(t, poller, ctx)
 	assert.Equal(t, "QUEUED", jobStatus(t, pool, activeID), "an active job behind a wall of paused jobs is still published")
-	for _, id := range pausedIDs {
+	for _, id := range heldJobIDs {
 		assert.Equal(t, "PENDING", jobStatus(t, pool, id), "paused jobs stay PENDING")
 	}
 }

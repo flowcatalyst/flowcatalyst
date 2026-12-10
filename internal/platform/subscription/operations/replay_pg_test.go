@@ -155,8 +155,8 @@ func TestRequestSubscriptionReplay_Refusals(t *testing.T) {
 	_, err = runAuthorized(uow, op, operations.RequestReplayCommand{SubscriptionID: subID, From: from})
 	testpg.RequireUsecaseError(t, err, usecase.KindValidation, subscription.ReplayAlreadyLive)
 
-	// A paused subscription is not replayed.
-	_, err = pool.Exec(context.Background(), `UPDATE msg_subscriptions SET status = 'PAUSED' WHERE id = $1`, subID)
+	// A disabled subscription is not replayed.
+	_, err = pool.Exec(context.Background(), `UPDATE msg_subscriptions SET status = 'DISABLED' WHERE id = $1`, subID)
 	require.NoError(t, err)
 	_, err = runAuthorized(uow, op, operations.RequestReplayCommand{SubscriptionID: subID, From: from})
 	testpg.RequireUsecaseError(t, err, usecase.KindValidation, operations.ReplayNotActive)

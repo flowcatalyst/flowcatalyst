@@ -28,7 +28,7 @@ type streamProcessRequest struct {
 
 // streamStore is the internal materialization seam for /api/dispatch/stream-process.
 // Production leaves h.streamStore nil and uses h.repo; unit tests inject a fake
-// to verify zero DB calls on 2xx and exact materialized state on failure/pause.
+// to verify zero DB calls on 2xx and exact materialized state on failure/hold.
 type streamStore interface {
 	MaterializePending(ctx context.Context, job *dispatchjob.DispatchJob) error
 	MaterializeFailure(ctx context.Context, job *dispatchjob.DispatchJob, res deliveryResult, attempt *dispatchjob.Attempt) error
@@ -40,7 +40,7 @@ type streamStore interface {
 // Happy path (2xx): delivers directly to the subscriber using cached credentials
 // and returns {"ack": true} with ZERO Postgres reads/writes and ZERO S3 calls.
 //
-// Failure or pause: materializes the job into msg_dispatch_jobs (and msg_payloads
+// Failure or hold: materializes the job into msg_dispatch_jobs (and msg_payloads
 // when enabled), records attempt 1 for failed deliveries, advances status to
 // PENDING (with scheduled_for backoff) or FAILED (for terminal 401/403/422-reject
 // or exhausted retries), and returns {"ack": true} so the existing scheduler and
@@ -119,7 +119,7 @@ func (h *Handler) serveStream(w http.ResponseWriter, r *http.Request) {
 				unavailable(w, "materialize failed")
 				return
 			}
-			streamdispatch.ObserveMaterializedPaused()
+			streamdispatch.ObserveMaterializedHeld()
 			slog.Info("stream dispatch held: pool suspended, materialized to PENDING",
 				"job_id", jobID, "pool_id", *job.DispatchPoolID)
 			writeJSON(w, http.StatusOK, processResponse{Ack: true, Message: "pool suspended"})
@@ -127,25 +127,25 @@ func (h *Handler) serveStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// If the subscription's connection was paused while the message was on the
-	// queue, materialize to PENDING so nothing is lost.
-	if sp.SubscriptionID != "" && h.connPaused != nil {
-		paused, err := h.connPaused(ctx, sp.SubscriptionID)
+	// If the subscription was held (paused or disabled, or its connection) while
+	// the message was on the queue, materialize to PENDING so nothing is lost.
+	if sp.SubscriptionID != "" && h.subHeld != nil {
+		held, err := h.subHeld(ctx, sp.SubscriptionID)
 		if err != nil {
-			slog.Error("dispatch stream-process: connection pause check failed", "job_id", jobID, "err", err)
-			unavailable(w, "connection check failed")
+			slog.Error("dispatch stream-process: subscription hold check failed", "job_id", jobID, "err", err)
+			unavailable(w, "subscription check failed")
 			return
 		}
-		if paused {
+		if held {
 			if err := h.materializeStreamPending(context.WithoutCancel(ctx), job); err != nil {
-				slog.Error("dispatch stream-process: materialize paused-connection job failed", "job_id", jobID, "err", err)
+				slog.Error("dispatch stream-process: materialize held-subscription job failed", "job_id", jobID, "err", err)
 				unavailable(w, "materialize failed")
 				return
 			}
-			streamdispatch.ObserveMaterializedPaused()
-			slog.Info("stream dispatch held: connection paused, materialized to PENDING",
+			streamdispatch.ObserveMaterializedHeld()
+			slog.Info("stream dispatch held: subscription held, materialized to PENDING",
 				"job_id", jobID, "subscription_id", sp.SubscriptionID)
-			writeJSON(w, http.StatusOK, processResponse{Ack: true, Message: "connection paused"})
+			writeJSON(w, http.StatusOK, processResponse{Ack: true, Message: "subscription held"})
 			return
 		}
 	}

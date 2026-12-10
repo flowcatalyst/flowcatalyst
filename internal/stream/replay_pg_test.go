@@ -498,9 +498,38 @@ func TestReplay_GivesUpWaitingToStart(t *testing.T) {
 	assert.Empty(t, jobsOf(t, pool, sub), "a replay that never started raises nothing")
 }
 
-// A subscription paused while its replay runs ends the replay CANCELLED, with
-// the reason.
-func TestReplay_SubscriptionPausedMidReplay(t *testing.T) {
+// A subscription disabled while its replay runs ends the replay CANCELLED,
+// with the reason: a DISABLED subscription makes no jobs (owner's ruling
+// 2026-12-10).
+func TestReplay_SubscriptionDisabledMidReplay(t *testing.T) {
+	pool := replayDB(t, "disabled")
+	now := time.Now().UTC()
+	const sub, typ = "sub_rpl_paus0001", "acme:sales:order:created"
+	replaySub(t, pool, sub, typ, nil, 0)
+	for i := range 4 {
+		replayEvent(t, pool, typ, nil, now.Add(-time.Duration(10+i)*time.Hour))
+	}
+	projectAll(t, pool)
+	id := replayRequest(t, pool, sub, nil, now.AddDate(0, 0, -1), now.Add(-time.Minute))
+
+	w := replayWorker(pool, 2)
+	w.afterBatch = func() {
+		_, err := pool.Exec(context.Background(), `UPDATE msg_subscriptions SET status = 'DISABLED' WHERE id = $1`, sub)
+		require.NoError(t, err)
+	}
+	runReplays(t, w)
+
+	s := replayOf(t, pool, id)
+	assert.Equal(t, "CANCELLED", s.Status)
+	require.NotNil(t, s.LastError)
+	assert.Contains(t, *s.LastError, "disabled")
+	assert.Len(t, jobsOf(t, pool, sub), 2, "only the first batch ran")
+}
+
+// A subscription paused while its replay runs keeps replaying: a PAUSED
+// subscription still makes jobs, held until it is resumed (owner's ruling
+// 2026-12-10).
+func TestReplay_SubscriptionPausedMidReplayCarriesOn(t *testing.T) {
 	pool := replayDB(t, "paused")
 	now := time.Now().UTC()
 	const sub, typ = "sub_rpl_paus0001", "acme:sales:order:created"
@@ -519,10 +548,8 @@ func TestReplay_SubscriptionPausedMidReplay(t *testing.T) {
 	runReplays(t, w)
 
 	s := replayOf(t, pool, id)
-	assert.Equal(t, "CANCELLED", s.Status)
-	require.NotNil(t, s.LastError)
-	assert.Contains(t, *s.LastError, "no longer active")
-	assert.Len(t, jobsOf(t, pool, sub), 2, "only the first batch ran")
+	assert.Equal(t, "COMPLETED", s.Status)
+	assert.Len(t, jobsOf(t, pool, sub), 4, "every replayed event made its job, to be held")
 }
 
 // A batch that keeps failing is retried, then ends the replay FAILED after ten

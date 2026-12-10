@@ -203,7 +203,7 @@ func claimUnfannedEvents(ctx context.Context, tx pgx.Tx, batchSize int) ([]claim
 // ── Subscription cache ───────────────────────────────────────────────────
 
 // cachedSubscription is the minimal field set fanout needs. Loaded by
-// `loadActiveSubscriptions` and refreshed every SubscriptionTTL.
+// `loadMatchingSubscriptions` and refreshed every SubscriptionTTL.
 type cachedSubscription struct {
 	ID               string
 	ClientID         *string
@@ -274,7 +274,7 @@ func (f *FanOut) subscriptions(ctx context.Context) ([]cachedSubscription, error
 	if time.Since(f.lastCacheLoad) < f.subscriptionTTL {
 		return f.subs, nil
 	}
-	subs, err := loadActiveSubscriptions(ctx, f.pool)
+	subs, err := loadMatchingSubscriptions(ctx, f.pool)
 	if err != nil {
 		// Keep the stale cache rather than failing the cycle.
 		if !f.lastCacheLoad.IsZero() {
@@ -287,15 +287,15 @@ func (f *FanOut) subscriptions(ctx context.Context) ([]cachedSubscription, error
 	return f.subs, nil
 }
 
-func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedSubscription, error) {
-	return queryActiveSubscriptions(ctx, pool, "")
+func loadMatchingSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]cachedSubscription, error) {
+	return queryMatchingSubscriptions(ctx, pool, "")
 }
 
-// loadActiveSubscription is the ACTIVE subscription with this id, or nil when
-// there is none or it is not active. It reads on q so a caller holding a
-// transaction reads on it.
-func loadActiveSubscription(ctx context.Context, q subscriptionQuerier, id string) (*cachedSubscription, error) {
-	subs, err := queryActiveSubscriptions(ctx, q, id)
+// loadMatchingSubscription is the subscription with this id when it makes
+// jobs (queryMatchingSubscriptions), or nil when there is none or it makes
+// none. It reads on q so a caller holding a transaction reads on it.
+func loadMatchingSubscription(ctx context.Context, q subscriptionQuerier, id string) (*cachedSubscription, error) {
+	subs, err := queryMatchingSubscriptions(ctx, q, id)
 	if err != nil || len(subs) == 0 {
 		return nil, err
 	}
@@ -308,9 +308,13 @@ type subscriptionQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// queryActiveSubscriptions loads the ACTIVE subscriptions, or only the one with
-// this id when onlyID is not empty.
-func queryActiveSubscriptions(ctx context.Context, q subscriptionQuerier, onlyID string) ([]cachedSubscription, error) {
+// queryMatchingSubscriptions loads the subscriptions whose events make jobs, or
+// only the one with this id when onlyID is not empty (owner's ruling
+// 2026-12-10): ACTIVE, or PAUSED (its jobs are made, and the scheduler's
+// HoldCache holds them), on no connection or one that is not DISABLED. A
+// DISABLED subscription, or one on a DISABLED connection, makes none. The rule
+// is streamdispatch.loadMatchingSubscriptions's.
+func queryMatchingSubscriptions(ctx context.Context, q subscriptionQuerier, onlyID string) ([]cachedSubscription, error) {
 	rows, err := q.Query(ctx,
 		`SELECT s.id, s.client_id, s.application_code, s.target, s.mode, s.data_only,
 		        s.dispatch_pool_id, s.service_account_id, s.max_retries,
@@ -318,7 +322,10 @@ func queryActiveSubscriptions(ctx context.Context, q subscriptionQuerier, onlyID
 		        s.delay_seconds, s.max_age_seconds, e.event_type_code
 		   FROM msg_subscriptions s
 		   LEFT JOIN msg_subscription_event_types e ON e.subscription_id = s.id
-		  WHERE s.status = 'ACTIVE' AND ($1::text = '' OR s.id = $1::text)
+		   LEFT JOIN msg_connections c ON c.id = s.connection_id
+		  WHERE s.status IN ('ACTIVE', 'PAUSED')
+		    AND (c.status IS NULL OR c.status <> 'DISABLED')
+		    AND ($1::text = '' OR s.id = $1::text)
 		  ORDER BY s.id`, onlyID)
 	if err != nil {
 		return nil, err

@@ -27,11 +27,11 @@ templ subReplayBody(v subReplayView) {
 			@subReplayForm(v)
 		} else if v.CanReplay {
 			<div class="flex flex-wrap items-center gap-3">
-				@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "history", Disabled: !v.Active, Attrs: subReplayOpenAttrs(v)}) {
+				@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyPrimaryOutline, Icon: "history", Disabled: !v.MakesJobs, Attrs: subReplayOpenAttrs(v)}) {
 					Replay events
 				}
-				if !v.Active {
-					<span class="text-sm text-muted-foreground">Resume the subscription to replay its events</span>
+				if !v.MakesJobs {
+					<span class="text-sm text-muted-foreground">Enable the subscription to replay its events</span>
 				}
 			</div>
 		}
@@ -40,7 +40,7 @@ templ subReplayBody(v subReplayView) {
 }
 
 func subReplayOpenAttrs(v subReplayView) templ.Attributes {
-	if !v.Active {
+	if !v.MakesJobs {
 		return templ.Attributes{"aria-disabled": "true"}
 	}
 	return templ.Attributes{"data-on:click": v.openExpr()}

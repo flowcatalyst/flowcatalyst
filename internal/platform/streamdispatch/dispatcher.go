@@ -16,8 +16,8 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/tsid"
 )
 
-// Subscription is the cached active-subscription projection needed for
-// in-process STREAM fan-out.
+// Subscription is the cached projection of a subscription that makes jobs
+// (MatchingSubscriptions), needed for in-process STREAM fan-out.
 type Subscription struct {
 	ID                string
 	ClientID          *string
@@ -61,14 +61,19 @@ func (s *Subscription) matchesClient(eventClient *string) bool {
 // ingest incurs zero Postgres queries on the hot path.
 type Provider interface {
 	StreamEventTypes(ctx context.Context) (map[string]struct{}, error)
-	ActiveSubscriptions(ctx context.Context) ([]Subscription, error)
-	PausedSubscriptions(ctx context.Context) (map[string]struct{}, error)
+	// MatchingSubscriptions is the subscriptions whose events make jobs:
+	// ACTIVE or PAUSED, on no connection or one not DISABLED.
+	MatchingSubscriptions(ctx context.Context) ([]Subscription, error)
+	// HeldSubscriptions is the ids of the subscriptions whose jobs wait
+	// (scheduler.HoldCache): not ACTIVE, on a connection not ACTIVE, or with
+	// a live replay.
+	HeldSubscriptions(ctx context.Context) (map[string]struct{}, error)
 	IsPoolHeld(ctx context.Context, poolID string) (bool, error)
 	ResolvePoolCode(ctx context.Context, poolID, clientID string) string
 }
 
 // Materializer writes PENDING dispatch jobs into Postgres when a STREAM
-// delivery's target connection is paused or its dispatch pool is held.
+// delivery's subscription is held or its dispatch pool is.
 type Materializer interface {
 	Materialize(ctx context.Context, jobs []dispatchjob.DispatchJob) error
 }
@@ -92,7 +97,7 @@ type Result struct {
 	// DispatchedCount is the number of deliveries accepted by the queue.
 	DispatchedCount int
 	// MaterializedCount is the number of deliveries persisted as PENDING
-	// dispatch jobs due to paused connections or held dispatch pools.
+	// dispatch jobs due to held subscriptions or held dispatch pools.
 	MaterializedCount int
 }
 
@@ -156,14 +161,14 @@ func (d *Dispatcher) IsStreamEvent(ctx context.Context, eventTypeCode string) (b
 }
 
 // Dispatch processes a batch of STREAM events:
-//   - Events with no matching active subscriptions succeed immediately with
+//   - Events with no matching subscriptions succeed immediately with
 //     zero DB and zero queue writes.
 //   - Events whose compressed base64 payload exceeds MaxCompressedBase64Bytes
 //     (or that match a BLOCK_ON_ERROR subscription) are returned in
 //     Result.DurableFallback so the caller persists them through the DURABLE path.
-//   - Matched deliveries whose connection is paused or whose dispatch pool is
-//     held are materialized directly into PENDING msg_dispatch_jobs (zero data
-//     loss).
+//   - Matched deliveries whose subscription is held (PAUSED, on a PAUSED
+//     connection, or with a live replay) or whose dispatch pool is held are
+//     materialized directly into PENDING msg_dispatch_jobs (zero data loss).
 //   - All other matched deliveries are published to the queue with a
 //     self-contained StreamPayload targeting /api/dispatch/stream-process.
 func (d *Dispatcher) Dispatch(ctx context.Context, events []event.Event) (Result, error) {
@@ -172,14 +177,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, events []event.Event) (Result
 		return res, nil
 	}
 
-	subs, err := d.provider.ActiveSubscriptions(ctx)
+	subs, err := d.provider.MatchingSubscriptions(ctx)
 	if err != nil {
-		return res, fmt.Errorf("streamdispatch: load active subscriptions: %w", err)
+		return res, fmt.Errorf("streamdispatch: load matching subscriptions: %w", err)
 	}
-	pausedSubs, err := d.provider.PausedSubscriptions(ctx)
+	heldSubs, err := d.provider.HeldSubscriptions(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "streamdispatch: paused subscription cache failed; falling back to durable", "err", err)
-		return res, fmt.Errorf("streamdispatch: load paused subscriptions: %w", err)
+		slog.WarnContext(ctx, "streamdispatch: held subscription cache failed; falling back to durable", "err", err)
+		return res, fmt.Errorf("streamdispatch: load held subscriptions: %w", err)
 	}
 
 	type publishEntry struct {
@@ -216,7 +221,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, events []event.Event) (Result
 		ev := &events[idx]
 		streamEventsIngested.Inc()
 
-		// Match active subscriptions (same rules as internal/stream/fan_out.go).
+		// Match the subscriptions that make jobs (same rules as
+		// internal/stream/fan_out.go).
 		var matched []*Subscription
 		hasBlocking := false
 		for i := range subs {
@@ -297,15 +303,15 @@ func (d *Dispatcher) Dispatch(ctx context.Context, events []event.Event) (Result
 			expiresAt := offsetFrom(createdAt, s.MaxAgeSeconds)
 			idempKey := fmt.Sprintf("%s:%s", ev.ID, s.ID)
 
-			_, connPaused := pausedSubs[s.ID]
+			_, subHeld := heldSubs[s.ID]
 			poolHeld, err := isPoolHeld(s.DispatchPoolID)
 			if err != nil {
 				res.fail(idx, fmt.Errorf("check held pool: %w", err))
 				continue
 			}
 
-			if connPaused || poolHeld {
-				// Paused connection or suspended/archived pool: materialize
+			if subHeld || poolHeld {
+				// Held subscription or suspended/archived pool: materialize
 				// directly into PENDING msg_dispatch_jobs so nothing is lost.
 				source := ev.Source
 				eventID := ev.ID
@@ -435,11 +441,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, events []event.Event) (Result
 			}
 		} else if err := d.materializer.Materialize(ctx, jobs); err != nil {
 			for _, e := range toMaterialize {
-				res.fail(e.eventIdx, fmt.Errorf("materialize paused stream job: %w", err))
+				res.fail(e.eventIdx, fmt.Errorf("materialize held stream job: %w", err))
 			}
 		} else {
 			res.MaterializedCount = len(jobs)
-			streamMaterializedPaused.Add(float64(len(jobs)))
+			streamMaterializedHeld.Add(float64(len(jobs)))
 		}
 	}
 

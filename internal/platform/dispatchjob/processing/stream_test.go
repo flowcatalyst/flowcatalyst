@@ -219,7 +219,7 @@ func TestStreamProcess_MaterializeErrorReturns503Nack(t *testing.T) {
 	assert.Equal(t, 1, store.failureCalls)
 }
 
-func TestStreamProcess_PausedConnectionMaterializesWithoutDelivering(t *testing.T) {
+func TestStreamProcess_HeldSubscriptionMaterializesWithoutDelivering(t *testing.T) {
 	delivered := false
 	sub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		delivered = true
@@ -229,7 +229,7 @@ func TestStreamProcess_PausedConnectionMaterializesWithoutDelivering(t *testing.
 
 	store := &recordedMaterialization{}
 	h := newTestStreamHandler(t, store, fakeVerifier{accept: "tok"}).
-		WithConnectionPausedResolver(func(_ context.Context, subID string) (bool, error) {
+		WithSubscriptionHeldResolver(func(_ context.Context, subID string) (bool, error) {
 			return subID == "sub_paused", nil
 		})
 	router := chi.NewRouter()
@@ -254,7 +254,7 @@ func TestStreamProcess_PausedConnectionMaterializesWithoutDelivering(t *testing.
 	var resp processResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	assert.True(t, resp.Ack)
-	assert.False(t, delivered, "must not deliver when connection is paused")
+	assert.False(t, delivered, "must not deliver while the subscription is held")
 	assert.Equal(t, 1, store.pendingCalls)
 	assert.Zero(t, store.failureCalls)
 }

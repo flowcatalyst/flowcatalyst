@@ -55,7 +55,7 @@ func pollAndCapture(t *testing.T, pool *pgxpool.Pool) []common.Message {
 	dispatcher := NewMessageGroupDispatcher(pool, pub,
 		NewDispatchAuthService("test-secret"), "http://localhost:8080/api/dispatch/process")
 	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher,
-		NewPausedConnectionCache(pool, time.Minute))
+		NewHoldCache(pool, time.Minute))
 
 	mustPoll(t, poller, context.Background())
 	return pub.captured()

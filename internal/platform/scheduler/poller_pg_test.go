@@ -81,7 +81,7 @@ func TestPollOnce_BatchPublishFailureRevertsToPending(t *testing.T) {
 	seedJob(t, pool, id2, "PENDING", "grp_batchfail_it", "")
 
 	dispatcher := NewMessageGroupDispatcher(pool, failPublisher{}, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process")
-	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewPausedConnectionCache(pool, time.Minute))
+	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewHoldCache(pool, time.Minute))
 
 	mustPoll(t, poller, ctx)
 
@@ -90,10 +90,10 @@ func TestPollOnce_BatchPublishFailureRevertsToPending(t *testing.T) {
 }
 
 // newTestPoller wires a poller against the shared pool with a fresh
-// paused cache (first PausedSubscriptionIDs call always refreshes).
+// paused cache (first HeldSubscriptionIDs call always refreshes).
 func newTestPoller(pool *pgxpool.Pool) *PendingJobPoller {
 	dispatcher := NewMessageGroupDispatcher(pool, &capturePublisher{}, NewDispatchAuthService("test-secret"), "http://localhost:8080/api/dispatch/process")
-	cache := NewPausedConnectionCache(pool, time.Minute)
+	cache := NewHoldCache(pool, time.Minute)
 	return NewPendingJobPoller(DefaultConfig(), pool, dispatcher, cache)
 }
 

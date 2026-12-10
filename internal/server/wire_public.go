@@ -207,21 +207,16 @@ func registerPublicRoutes(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *use
 			WithClientCodeResolver(client.NewCachedIdentifierResolver(repos.clientRepo, time.Minute)).
 			// A job of a SUSPENDED or ARCHIVED pool already on the queue is
 			// handed back to PENDING, undelivered (the scheduler holds the
-			// rest, on its PausedCacheTTL). Refreshed every 5s: one small read.
+			// rest, on its HoldCacheTTL). Refreshed every 5s: one small read.
 			WithPoolHeldResolver(dispatchpool.NewHeldPoolCache(repos.dispatchPoolRepo, 5*time.Second).IsHeld).
 			// A job of a function's subscription goes to the platform's own
 			// runner and is delivered through the internal delivery policy.
 			WithFunctionTargetResolver(dispatchprocessing.NewFunctionTargetResolver(repos.subscriptionRepo.FindByID))
 		if pool != nil {
-			pausedCache := scheduler.NewPausedConnectionCache(pool, 5*time.Second)
-			procHandler = procHandler.WithConnectionPausedResolver(func(ctx context.Context, subscriptionID string) (bool, error) {
-				paused, err := pausedCache.PausedSubscriptionIDs(ctx)
-				if err != nil {
-					return false, err
-				}
-				_, ok := paused[subscriptionID]
-				return ok, nil
-			})
+			// A STREAM delivery of a subscription held since it was queued
+			// (paused or disabled, or its connection) is handed back to
+			// PENDING, undelivered.
+			procHandler = procHandler.WithSubscriptionHeldResolver(scheduler.NewHoldCache(pool, 5*time.Second).IsSubscriptionHeld)
 		}
 		procHandler.Mount(r)
 

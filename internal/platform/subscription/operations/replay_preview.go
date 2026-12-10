@@ -28,7 +28,9 @@ const (
 	ReplayFromTooOld    = "REPLAY_FROM_TOO_OLD"
 	ReplayTooManyEvents = "REPLAY_TOO_MANY_EVENTS"
 	ReplayCountTimedOut = "REPLAY_COUNT_TIMED_OUT"
-	ReplayNotActive     = "SUBSCRIPTION_NOT_ACTIVE"
+	// ReplayNotActive: the subscription is DISABLED (the code predates
+	// the name).
+	ReplayNotActive = "SUBSCRIPTION_NOT_ACTIVE"
 )
 
 // ReplayLimits bound a replay: how far back it may start, and how many

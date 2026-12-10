@@ -14,9 +14,10 @@ var (
 		Name: "fc_stream_dispatched_total",
 		Help: "Total number of STREAM subscription deliveries published directly to the queue.",
 	})
-	streamMaterializedPaused = promauto.NewCounter(prometheus.CounterOpts{
+	streamMaterializedHeld = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "fc_stream_materialized_paused_total",
-		Help: "Total number of STREAM deliveries materialized into PENDING msg_dispatch_jobs because the target connection was paused or dispatch pool was held.",
+		// The name is kept for dashboards; the deliveries are those held.
+		Help: "Total number of STREAM deliveries materialized into PENDING msg_dispatch_jobs because the subscription or its connection was held (paused or disabled) or the dispatch pool was held.",
 	})
 	streamFallbackDurable = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "fc_stream_fallback_durable_total",
@@ -42,8 +43,8 @@ func ObserveDelivered() { streamDelivered.Inc() }
 // ObserveMaterializedFailed increments fc_stream_materialized_failed_total.
 func ObserveMaterializedFailed() { streamMaterializedFailed.Inc() }
 
-// ObserveMaterializedPaused increments fc_stream_materialized_paused_total.
-func ObserveMaterializedPaused() { streamMaterializedPaused.Inc() }
+// ObserveMaterializedHeld increments fc_stream_materialized_paused_total.
+func ObserveMaterializedHeld() { streamMaterializedHeld.Inc() }
 
 // ObserveExpired increments fc_stream_expired_total.
 func ObserveExpired() { streamExpired.Inc() }

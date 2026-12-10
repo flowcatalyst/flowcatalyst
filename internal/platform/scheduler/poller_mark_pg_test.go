@@ -128,7 +128,7 @@ func TestLane_DoesNotRegressAJobTheCallbackAlreadyMovedOn(t *testing.T) {
 	})
 	poller := NewPendingJobPoller(DefaultConfig(), pool,
 		NewMessageGroupDispatcher(pool, pub, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process"),
-		NewPausedConnectionCache(pool, time.Minute))
+		NewHoldCache(pool, time.Minute))
 	before := value(t, MetricsRegistry, "fc_scheduler_mark_queued_not_updated_total")
 
 	mustPoll(t, poller, ctx)

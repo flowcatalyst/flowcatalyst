@@ -52,7 +52,7 @@ const (
 // and the position together, so a restart or a change of leader resumes after
 // the last committed event and neither repeats nor misses one. While a replay
 // is PENDING or RUNNING its subscription's deliveries are held (the
-// scheduler's paused-subscription set), so replayed older events are delivered
+// scheduler's HoldCache), so replayed older events are delivered
 // before newer ones.
 //
 // Leader-gated on the stream leader and one replay at a time: each Tick does
@@ -272,12 +272,12 @@ func (w *ReplayWorker) start(ctx context.Context, id string) (bool, error) {
 		return false, nil
 	}
 
-	sub, err := loadActiveSubscription(ctx, w.Pool, rep.subscriptionID)
+	sub, err := loadMatchingSubscription(ctx, w.Pool, rep.subscriptionID)
 	if err != nil {
 		return false, fmt.Errorf("load subscription: %w", err)
 	}
 	if sub == nil {
-		return true, w.finish(ctx, id, replayCancelled, "the subscription is no longer active")
+		return true, w.finish(ctx, id, replayCancelled, "the subscription is disabled, or its connection is, or it is gone")
 	}
 	types, err := ResolveReplayEventTypes(ctx, w.Pool, sub.EventTypePatterns, sub.ClientID)
 	if err != nil {
@@ -351,14 +351,14 @@ func (w *ReplayWorker) batch(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 
-	sub, err := loadActiveSubscription(ctx, tx, rep.subscriptionID)
+	sub, err := loadMatchingSubscription(ctx, tx, rep.subscriptionID)
 	if err != nil {
 		return false, fmt.Errorf("load subscription: %w", err)
 	}
 	if sub == nil {
 		if _, err := tx.Exec(ctx,
 			`UPDATE msg_subscription_replays
-			    SET status = 'CANCELLED', last_error = 'the subscription is no longer active',
+			    SET status = 'CANCELLED', last_error = 'the subscription is disabled, or its connection is, or it is gone',
 			        finished_at = $2, updated_at = NOW()
 			  WHERE id = $1`, id, w.now()); err != nil {
 			return false, err

@@ -16,7 +16,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduler"
 )
 
-// DefaultCacheTTL is how long STREAM event-type and active-subscription
+// DefaultCacheTTL is how long STREAM event-type and matching-subscription
 // snapshots are cached in memory before refreshing from Postgres.
 const DefaultCacheTTL = 5 * time.Second
 
@@ -25,7 +25,7 @@ const DefaultCacheTTL = 5 * time.Second
 type PGProvider struct {
 	pool       *pgxpool.Pool
 	eventTypes *eventtype.Repository
-	paused     *scheduler.PausedConnectionCache
+	holds      *scheduler.HoldCache
 	heldPools  *dispatchpool.HeldPoolCache
 	poolCodes  *scheduler.PoolCodeResolver
 	ttl        time.Duration
@@ -53,7 +53,7 @@ func NewPGProvider(
 	return &PGProvider{
 		pool:       pool,
 		eventTypes: eventTypes,
-		paused:     scheduler.NewPausedConnectionCache(pool, ttl),
+		holds:      scheduler.NewHoldCache(pool, ttl),
 		heldPools:  dispatchpool.NewHeldPoolCache(poolRepo, ttl),
 		poolCodes:  scheduler.NewPoolCodeResolver(pool, ttl),
 		ttl:        ttl,
@@ -88,8 +88,9 @@ func (p *PGProvider) StreamEventTypes(ctx context.Context) (map[string]struct{},
 	return p.streamSet, nil
 }
 
-// ActiveSubscriptions returns the cached set of ACTIVE subscriptions.
-func (p *PGProvider) ActiveSubscriptions(ctx context.Context) ([]Subscription, error) {
+// MatchingSubscriptions returns the cached set of subscriptions that make
+// jobs (loadMatchingSubscriptions).
+func (p *PGProvider) MatchingSubscriptions(ctx context.Context) ([]Subscription, error) {
 	p.subMu.RLock()
 	if !p.subLoadedAt.IsZero() && time.Since(p.subLoadedAt) < p.ttl {
 		out := p.subs
@@ -103,10 +104,10 @@ func (p *PGProvider) ActiveSubscriptions(ctx context.Context) ([]Subscription, e
 	if !p.subLoadedAt.IsZero() && time.Since(p.subLoadedAt) < p.ttl {
 		return p.subs, nil
 	}
-	subs, err := loadActiveSubscriptions(ctx, p.pool)
+	subs, err := loadMatchingSubscriptions(ctx, p.pool)
 	if err != nil {
 		if !p.subLoadedAt.IsZero() {
-			slog.WarnContext(ctx, "streamdispatch: active subscription cache refresh failed; serving stale cache", "err", err)
+			slog.WarnContext(ctx, "streamdispatch: matching subscription cache refresh failed; serving stale cache", "err", err)
 			return p.subs, nil
 		}
 		return nil, err
@@ -116,10 +117,10 @@ func (p *PGProvider) ActiveSubscriptions(ctx context.Context) ([]Subscription, e
 	return p.subs, nil
 }
 
-// PausedSubscriptions returns the cached set of subscription IDs whose
-// connection is currently PAUSED.
-func (p *PGProvider) PausedSubscriptions(ctx context.Context) (map[string]struct{}, error) {
-	return p.paused.PausedSubscriptionIDs(ctx)
+// HeldSubscriptions returns the cached set of held subscription ids
+// (scheduler.HoldCache).
+func (p *PGProvider) HeldSubscriptions(ctx context.Context) (map[string]struct{}, error) {
+	return p.holds.HeldSubscriptionIDs(ctx)
 }
 
 // IsPoolHeld reports whether poolID is currently SUSPENDED or ARCHIVED.
@@ -132,7 +133,12 @@ func (p *PGProvider) ResolvePoolCode(ctx context.Context, poolID, clientID strin
 	return p.poolCodes.Resolve(ctx, poolID, clientID)
 }
 
-func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]Subscription, error) {
+// loadMatchingSubscriptions loads the subscriptions whose events make jobs
+// (owner's ruling 2026-12-10): ACTIVE, or PAUSED (its jobs are made and
+// held), and on no connection or one that is not DISABLED. A DISABLED
+// subscription, or one on a DISABLED connection, makes none. The rule is
+// stream.queryMatchingSubscriptions's.
+func loadMatchingSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]Subscription, error) {
 	rows, err := pool.Query(ctx,
 		`SELECT s.id, s.client_id, s.application_code, s.target, s.mode, s.data_only,
 		        s.connection_id, s.dispatch_pool_id, s.service_account_id, s.max_retries,
@@ -140,7 +146,9 @@ func loadActiveSubscriptions(ctx context.Context, pool *pgxpool.Pool) ([]Subscri
 		        s.delay_seconds, s.max_age_seconds, e.event_type_code
 		   FROM msg_subscriptions s
 		   LEFT JOIN msg_subscription_event_types e ON e.subscription_id = s.id
-		  WHERE s.status = 'ACTIVE'
+		   LEFT JOIN msg_connections c ON c.id = s.connection_id
+		  WHERE s.status IN ('ACTIVE', 'PAUSED')
+		    AND (c.status IS NULL OR c.status <> 'DISABLED')
 		  ORDER BY s.id`)
 	if err != nil {
 		return nil, err

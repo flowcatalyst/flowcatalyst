@@ -122,10 +122,11 @@ type subReplayView struct {
 	// CanReplay: the caller may pause and resume the subscription, which is
 	// the permission that starts and cancels a replay.
 	CanReplay bool
-	// Active: the subscription is ACTIVE; a replay needs it so.
-	Active  bool
-	Live    *replayRow
-	History []replayRow
+	// MakesJobs: the subscription is ACTIVE or PAUSED (not DISABLED); a
+	// replay needs it so.
+	MakesJobs bool
+	Live      *replayRow
+	History   []replayRow
 	// Form shows the replay form; From is its value, Min and Max its bounds.
 	Form        bool
 	From        string
@@ -233,7 +234,7 @@ func (h *Subscriptions) replayView(ctx context.Context, ac *auth.AuthContext, s 
 	v := &subReplayView{
 		SubID: s.ID, Base: subURL(s.ID),
 		CanReplay: auth.CanUpdateSubscriptions(ac) == nil,
-		Active:    s.Status == subscription.StatusActive,
+		MakesJobs: s.Status.MakesJobs(),
 		MaxDays:   limits.MaxDays,
 		// Rounded up to the minute so the first choosable minute is allowed.
 		Min:  now.AddDate(0, 0, -limits.MaxDays).Truncate(time.Minute).Add(time.Minute).Format(windowMinuteLayout),
@@ -260,7 +261,7 @@ func (h *Subscriptions) replayView(ctx context.Context, ac *auth.AuthContext, s 
 	for _, r := range recent {
 		v.History = append(v.History, toReplayRow(r))
 	}
-	v.Form = o.Form && v.CanReplay && v.Active && v.Live == nil
+	v.Form = o.Form && v.CanReplay && v.MakesJobs && v.Live == nil
 	return v
 }
 

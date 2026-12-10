@@ -26,30 +26,30 @@ import (
 //	fc_scheduler_jobs_withheld_doomed_total            claimed jobs not submitted: behind a doomed in-flight job of their group (left PENDING)
 //	fc_scheduler_mark_queued_not_updated_total         published jobs the QUEUED update skipped: already past PENDING
 //	fc_scheduler_last_successful_poll_timestamp_seconds
-//	fc_scheduler_paused_subscriptions                  subscriptions excluded from the claim as paused
-//	fc_scheduler_paused_connections                    PAUSED connections whose own jobs the claim excludes
+//	fc_scheduler_paused_subscriptions                  subscriptions held from the claim (HoldCache; name kept for dashboards)
+//	fc_scheduler_paused_connections                    PAUSED or DISABLED connections whose own jobs the claim holds
 //	fc_scheduler_claims_already_inflight_total         claimed rows dropped because the job was already in flight (never expected)
 //	fc_scheduler_held_groups                           message groups remembered as held (skipped by the claim for 5s)
 //	fc_scheduler_stale_jobs_recovered_total{status}    stale QUEUED / PROCESSING jobs returned to PENDING
 //	fc_scheduler_pending_backlog_jobs                  PENDING jobs, saturating at 100,001 (leader, every 30s)
 //	fc_scheduler_pending_oldest_age_seconds            created_at age of the first due PENDING job in claim order (0 when none)
 //
-// There is no "skipped paused" counter: paused subscriptions are excluded by
-// the claim query itself, so a paused row is never seen, only the size of the
+// There is no "skipped held" counter: held subscriptions are excluded by
+// the claim query itself, so a held row is never seen, only the size of the
 // excluded set (the gauge above).
 var MetricsRegistry = prometheus.NewRegistry()
 
 var schedMetrics = newSchedulerMetrics(MetricsRegistry)
 
 type schedulerMetrics struct {
-	claimed, published, unpublished, skippedHeld, fullBatches, pollErrors      prometheus.Counter
-	pollDuration, claimDuration                                                prometheus.Histogram
-	lanePublish                                                                *prometheus.HistogramVec
-	droppedPoisoned, markNotUpdated, withheldDoomed                            prometheus.Counter
-	lastSuccess, pausedSubscriptions, pausedConnections, bufferInUse, inflight prometheus.Gauge
-	alreadyInFlight                                                            prometheus.Counter
-	staleJobsRecovered                                                         *prometheus.CounterVec
-	queueBacklogRows, queueOldestAge, heldGroups                               prometheus.Gauge
+	claimed, published, unpublished, skippedHeld, fullBatches, pollErrors  prometheus.Counter
+	pollDuration, claimDuration                                            prometheus.Histogram
+	lanePublish                                                            *prometheus.HistogramVec
+	droppedPoisoned, markNotUpdated, withheldDoomed                        prometheus.Counter
+	lastSuccess, heldSubscriptions, heldConnections, bufferInUse, inflight prometheus.Gauge
+	alreadyInFlight                                                        prometheus.Counter
+	staleJobsRecovered                                                     *prometheus.CounterVec
+	queueBacklogRows, queueOldestAge, heldGroups                           prometheus.Gauge
 }
 
 func newSchedulerMetrics(reg prometheus.Registerer) *schedulerMetrics {
@@ -93,13 +93,13 @@ func newSchedulerMetrics(reg prometheus.Registerer) *schedulerMetrics {
 			Name: "fc_scheduler_last_successful_poll_timestamp_seconds",
 			Help: "Unix time of the last poll that finished without error.",
 		}),
-		pausedSubscriptions: prometheus.NewGauge(prometheus.GaugeOpts{
+		heldSubscriptions: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "fc_scheduler_paused_subscriptions",
-			Help: "Subscriptions whose connection is PAUSED, excluded from the claim.",
+			Help: "Subscriptions held from the claim: not ACTIVE, on a connection not ACTIVE, or with a live replay.",
 		}),
-		pausedConnections: prometheus.NewGauge(prometheus.GaugeOpts{
+		heldConnections: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "fc_scheduler_paused_connections",
-			Help: "PAUSED connections whose own jobs (a function's fn.dispatch) are excluded from the claim.",
+			Help: "PAUSED or DISABLED connections whose own jobs (a function's fn.dispatch, an SDK job naming one) are held from the claim.",
 		}),
 		alreadyInFlight: counter("fc_scheduler_claims_already_inflight_total", "Claimed rows dropped because the job was already in this process's in-flight set (the claim excludes them, so this is never expected)."),
 		staleJobsRecovered: prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -123,7 +123,7 @@ func newSchedulerMetrics(reg prometheus.Registerer) *schedulerMetrics {
 		m.staleJobsRecovered.WithLabelValues(st)
 	}
 	reg.MustRegister(m.claimed, m.published, m.unpublished, m.skippedHeld, m.fullBatches,
-		m.pollErrors, m.pollDuration, m.lastSuccess, m.pausedSubscriptions, m.pausedConnections,
+		m.pollErrors, m.pollDuration, m.lastSuccess, m.heldSubscriptions, m.heldConnections,
 		m.claimDuration, m.lanePublish, m.droppedPoisoned, m.markNotUpdated, m.withheldDoomed, m.bufferInUse, m.inflight,
 		m.alreadyInFlight, m.staleJobsRecovered, m.heldGroups, m.queueBacklogRows, m.queueOldestAge)
 	return m

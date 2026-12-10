@@ -116,8 +116,11 @@ func TestSubscriptionReplayPageAgainstPostgres(t *testing.T) {
 	assert.Contains(t, body, "Cancelled")
 	assert.NotContains(t, body, "Deliveries held")
 
-	do(req{method: http.MethodPost, target: base + "/pause", datastar: true, form: url.Values{}})
+	// A DISABLED subscription makes no jobs, so it is not replayed (a PAUSED
+	// one is: its replayed jobs are held with the rest).
+	_, err = pool.Exec(context.Background(), `UPDATE msg_subscriptions SET status = 'DISABLED' WHERE id = $1`, s.ID)
+	require.NoError(t, err)
 	body = do(req{method: http.MethodPost, target: base + "/replay", datastar: true, form: url.Values{"from": {from}}})
-	assert.Contains(t, body, "not active")
+	assert.Contains(t, body, "the subscription is disabled; enable it first")
 	assert.Equal(t, []string{"CANCELLED"}, rows())
 }

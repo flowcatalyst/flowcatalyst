@@ -94,7 +94,7 @@ func StartScheduler(ctx context.Context, sharedPool *pgxpool.Pool, cfg EnvCfg, s
 	}
 	var poolCodes *scheduler.PoolCodeResolver
 	if pool != nil {
-		poolCodes = scheduler.NewPoolCodeResolver(pool, scfg.PausedCacheTTL)
+		poolCodes = scheduler.NewPoolCodeResolver(pool, scfg.HoldCacheTTL)
 	}
 	pub, err := schedulerPublisher(ctx, pool, cfg, settings, poolCodes)
 	if err != nil {
@@ -205,11 +205,11 @@ func schedulerPublisher(ctx context.Context, pool *pgxpool.Pool, cfg EnvCfg, set
 	}
 	scfg := scheduler.DefaultConfig()
 	if poolCodes == nil {
-		poolCodes = scheduler.NewPoolCodeResolver(pool, scfg.PausedCacheTTL)
+		poolCodes = scheduler.NewPoolCodeResolver(pool, scfg.HoldCacheTTL)
 	}
 	destinations := scheduler.NewDestinationResolver(
 		poolCodes,
-		scheduler.NewSubscriptionPriorityCache(pool, scfg.PausedCacheTTL),
+		scheduler.NewSubscriptionPriorityCache(pool, scfg.HoldCacheTTL),
 		settings,
 	)
 	if settings.SQS {

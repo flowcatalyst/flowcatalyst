@@ -18,9 +18,9 @@ import (
 // so its jobs stay PENDING and the replayed older events go first; once the
 // replay is COMPLETED, CANCELLED or FAILED the hold is released.
 //
-// Mutant: drop the replay half of the UNION in PausedConnectionCache.current:
+// Mutant: drop the replay half of the UNION in HoldCache.current:
 // the held assertions go red (the claim returns the job).
-func TestPausedConnectionCache_HoldsASubscriptionWithALiveReplay(t *testing.T) {
+func TestHoldCache_HoldsASubscriptionWithALiveReplay(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
 
@@ -49,16 +49,16 @@ func TestPausedConnectionCache_HoldsASubscriptionWithALiveReplay(t *testing.T) {
 	}
 	// A fresh cache per assertion (ttl 0 refreshes on every read).
 	held := func() (bool, []string) {
-		subs, conns, err := NewPausedConnectionCache(pool, 0).PausedSlices(ctx)
+		subs, conns, err := NewHoldCache(pool, 0).HeldSlices(ctx)
 		require.NoError(t, err)
-		ids, err := NewPausedConnectionCache(pool, 0).PausedSubscriptionIDs(ctx)
+		ids, err := NewHoldCache(pool, 0).HeldSubscriptionIDs(ctx)
 		require.NoError(t, err)
 		_, inSet := ids[subID]
 		assert.Equal(t, slices.Contains(subs, subID), inSet, "the slice and the set agree")
 		return slices.Contains(subs, subID), conns
 	}
 	claimed := func() bool {
-		subs, conns, err := NewPausedConnectionCache(pool, 0).PausedSlices(ctx)
+		subs, conns, err := NewHoldCache(pool, 0).HeldSlices(ctx)
 		require.NoError(t, err)
 		rows, err := dispatchjob.NewLifecycle(pool).ClaimPending(ctx, 100, subs, nil, nil, conns, nil)
 		require.NoError(t, err)
@@ -84,10 +84,10 @@ func TestPausedConnectionCache_HoldsASubscriptionWithALiveReplay(t *testing.T) {
 	}
 }
 
-// Even when PausedCacheTTL is 60s, live replay holds refresh on replayTTL so
+// Even when HoldCacheTTL is 60s, live replay holds refresh on replayTTL so
 // the scheduler observes a newly requested replay well within ReplayWorker's
 // 10s settle window.
-func TestPausedConnectionCache_ReplayHoldRefreshesFasterThanPausedTTL(t *testing.T) {
+func TestHoldCache_ReplayHoldRefreshesFasterThanPausedTTL(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
 
@@ -104,8 +104,8 @@ func TestPausedConnectionCache_ReplayHoldRefreshesFasterThanPausedTTL(t *testing
 		_, _ = pool.Exec(ctx, `DELETE FROM msg_subscriptions WHERE id = $1`, subID)
 	})
 
-	cache := NewPausedConnectionCache(pool, time.Minute).WithReplayHoldTTL(20 * time.Millisecond)
-	subs, _, err := cache.PausedSlices(ctx)
+	cache := NewHoldCache(pool, time.Minute).WithReplayHoldTTL(20 * time.Millisecond)
+	subs, _, err := cache.HeldSlices(ctx)
 	require.NoError(t, err)
 	assert.False(t, slices.Contains(subs, subID), "no replay yet")
 
@@ -115,7 +115,7 @@ func TestPausedConnectionCache_ReplayHoldRefreshesFasterThanPausedTTL(t *testing
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool {
-		s, _, err := cache.PausedSlices(ctx)
+		s, _, err := cache.HeldSlices(ctx)
 		return err == nil && slices.Contains(s, subID)
 	}, 2*time.Second, 10*time.Millisecond, "replay hold picked up on replayTTL without waiting 60s")
 }

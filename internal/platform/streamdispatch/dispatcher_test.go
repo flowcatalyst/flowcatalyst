@@ -21,7 +21,7 @@ import (
 type fakeProvider struct {
 	streamTypes map[string]struct{}
 	subs        []streamdispatch.Subscription
-	pausedSubs  map[string]struct{}
+	heldSubs    map[string]struct{}
 	heldPools   map[string]bool
 	poolCodes   map[string]string
 }
@@ -30,12 +30,12 @@ func (f *fakeProvider) StreamEventTypes(context.Context) (map[string]struct{}, e
 	return f.streamTypes, nil
 }
 
-func (f *fakeProvider) ActiveSubscriptions(context.Context) ([]streamdispatch.Subscription, error) {
+func (f *fakeProvider) MatchingSubscriptions(context.Context) ([]streamdispatch.Subscription, error) {
 	return f.subs, nil
 }
 
-func (f *fakeProvider) PausedSubscriptions(context.Context) (map[string]struct{}, error) {
-	return f.pausedSubs, nil
+func (f *fakeProvider) HeldSubscriptions(context.Context) (map[string]struct{}, error) {
+	return f.heldSubs, nil
 }
 
 func (f *fakeProvider) IsPoolHeld(_ context.Context, poolID string) (bool, error) {
@@ -100,7 +100,7 @@ func TestStreamEndpointFromProcessing(t *testing.T) {
 		streamdispatch.StreamEndpointFromProcessing(""))
 }
 
-func TestDispatcherPublishesActiveAndMaterializesPausedOrHeld(t *testing.T) {
+func TestDispatcherPublishesActiveAndMaterializesHeld(t *testing.T) {
 	clientA := "cli_A"
 	poolActive := "pool_ok"
 	poolHeld := "pool_held"
@@ -151,9 +151,9 @@ func TestDispatcherPublishesActiveAndMaterializesPausedOrHeld(t *testing.T) {
 				EventTypePatterns: []string{"fleet:gps:ping:recorded"},
 			},
 		},
-		pausedSubs: map[string]struct{}{"sub_paused_conn": {}},
-		heldPools:  map[string]bool{poolHeld: true},
-		poolCodes:  map[string]string{poolActive + ":" + clientA: "acme-FAST"},
+		heldSubs:  map[string]struct{}{"sub_paused_conn": {}},
+		heldPools: map[string]bool{poolHeld: true},
+		poolCodes: map[string]string{poolActive + ":" + clientA: "acme-FAST"},
 	}
 
 	pub := &fakePublisher{}
@@ -189,7 +189,7 @@ func TestDispatcherPublishesActiveAndMaterializesPausedOrHeld(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"lat":-33.8,"lng":151.2}`, string(decoded))
 
-	// Verify paused connection + held pool deliveries were materialized as PENDING jobs.
+	// Verify held subscription + held pool deliveries were materialized as PENDING jobs.
 	require.Len(t, mat.jobs, 2)
 	subIDs := []string{*mat.jobs[0].SubscriptionID, *mat.jobs[1].SubscriptionID}
 	assert.ElementsMatch(t, []string{"sub_paused_conn", "sub_held_pool"}, subIDs)

@@ -31,10 +31,11 @@ type ClaimedJob struct {
 	UpdatedAt time.Time
 }
 
-// ClaimPendingSQL is the claim ($1 = limit, $2 = paused subscription ids, $3 =
-// groups remembered as held, $4 = the caller's in-flight ids, $5 = paused
-// connection ids: a job that names its own connection, as a function's
-// fn.dispatch does, is held while that connection is PAUSED; $6 = held pool
+// ClaimPendingSQL is the claim ($1 = limit, $2 = held subscription ids
+// (scheduler.HoldCache), $3 = groups remembered as held, $4 = the caller's
+// in-flight ids, $5 = held connection ids: a job that names its own
+// connection, as a function's fn.dispatch does, is held while that connection
+// is PAUSED or DISABLED; $6 = held pool
 // ids: a job whose dispatch pool is SUSPENDED or ARCHIVED waits, PENDING, until
 // the pool is resumed — see dispatchpool.HeldStatuses). One plain SELECT: no
 // lock, no transaction, no write. It walks idx_dispatch_jobs_status_group in order
@@ -56,8 +57,8 @@ const ClaimPendingSQL = `SELECT id, created_at, message_group, sequence, schedul
  LIMIT $1`
 
 // ClaimPendingStatement is the claim's SQL and arguments, for plan tests.
-func ClaimPendingStatement(limit int, paused, held, inFlight, pausedConns, heldPools []string) Statement {
-	return Statement{"claim", ClaimPendingSQL, []any{limit, nn(paused), nn(held), nn(inFlight), nn(pausedConns), nn(heldPools)}}
+func ClaimPendingStatement(limit int, heldSubs, heldGroups, inFlight, heldConns, heldPools []string) Statement {
+	return Statement{"claim", ClaimPendingSQL, []any{limit, nn(heldSubs), nn(heldGroups), nn(inFlight), nn(heldConns), nn(heldPools)}}
 }
 
 func nn(a []string) []string {
@@ -68,12 +69,12 @@ func nn(a []string) []string {
 }
 
 // ClaimPending returns up to limit due PENDING jobs in delivery order — message_group
-// (NULLs last), sequence, created_at, id — outside the paused subscriptions, the held
-// groups and the in-flight ids, and outside the paused connections (pausedConns)
+// (NULLs last), sequence, created_at, id — outside the held subscriptions, the held
+// groups and the in-flight ids, and outside the held connections (heldConns)
 // for jobs that name their own, and outside the held (SUSPENDED/ARCHIVED) pools.
 // RETURNING-free: nothing is written.
-func (l *Lifecycle) ClaimPending(ctx context.Context, limit int, paused, held, inFlight, pausedConns, heldPools []string) ([]ClaimedJob, error) {
-	rows, err := l.ex.Query(ctx, ClaimPendingSQL, limit, nn(paused), nn(held), nn(inFlight), nn(pausedConns), nn(heldPools))
+func (l *Lifecycle) ClaimPending(ctx context.Context, limit int, heldSubs, heldGroups, inFlight, heldConns, heldPools []string) ([]ClaimedJob, error) {
+	rows, err := l.ex.Query(ctx, ClaimPendingSQL, limit, nn(heldSubs), nn(heldGroups), nn(inFlight), nn(heldConns), nn(heldPools))
 	if err != nil {
 		return nil, err
 	}

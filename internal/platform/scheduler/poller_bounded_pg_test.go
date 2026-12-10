@@ -37,7 +37,7 @@ func TestPollOnce_StalledPublishIsBoundedAndLeavesTheClaimPending(t *testing.T) 
 	seedJob(t, pool, id1, "PENDING", "grp_bound_it01", "")
 	seedJob(t, pool, id2, "PENDING", "grp_bound_it02", "")
 	dispatcher := NewMessageGroupDispatcher(pool, stallPublisher{}, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process")
-	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewPausedConnectionCache(pool, time.Minute))
+	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewHoldCache(pool, time.Minute))
 
 	start := time.Now()
 	claimed, _ := mustPoll(t, poller, ctx)
@@ -50,7 +50,7 @@ func TestPollOnce_StalledPublishIsBoundedAndLeavesTheClaimPending(t *testing.T) 
 	capture := &capturePublisher{}
 	healthy := NewPendingJobPoller(DefaultConfig(), pool,
 		NewMessageGroupDispatcher(pool, capture, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process"),
-		NewPausedConnectionCache(pool, time.Minute))
+		NewHoldCache(pool, time.Minute))
 	mustPoll(t, healthy, ctx)
 	assert.Equal(t, "QUEUED", jobStatus(t, pool, id1))
 }
@@ -77,7 +77,7 @@ func TestLane_MarkQueuedSurvivesACancelledContext(t *testing.T) {
 	lctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	dispatcher := NewMessageGroupDispatcher(pool, cancelAfterPublish{cancel}, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process")
-	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewPausedConnectionCache(pool, time.Minute))
+	poller := NewPendingJobPoller(DefaultConfig(), pool, dispatcher, NewHoldCache(pool, time.Minute))
 
 	wg := poller.startLanes(lctx)
 	res := poller.claimOnce(context.Background())

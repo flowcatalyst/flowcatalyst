@@ -133,7 +133,7 @@ func TestConcurrency_LanesPollerAndCallbacksAgainstABurst(t *testing.T) {
 	pub := &orderedPublisher{seen: map[string]int{}, lastSeq: map[string]int{}, out: make(chan string, 100_000)}
 	dispatcher := NewMessageGroupDispatcher(schedPool, pub, NewDispatchAuthService("s"), "http://localhost/api/dispatch/process")
 	cfg := DefaultConfig()
-	poller := NewPendingJobPoller(cfg, schedPool, dispatcher, NewPausedConnectionCache(schedPool, time.Minute))
+	poller := NewPendingJobPoller(cfg, schedPool, dispatcher, NewHoldCache(schedPool, time.Minute))
 
 	m0 := monthStart(time.Now().UTC(), 0)
 	var completed atomic.Int64

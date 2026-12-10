@@ -130,11 +130,13 @@ const notBeforeRecheck = 5 * time.Minute
 // now — SUSPENDED or ARCHIVED (see dispatchpool.HeldPools). nil = never held.
 type PoolHeldResolver func(ctx context.Context, poolID string) (bool, error)
 
-// ConnectionPausedResolver reports whether the connection behind a
-// subscription is currently PAUSED. Used by /api/dispatch/stream-process to
-// materialize in-flight STREAM messages into PENDING msg_dispatch_jobs when a
-// connection is paused while messages are already on the queue. nil = never paused.
-type ConnectionPausedResolver func(ctx context.Context, subscriptionID string) (bool, error)
+// SubscriptionHeldResolver reports whether a subscription's deliveries are
+// held right now (scheduler.HoldCache): it is PAUSED or DISABLED, its
+// connection is, or it has a live replay. Used by
+// /api/dispatch/stream-process to materialize in-flight STREAM messages into
+// PENDING msg_dispatch_jobs when the hold starts while messages are already
+// on the queue. nil = never held.
+type SubscriptionHeldResolver func(ctx context.Context, subscriptionID string) (bool, error)
 
 // Verifier checks the HMAC bearer token the router forwards (the scheduler
 // signed the job id). Satisfied by *scheduler.DispatchAuthService. previousKey
@@ -161,9 +163,9 @@ type Handler struct {
 	// poolHeld (nil = pools never hold) hands back jobs of a SUSPENDED or
 	// ARCHIVED pool; see WithPoolHeldResolver.
 	poolHeld PoolHeldResolver
-	// connPaused (nil = connections never pause at stream-process) materializes
-	// in-flight STREAM deliveries for a PAUSED connection into PENDING jobs.
-	connPaused ConnectionPausedResolver
+	// subHeld (nil = subscriptions never held at stream-process) materializes
+	// in-flight STREAM deliveries of a held subscription into PENDING jobs.
+	subHeld SubscriptionHeldResolver
 	// streamStore overrides Postgres materialization in unit tests. When nil,
 	// stream-process materializes directly via h.repo.
 	streamStore streamStore
@@ -259,12 +261,12 @@ func (h *Handler) WithPoolHeldResolver(fn PoolHeldResolver) *Handler {
 	return h
 }
 
-// WithConnectionPausedResolver wires paused-connection checks for
-// POST /api/dispatch/stream-process so in-flight STREAM deliveries for a paused
-// connection are materialized into PENDING msg_dispatch_jobs instead of being
-// delivered.
-func (h *Handler) WithConnectionPausedResolver(fn ConnectionPausedResolver) *Handler {
-	h.connPaused = fn
+// WithSubscriptionHeldResolver wires held-subscription checks for
+// POST /api/dispatch/stream-process so in-flight STREAM deliveries of a held
+// subscription (paused, disabled, on a paused or disabled connection) are
+// materialized into PENDING msg_dispatch_jobs instead of being delivered.
+func (h *Handler) WithSubscriptionHeldResolver(fn SubscriptionHeldResolver) *Handler {
+	h.subHeld = fn
 	return h
 }
 
