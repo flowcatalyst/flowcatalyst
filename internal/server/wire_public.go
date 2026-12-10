@@ -26,6 +26,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/ratelimit"
+	sdkfs "github.com/flowcatalyst/go-sdk/filesign"
 	"github.com/flowcatalyst/go-sdk/usecasepgx"
 )
 
@@ -179,6 +180,11 @@ func registerPublicRoutes(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *use
 		svcs.oauthTokenEP.RegisterRevokeRoutes(r.With(ratelimit.OptInIPLimitMiddleware(svcs.rlStore, ratelimit.BucketOAuthRevokeIP, svcs.rlPolicies.OAuthRevokeIP)))
 		svcs.oauthTokenEP.RegisterUserinfoRoutes(r)
 		svcs.oauthTokenEP.RegisterDiscoveryRoutes(r)
+		if svcs.exportSigner != nil {
+			h := svcs.exportSigner.JWKSHandler()
+			r.Method(http.MethodGet, sdkfs.WellKnownKeysPath, h)
+			r.Method(http.MethodHead, sdkfs.WellKnownKeysPath, h)
+		}
 	})
 
 	// POST /api/dispatch/process — the message router's delivery callback.

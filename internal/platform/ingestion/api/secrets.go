@@ -74,7 +74,7 @@ func (s *State) secrets(ctx context.Context, in *apicommon.IDInput) (*apicommon.
 			return nil, usecase.Internal("REPO", "config entry lookup failed", err)
 		}
 		if res.Runnable() {
-			if names, err = s.Repo.SecretNamesOf(ctx, res.Definition.Source); err != nil {
+			if names, err = s.Repo.DefinitionSecretNamesOf(ctx, res.Definition); err != nil {
 				return nil, usecase.Internal("REPO", "live kinds failed", err)
 			}
 		}

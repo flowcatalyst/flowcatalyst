@@ -18,11 +18,12 @@ import (
 // kinds and their settings, and GET /api/ingestion-source-kinds the kinds a
 // runtime adds. Secrets are names, never values.
 type IngestionDefinition struct {
-	Name               string           `json:"name"`
-	KeepFailedPayloads bool             `json:"keepFailedPayloads,omitempty" doc:"Keep the first 2 KB of a payload that failed. Off unless the client has agreed."`
-	Source             json.RawMessage  `json:"source" doc:"Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"`
-	Split              json.RawMessage  `json:"split" doc:"How a payload becomes records: {kind: none|csv|json|xml, ...}"`
-	Target             ingestion.Target `json:"target"`
+	Name                  string                           `json:"name"`
+	KeepFailedPayloads    bool                             `json:"keepFailedPayloads,omitempty" doc:"Keep the first 2 KB of a payload that failed. Off unless the client has agreed."`
+	Source                json.RawMessage                  `json:"source" doc:"Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}"`
+	Split                 json.RawMessage                  `json:"split" doc:"How a payload becomes records: {kind: none|csv|json|xml, ...}"`
+	Target                ingestion.Target                 `json:"target"`
+	SignatureVerification *ingestion.SignatureVerification `json:"signatureVerification,omitempty" doc:"Optional cryptographic signature verification for inbound payloads/files (fcsig-v1, SAP CMS/PKCS#7, or OpenPGP)"`
 }
 
 // parseDefinition reads the body strictly into a Definition; an unknown field
@@ -49,7 +50,14 @@ func definitionBody(d ingestion.Definition) (IngestionDefinition, error) {
 	if err != nil {
 		return IngestionDefinition{}, fmt.Errorf("marshal split: %w", err)
 	}
-	return IngestionDefinition{Name: d.Name, KeepFailedPayloads: d.KeepFailedPayloads, Source: source, Split: split, Target: d.Target}, nil
+	return IngestionDefinition{
+		Name:                  d.Name,
+		KeepFailedPayloads:    d.KeepFailedPayloads,
+		Source:                source,
+		Split:                 split,
+		Target:                d.Target,
+		SignatureVerification: d.SignatureVerification,
+	}, nil
 }
 
 // CreateIngestionRequest is the wire body for POST /api/ingestions.

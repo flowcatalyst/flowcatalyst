@@ -97,7 +97,7 @@ func requireReady(ctx context.Context, repo *ingestion.Repository, i *ingestion.
 		return nil
 	}
 	// The secrets the kind needs, not every text setting of an extension's.
-	names, err := repo.SecretNamesOf(ctx, res.Definition.Source)
+	names, err := repo.DefinitionSecretNamesOf(ctx, res.Definition)
 	if err != nil {
 		return usecase.Internal("REPO", "live kinds failed", err)
 	}

@@ -71,6 +71,10 @@ class IngestionVersionResponse
      */
     protected $save;
     /**
+     * @var SignatureVerification|null
+     */
+    protected $signatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      *
      * @var mixed|null
@@ -330,6 +334,24 @@ class IngestionVersionResponse
     {
         $this->initialized['save'] = true;
         $this->save = $save;
+        return $this;
+    }
+    /**
+     * @return SignatureVerification|null
+     */
+    public function getSignatureVerification(): ?SignatureVerification
+    {
+        return $this->signatureVerification;
+    }
+    /**
+     * @param SignatureVerification|null $signatureVerification
+     *
+     * @return self
+     */
+    public function setSignatureVerification(?SignatureVerification $signatureVerification): self
+    {
+        $this->initialized['signatureVerification'] = true;
+        $this->signatureVerification = $signatureVerification;
         return $this;
     }
     /**

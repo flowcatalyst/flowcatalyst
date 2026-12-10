@@ -382,7 +382,7 @@ func judgeEntry(ctx context.Context, repo *ingestion.Repository, resolver ingest
 		}
 		if res.Runnable() {
 			lives[a.ID] = &res.Definition
-			names, err := repo.SecretNamesOf(ctx, res.Definition.Source)
+			names, err := repo.DefinitionSecretNamesOf(ctx, res.Definition)
 			if err != nil {
 				return judged{}, usecase.Internal("REPO", "live kinds failed", err)
 			}
@@ -409,7 +409,7 @@ func judgeEntry(ctx context.Context, repo *ingestion.Repository, resolver ingest
 				}
 				continue
 			}
-			names, err := repo.SecretNamesOf(ctx, res.Definition.Source)
+			names, err := repo.DefinitionSecretNamesOf(ctx, res.Definition)
 			if err != nil {
 				return judged{}, usecase.Internal("REPO", "live kinds failed", err)
 			}

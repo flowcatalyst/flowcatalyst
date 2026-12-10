@@ -6,22 +6,30 @@ import io.flowcatalyst.ingestor.contract.JobRecord;
 import io.flowcatalyst.ingestor.contract.JobResult;
 import io.flowcatalyst.ingestor.contract.JobsAnswer;
 import io.flowcatalyst.ingestor.contract.RuntimeReport.Failure;
+import io.flowcatalyst.ingestor.contract.SignatureVerification;
 import io.flowcatalyst.ingestor.contract.Source;
 import io.flowcatalyst.ingestor.contract.Split;
 import io.flowcatalyst.ingestor.contract.Text;
 import io.flowcatalyst.ingestor.contract.Target;
+import io.flowcatalyst.ingestor.contract.VerifySignatureAnswer;
 import io.flowcatalyst.ingestor.extension.FailureLog;
 import io.flowcatalyst.ingestor.extension.PayloadIdentity;
 import io.flowcatalyst.ingestor.extension.PollTrace;
 import io.flowcatalyst.ingestor.extension.PolledSource;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,12 +40,17 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Expression;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.component.aws2.s3.AWS2S3Constants;
+import org.apache.camel.component.aws2.s3.AWS2S3Endpoint;
 import org.apache.camel.component.aws2.sqs.Sqs2Constants;
 import org.apache.camel.component.aws2.sqs.Sqs2Endpoint;
 import org.apache.camel.component.file.FileConstants;
+import org.apache.camel.component.file.GenericFile;
 import org.apache.camel.component.file.GenericFileEndpoint;
 import org.apache.camel.component.file.GenericFileOperationFailedException;
+import org.apache.camel.component.file.remote.RemoteFileOperations;
+import org.apache.camel.component.file.remote.SftpEndpoint;
 import org.apache.camel.model.TryDefinition;
+import org.apache.camel.support.DefaultExchange;
 import org.apache.camel.support.PluginHelper;
 import org.apache.camel.support.ResourceHelper;
 import org.apache.camel.support.ScheduledPollEndpoint;
@@ -46,6 +59,10 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.sqs.model.MessageSystemAttributeName;
 
 /**
@@ -76,6 +93,21 @@ final class IngestionRoute extends RouteBuilder {
 
   /** Exchange property: true when it was rejected because the platform refused its jobs for good. */
   static final String REFUSED = "ingestRefused";
+
+  /** Exchange property: true when it was rejected because its cryptographic signature was missing or invalid. */
+  static final String SIGNATURE_REJECTED = "ingestSignatureRejected";
+
+  /** Exchange property: detached cryptographic signature bytes supplied by the source (e.g. HTTP headers). */
+  static final String SIGNATURE = "ingestSignature";
+
+  /** Exchange property: optional inbound filename supplied by the source (e.g. HTTP headers). */
+  static final String FILENAME = "ingestFilename";
+
+  /** Maximum inbound payload size buffered in memory for signature verification (24 MiB). */
+  static final int MAX_SIGNED_PAYLOAD_BYTES = 24 * 1024 * 1024;
+
+  /** Maximum detached signature envelope/sidecar size buffered in memory (512 KiB). */
+  static final int MAX_SIGNATURE_BYTES = 512 * 1024;
 
   /** Exchange property: how many records the payload was split into, once it has been. */
   static final String RECORDS = "ingestRecords";
@@ -173,6 +205,7 @@ final class IngestionRoute extends RouteBuilder {
   private final PollPacer pacer;
   private final FailureLog failures;
   private final InstantSource clock;
+  private final @Nullable SignatureVerifier signatureVerifier;
   /** The endpoint the route consumes from, once configured. */
   private @Nullable Endpoint consumed;
   /** The poll strategy of a source Camel polls, once configured: where a failed commit is reported. */
@@ -183,6 +216,15 @@ final class IngestionRoute extends RouteBuilder {
   IngestionRoute(
       Ingestion ingestion, SourceEndpoints endpoints, JobSink sink, ExchangeCounters counters) {
     this(ingestion, endpoints, sink, counters, new SourceHealth());
+  }
+
+  IngestionRoute(
+      Ingestion ingestion,
+      SourceEndpoints endpoints,
+      JobSink sink,
+      ExchangeCounters counters,
+      @Nullable SignatureVerifier signatureVerifier) {
+    this(ingestion, endpoints, sink, counters, new SourceHealth(), TraceWindows.disabled(), Pacing.system(), signatureVerifier);
   }
 
   IngestionRoute(
@@ -203,6 +245,18 @@ final class IngestionRoute extends RouteBuilder {
       SourceHealth health,
       TraceWindows traces,
       Pacing pacing) {
+    this(ingestion, endpoints, sink, counters, health, traces, pacing, SignatureVerifier.unconfigured());
+  }
+
+  IngestionRoute(
+      Ingestion ingestion,
+      SourceEndpoints endpoints,
+      JobSink sink,
+      ExchangeCounters counters,
+      SourceHealth health,
+      TraceWindows traces,
+      Pacing pacing,
+      @Nullable SignatureVerifier signatureVerifier) {
     this.pacer = pacing.pacer();
     this.failures = pacing.failures();
     this.clock = pacing.clock();
@@ -212,6 +266,7 @@ final class IngestionRoute extends RouteBuilder {
     this.sink = sink;
     this.counters = counters;
     this.health = health;
+    this.signatureVerifier = signatureVerifier;
   }
 
   /** Where a polled source's failures go: the counts and the ingestion's health, a secret taken out. */
@@ -277,6 +332,9 @@ final class IngestionRoute extends RouteBuilder {
       from(failures(source)).routeId(ingestion.id() + FAILURES_ROUTE).process(this::sourceFailed);
     }
     TryDefinition work = from(source).routeId(ingestion.id()).process(this::begin).doTry();
+    if (ingestion.signatureVerification() != null) {
+      work.process(this::verifySignature);
+    }
     if (ingestion.source() instanceof Source.DatabasePoll) {
       // The body is already the list of rows.
       each(work, body());
@@ -350,6 +408,255 @@ final class IngestionRoute extends RouteBuilder {
     }
   }
 
+  /**
+   * Verifies the inbound payload's cryptographic signature before any record is split or dispatched.
+   * Fails closed: missing or invalid signatures throw {@link SignatureRejectedException} (payload
+   * rejected); platform unavailability or transport errors throw {@link DispatchFailedException} or
+   * transient I/O exceptions (exchange fails, source retains payload for retry).
+   */
+  private void verifySignature(Exchange exchange) throws Exception {
+    SignatureVerification sv = ingestion.signatureVerification();
+    if (sv == null) {
+      return;
+    }
+    byte[] payloadBytes = readBoundedPayload(exchange);
+    @Nullable String filename = resolveFilename(exchange);
+    byte @Nullable [] sigBytes = null;
+    if (!sv.attached()) {
+      sigBytes = exchange.getProperty(SIGNATURE, byte[].class);
+      if (sigBytes == null || sigBytes.length == 0) {
+        sigBytes = loadDetachedSidecar(exchange, sv);
+      }
+      if (sigBytes == null || sigBytes.length == 0) {
+        throw new SignatureRejectedException("signature is required");
+      }
+      if (sigBytes.length > MAX_SIGNATURE_BYTES) {
+        throw new SignatureRejectedException("signature exceeds maximum allowed size of " + MAX_SIGNATURE_BYTES + " bytes");
+      }
+    }
+    if (signatureVerifier == null) {
+      throw new DispatchFailedException(new PlatformUnavailableException("signature verifier is not configured", 0, null, null));
+    }
+    VerifySignatureAnswer answer;
+    try {
+      answer = signatureVerifier.verify(ingestion, payloadBytes, sigBytes, filename);
+    } catch (PlatformUnavailableException e) {
+      throw new DispatchFailedException(e);
+    }
+    if (!answer.valid()) {
+      throw new SignatureRejectedException("signature verification failed");
+    }
+    String extractedBase64 = answer.contentBase64();
+    if (extractedBase64 != null && !extractedBase64.isEmpty()) {
+      byte[] extracted;
+      try {
+        extracted = Base64.getDecoder().decode(extractedBase64);
+      } catch (IllegalArgumentException e) {
+        throw new DispatchFailedException(
+            new PlatformUnavailableException("signature verifier returned malformed contentBase64", 0, null, e));
+      }
+      exchange.getMessage().setBody(extracted);
+    } else {
+      // Restore the buffered bytes in case reading the payload consumed a one-shot stream.
+      exchange.getMessage().setBody(payloadBytes);
+    }
+  }
+
+  private static byte[] readBoundedPayload(Exchange exchange) throws IOException, SignatureRejectedException {
+    Object raw = exchange.getMessage().getBody();
+    if (raw == null) {
+      return new byte[0];
+    }
+    if (raw instanceof byte[] bytes) {
+      if (bytes.length > MAX_SIGNED_PAYLOAD_BYTES) {
+        throw new SignatureRejectedException("payload exceeds maximum verifiable size of " + MAX_SIGNED_PAYLOAD_BYTES + " bytes");
+      }
+      return bytes;
+    }
+    if (raw instanceof String text) {
+      byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+      if (bytes.length > MAX_SIGNED_PAYLOAD_BYTES) {
+        throw new SignatureRejectedException("payload exceeds maximum verifiable size of " + MAX_SIGNED_PAYLOAD_BYTES + " bytes");
+      }
+      return bytes;
+    }
+    InputStream in = exchange.getMessage().getBody(InputStream.class);
+    if (in != null) {
+      return readBoundedStream(in, MAX_SIGNED_PAYLOAD_BYTES, "payload");
+    }
+    byte[] converted = exchange.getMessage().getBody(byte[].class);
+    if (converted == null) {
+      return new byte[0];
+    }
+    if (converted.length > MAX_SIGNED_PAYLOAD_BYTES) {
+      throw new SignatureRejectedException("payload exceeds maximum verifiable size of " + MAX_SIGNED_PAYLOAD_BYTES + " bytes");
+    }
+    return converted;
+  }
+
+  private static byte[] readBoundedStream(InputStream in, int maxBytes, String what) throws IOException, SignatureRejectedException {
+    try (InputStream stream = in) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int total = 0;
+      int n;
+      while ((n = stream.read(buf)) >= 0) {
+        total += n;
+        if (total > maxBytes) {
+          throw new SignatureRejectedException(what + " exceeds maximum allowed size of " + maxBytes + " bytes");
+        }
+        out.write(buf, 0, n);
+      }
+      return out.toByteArray();
+    }
+  }
+
+  private static @Nullable String resolveFilename(Exchange exchange) {
+    String explicit = exchange.getProperty(FILENAME, String.class);
+    if (explicit != null && !explicit.isBlank()) {
+      return explicit.strip();
+    }
+    String fileNameOnly = exchange.getMessage().getHeader(FileConstants.FILE_NAME_ONLY, String.class);
+    if (fileNameOnly != null && !fileNameOnly.isBlank()) {
+      return fileNameOnly.strip();
+    }
+    String fileName = exchange.getMessage().getHeader(FileConstants.FILE_NAME, String.class);
+    if (fileName != null && !fileName.isBlank()) {
+      return basename(fileName);
+    }
+    String s3Key = exchange.getMessage().getHeader(AWS2S3Constants.KEY, String.class);
+    if (s3Key != null && !s3Key.isBlank()) {
+      return basename(s3Key);
+    }
+    return null;
+  }
+
+  private static String basename(String path) {
+    String trimmed = path.strip();
+    int slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+    return slash >= 0 ? trimmed.substring(slash + 1) : trimmed;
+  }
+
+  /**
+   * Loads a detached signature sidecar (<file><detachedSuffix>) from a local file, SFTP, or S3
+   * source when no signature property was pre-populated on the exchange.
+   */
+  private byte @Nullable [] loadDetachedSidecar(Exchange exchange, SignatureVerification sv) throws Exception {
+    String suffix = sv.detachedSuffix();
+    if (suffix == null || suffix.isBlank()) {
+      return null;
+    }
+    Object fileObj = exchange.getProperty(Exchange.FILE_EXCHANGE_FILE);
+    if (fileObj == null) {
+      fileObj = exchange.getMessage().getBody();
+    }
+    if (fileObj instanceof GenericFile<?> gf && gf.getFile() instanceof File localFile) {
+      return readLocalSidecar(localFile.toPath(), suffix);
+    }
+    if (fileObj instanceof File localFile) {
+      return readLocalSidecar(localFile.toPath(), suffix);
+    }
+    Endpoint from = exchange.getFromEndpoint();
+    if (from instanceof SftpEndpoint sftpEndpoint) {
+      return readSftpSidecar(sftpEndpoint, exchange, suffix);
+    }
+    if (from instanceof AWS2S3Endpoint s3Endpoint) {
+      return readS3Sidecar(s3Endpoint, exchange, suffix);
+    }
+    return null;
+  }
+
+  private static byte[] readLocalSidecar(Path payloadPath, String suffix) throws IOException, SignatureRejectedException {
+    Path fileName = payloadPath.getFileName();
+    if (fileName == null) {
+      throw new SignatureRejectedException("missing detached signature sidecar");
+    }
+    Path sidecar = payloadPath.resolveSibling(fileName.toString() + suffix);
+    if (!Files.isRegularFile(sidecar)) {
+      throw new SignatureRejectedException("missing detached signature sidecar: " + sidecar.getFileName());
+    }
+    long size = Files.size(sidecar);
+    if (size > MAX_SIGNATURE_BYTES) {
+      throw new SignatureRejectedException("detached signature sidecar exceeds maximum allowed size of " + MAX_SIGNATURE_BYTES + " bytes");
+    }
+    return Files.readAllBytes(sidecar);
+  }
+
+  private byte[] readSftpSidecar(SftpEndpoint sftpEndpoint, Exchange exchange, String suffix) throws Exception {
+    String path = exchange.getMessage().getHeader(FileConstants.FILE_ABSOLUTE_PATH, String.class);
+    if (path == null || path.isBlank()) {
+      path = exchange.getMessage().getHeader(FileConstants.FILE_PATH, String.class);
+    }
+    if (path == null || path.isBlank()) {
+      throw new SignatureRejectedException("missing detached signature sidecar");
+    }
+    String sidecarPath = path + suffix;
+    RemoteFileOperations<?> ops = sftpEndpoint.createRemoteFileOperations();
+    Exchange sidecarExchange = new DefaultExchange(getContext());
+    boolean connected = false;
+    try {
+      connected = ops.connect(sftpEndpoint.getConfiguration(), sidecarExchange);
+      if (!connected) {
+        throw new IOException("could not connect to SFTP server to read signature sidecar");
+      }
+      if (!ops.existsFile(sidecarPath)) {
+        throw new SignatureRejectedException("missing detached signature sidecar: " + basename(sidecarPath));
+      }
+      boolean retrieved = ops.retrieveFile(sidecarPath, sidecarExchange, -1);
+      if (!retrieved) {
+        throw new SignatureRejectedException("missing detached signature sidecar: " + basename(sidecarPath));
+      }
+      InputStream in = sidecarExchange.getIn().getBody(InputStream.class);
+      if (in != null) {
+        return readBoundedStream(in, MAX_SIGNATURE_BYTES, "detached signature sidecar");
+      }
+      byte[] bytes = sidecarExchange.getIn().getBody(byte[].class);
+      if (bytes == null || bytes.length == 0) {
+        throw new SignatureRejectedException("detached signature sidecar is empty: " + basename(sidecarPath));
+      }
+      if (bytes.length > MAX_SIGNATURE_BYTES) {
+        throw new SignatureRejectedException("detached signature sidecar exceeds maximum allowed size of " + MAX_SIGNATURE_BYTES + " bytes");
+      }
+      return bytes;
+    } finally {
+      try {
+        ops.releaseRetrievedFileResources(sidecarExchange);
+      } catch (Exception ignored) {
+        // Best-effort cleanup of retrieved stream resources.
+      }
+      if (connected) {
+        try {
+          ops.disconnect();
+        } catch (Exception ignored) {
+          // Best-effort SFTP disconnect.
+        }
+      }
+    }
+  }
+
+  private static byte[] readS3Sidecar(AWS2S3Endpoint s3Endpoint, Exchange exchange, String suffix) throws IOException, SignatureRejectedException {
+    String bucket = exchange.getMessage().getHeader(AWS2S3Constants.BUCKET_NAME, String.class);
+    String key = exchange.getMessage().getHeader(AWS2S3Constants.KEY, String.class);
+    if (bucket == null || bucket.isBlank() || key == null || key.isBlank()) {
+      throw new SignatureRejectedException("missing detached signature sidecar");
+    }
+    String sidecarKey = key + suffix;
+    S3Client client = s3Endpoint.getS3Client();
+    if (client == null) {
+      throw new IOException("S3 client is not available to read signature sidecar");
+    }
+    try (InputStream in = client.getObject(GetObjectRequest.builder().bucket(bucket).key(sidecarKey).build())) {
+      return readBoundedStream(in, MAX_SIGNATURE_BYTES, "detached signature sidecar");
+    } catch (NoSuchKeyException e) {
+      throw new SignatureRejectedException("missing detached signature sidecar: " + basename(sidecarKey), e);
+    } catch (S3Exception e) {
+      if (e.statusCode() == 404) {
+        throw new SignatureRejectedException("missing detached signature sidecar: " + basename(sidecarKey), e);
+      }
+      throw new IOException("failed to read detached signature sidecar from S3: " + e.getMessage(), e);
+    }
+  }
+
   /** Splits in order on the consuming thread; the first failing record fails the payload. */
   private void each(TryDefinition work, Expression records) {
     work.split(records).streaming().stopOnException().process(this::add).end();
@@ -369,10 +676,16 @@ final class IngestionRoute extends RouteBuilder {
       thrown = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class);
     }
     for (Throwable t = thrown; t != null; t = t.getCause()) {
+      if (t instanceof SignatureRejectedException) {
+        return true;
+      }
       if (t instanceof PlatformRefusedException) {
         return true;
       }
-      if (t instanceof DispatchFailedException || t instanceof InterruptedException || transientRead(t)) {
+      if (t instanceof DispatchFailedException
+          || t instanceof PlatformUnavailableException
+          || t instanceof InterruptedException
+          || transientRead(t)) {
         return false;
       }
     }
@@ -398,12 +711,16 @@ final class IngestionRoute extends RouteBuilder {
   private void reject(Exchange exchange) {
     Throwable cause = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class);
     PlatformRefusedException refused = null;
-    for (Throwable t = cause; t != null && refused == null; t = t.getCause()) {
-      if (t instanceof PlatformRefusedException p) {
+    SignatureRejectedException signatureRejected = null;
+    for (Throwable t = cause; t != null; t = t.getCause()) {
+      if (refused == null && t instanceof PlatformRefusedException p) {
         refused = p;
       }
+      if (signatureRejected == null && t instanceof SignatureRejectedException s) {
+        signatureRejected = s;
+      }
     }
-    Throwable said = refused != null ? refused : cause;
+    Throwable said = signatureRejected != null ? signatureRejected : refused != null ? refused : cause;
     String reason = said == null || said.getMessage() == null ? "the payload could not be read" : said.getMessage();
     Pending pending = pending(exchange);
     pending.rejected = true;
@@ -411,6 +728,9 @@ final class IngestionRoute extends RouteBuilder {
     pending.bytes = 0;
     exchange.setProperty(RECORDS, (long) pending.read);
     exchange.setProperty(REJECTED, reason);
+    if (signatureRejected != null) {
+      exchange.setProperty(SIGNATURE_REJECTED, true);
+    }
     if (refused != null) {
       exchange.setProperty(REFUSED, true);
     }

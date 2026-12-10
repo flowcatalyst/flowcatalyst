@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/audit"
+	pfs "github.com/flowcatalyst/flowcatalyst-go/internal/platform/filesign"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
@@ -20,7 +21,8 @@ import (
 
 // State bundles deps.
 type State struct {
-	Repo *audit.Repository
+	Repo         *audit.Repository
+	ExportSigner *pfs.ExportSigner
 }
 
 const tag = "audit-logs"
@@ -34,6 +36,7 @@ func Register(api huma.API, s *State) {
 	apiroute.Get(g, "auditLogOperations", "/api/audit-logs/operations", "Distinct operations", s.operations)
 	apiroute.Get(g, "auditLogApplicationIDs", "/api/audit-logs/application-ids", "Distinct application ids", s.applicationIDs)
 	apiroute.Get(g, "auditLogClientIDs", "/api/audit-logs/client-ids", "Distinct client ids", s.clientIDs)
+	registerExport(g, s)
 	apiroute.Get(g, "getAuditLog", "/api/audit-logs/{id}", "Get an audit log by id", s.getByID)
 	apiroute.Get(g, "auditLogsByEntity", "/api/audit-logs/entity/{entityType}/{entityId}", "Audit logs for a specific entity", s.byEntity)
 	apiroute.Get(g, "auditLogsByPrincipal", "/api/audit-logs/principal/{principalId}", "Audit logs for a specific principal", s.byPrincipal)

@@ -85,7 +85,7 @@ func (r *Repository) CheckAuthor(ctx context.Context, ac *auth.AuthContext, c Ch
 					auth.PermIngestionBindSecrets+"; give the server's known_hosts line instead")
 		}
 	}
-	if unsupplied := withoutNames(SecretNames(c.Next.Source), c.Supplied); len(unsupplied) > 0 && (c.Live == nil || SteersSecretsExcept(*c.Live, c.Next, c.Supplied)) {
+	if unsupplied := withoutNames(DefinitionSecretNames(c.Next), c.Supplied); len(unsupplied) > 0 && (c.Live == nil || SteersSecretsExcept(*c.Live, c.Next, c.Supplied)) {
 		if !ac.HasPermission(auth.PermIngestionBindSecrets) {
 			return usecase.Authorization("INGESTION_BIND_SECRETS_PERMISSION_REQUIRED",
 				"the definition names secrets and points them at a new address or names other secrets than the live version, which needs "+
@@ -166,7 +166,7 @@ func SteersSecrets(live, next Definition) bool { return SteersSecretsExcept(live
 // sent to another address or kind, or the unsupplied names differ from live's.
 // A write that supplies every secret it names steers none.
 func SteersSecretsExcept(live, next Definition, supplied []string) bool {
-	nextNames := withoutNames(SecretNames(next.Source), supplied)
+	nextNames := withoutNames(DefinitionSecretNames(next), supplied)
 	if len(nextNames) == 0 {
 		return false
 	}
@@ -183,15 +183,27 @@ func SteersSecretsExcept(live, next Definition, supplied []string) bool {
 		}
 		a, errA := json.Marshal(settingsWithout(lc.Settings, supplied, own))
 		b, errB := json.Marshal(settingsWithout(nc.Settings, supplied, own))
-		return errA != nil || errB != nil || string(a) != string(b)
+		if errA != nil || errB != nil || string(a) != string(b) {
+			return true
+		}
+		la := withoutNames(sigTrustSecretNames(live), supplied)
+		nb := withoutNames(sigTrustSecretNames(next), supplied)
+		return !slices.Equal(la, nb)
 	}
-	if !slices.Equal(addressValues(live.Source), addressValues(next.Source)) {
+	if !slices.Equal(addressValues(live), addressValues(next)) {
 		return true
 	}
-	a, b := withoutNames(SecretNames(live.Source), supplied), nextNames
+	a, b := withoutNames(DefinitionSecretNames(live), supplied), nextNames
 	slices.Sort(a)
 	slices.Sort(b)
 	return !slices.Equal(slices.Compact(a), slices.Compact(b))
+}
+
+func sigTrustSecretNames(def Definition) []string {
+	if def.SignatureVerification != nil && def.SignatureVerification.TrustSecret != nil && def.SignatureVerification.TrustSecret.Name != "" {
+		return []string{def.SignatureVerification.TrustSecret.Name}
+	}
+	return nil
 }
 
 // withoutNames is names without those in except.
@@ -225,10 +237,10 @@ func settingsWithout(settings map[string]any, supplied []string, own func(key st
 	return out
 }
 
-// addressValues are src's outbound addresses as written, field by field.
-func addressValues(src Source) []string {
+// addressValues are def's outbound addresses as written, field by field.
+func addressValues(def Definition) []string {
 	var out []string
-	for _, a := range sourceAddresses(src) {
+	for _, a := range sourceAddresses(def) {
 		out = append(out, a.field+"="+a.value)
 	}
 	return out

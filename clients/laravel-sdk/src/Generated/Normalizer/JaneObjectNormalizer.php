@@ -872,6 +872,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         
         \FlowCatalyst\Generated\Model\SearchClientRequest::class => \FlowCatalyst\Generated\Normalizer\SearchClientRequestNormalizer::class,
         
+        \FlowCatalyst\Generated\Model\SecretRef::class => \FlowCatalyst\Generated\Normalizer\SecretRefNormalizer::class,
+        
         \FlowCatalyst\Generated\Model\SecretResponse::class => \FlowCatalyst\Generated\Normalizer\SecretResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SecretValue::class => \FlowCatalyst\Generated\Normalizer\SecretValueNormalizer::class,
@@ -915,6 +917,8 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\SetRolloutRequest::class => \FlowCatalyst\Generated\Normalizer\SetRolloutRequestNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SettingResponse::class => \FlowCatalyst\Generated\Normalizer\SettingResponseNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\SignatureVerification::class => \FlowCatalyst\Generated\Normalizer\SignatureVerificationNormalizer::class,
         
         \FlowCatalyst\Generated\Model\SkippedJobResponse::class => \FlowCatalyst\Generated\Normalizer\SkippedJobResponseNormalizer::class,
         
@@ -1109,6 +1113,10 @@ class JaneObjectNormalizer implements DenormalizerInterface, NormalizerInterface
         \FlowCatalyst\Generated\Model\UsageItem::class => \FlowCatalyst\Generated\Normalizer\UsageItemNormalizer::class,
         
         \FlowCatalyst\Generated\Model\UsageResult::class => \FlowCatalyst\Generated\Normalizer\UsageResultNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\VerifySignatureRequest::class => \FlowCatalyst\Generated\Normalizer\VerifySignatureRequestNormalizer::class,
+        
+        \FlowCatalyst\Generated\Model\VerifySignatureResponse::class => \FlowCatalyst\Generated\Normalizer\VerifySignatureResponseNormalizer::class,
         
         \FlowCatalyst\Generated\Model\Version::class => \FlowCatalyst\Generated\Normalizer\VersionNormalizer::class,
         

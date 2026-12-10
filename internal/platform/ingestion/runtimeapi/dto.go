@@ -45,15 +45,16 @@ type RuntimeIngestion struct {
 	Version int    `json:"version" doc:"The live version; a runtime rebuilds the route when it differs"`
 	// ClientID and ClientIdentifier name the ingestion's client, which is also
 	// the client of every job it creates.
-	ClientID           string           `json:"clientId"`
-	ClientIdentifier   string           `json:"clientIdentifier"`
-	ApplicationCode    string           `json:"applicationCode"`
-	Code               string           `json:"code"`
-	Name               string           `json:"name"`
-	Source             json.RawMessage  `json:"source"`
-	Split              json.RawMessage  `json:"split"`
-	Target             ingestion.Target `json:"target"`
-	KeepFailedPayloads bool             `json:"keepFailedPayloads"`
+	ClientID              string                           `json:"clientId"`
+	ClientIdentifier      string                           `json:"clientIdentifier"`
+	ApplicationCode       string                           `json:"applicationCode"`
+	Code                  string                           `json:"code"`
+	Name                  string                           `json:"name"`
+	Source                json.RawMessage                  `json:"source"`
+	Split                 json.RawMessage                  `json:"split"`
+	Target                ingestion.Target                 `json:"target"`
+	KeepFailedPayloads    bool                             `json:"keepFailedPayloads"`
+	SignatureVerification *ingestion.SignatureVerification `json:"signatureVerification,omitempty"`
 }
 
 // RuntimeTest is a "test connection" request for a runtime to try once.
@@ -231,4 +232,22 @@ type IngestionTraceBatch struct {
 type IngestionTraceAck struct {
 	Accepted int `json:"accepted"`
 	Dropped  int `json:"dropped"`
+}
+
+// VerifySignatureRequest is the wire body for
+// POST /api/ingestion-runtime/v1/ingestions/{id}/verify-signature.
+type VerifySignatureRequest struct {
+	PayloadBase64   string `json:"payloadBase64" doc:"Base64-encoded payload bytes (or attached signed bundle: signed ZIP, .p7m, or inline PGP message)"`
+	SignatureBase64 string `json:"signatureBase64,omitempty" doc:"Base64-encoded detached signature (.fcsig.json, .p7s, or .asc/.sig) when signatureVerification.attached is false"`
+	Filename        string `json:"filename,omitempty" doc:"Optional filename for manifest entry matching (detached fcsig-v1 or multi-file signed ZIP extraction)"`
+}
+
+// VerifySignatureResponse answers a verified signature request.
+type VerifySignatureResponse struct {
+	Valid          bool     `json:"valid" doc:"True when the cryptographic signature and policy checks succeeded"`
+	Format         string   `json:"format" doc:"Signature format that was verified (fcsig-v1, cms, or pgp)"`
+	Hybrid         bool     `json:"hybrid,omitempty" doc:"True when both a classical and post-quantum (ML-DSA-65) signature verified"`
+	SignerIdentity string   `json:"signerIdentity,omitempty" doc:"Verified signer identity (manifest issuer, X.509 subject, or OpenPGP identity/fingerprint)"`
+	Algorithms     []string `json:"algorithms,omitempty" doc:"Cryptographic algorithms verified"`
+	ContentBase64  string   `json:"contentBase64,omitempty" doc:"Base64-encoded extracted inner content for attached bundles (.p7m, inline PGP, or attached fcsig-v1 signed ZIP)"`
 }

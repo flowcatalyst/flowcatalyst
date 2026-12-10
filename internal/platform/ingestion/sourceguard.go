@@ -89,9 +89,10 @@ type sourceAddress struct {
 	unreadable string
 }
 
-// sourceAddresses lists the outbound addresses of src. An http source is
-// pushed to and s3 and sqs name AWS regions, so they have none.
-func sourceAddresses(src Source) []sourceAddress {
+// sourceAddresses lists the outbound addresses of def: the source's own
+// endpoints plus any signatureVerification.jwksUrl. An http source is pushed
+// to and s3 and sqs name AWS regions, so they have none of their own.
+func sourceAddresses(def Definition) []sourceAddress {
 	var out []sourceAddress
 	addURL := func(field, raw string) {
 		u := parseURL(raw)
@@ -100,7 +101,7 @@ func sourceAddresses(src Source) []sourceAddress {
 		}
 		out = append(out, sourceAddress{field: field, value: raw, hosts: []string{u.Hostname()}})
 	}
-	switch s := src.(type) {
+	switch s := def.Source.(type) {
 	case Sftp:
 		out = append(out, sourceAddress{field: "source.host", value: s.Host, hosts: []string{s.Host}})
 	case RabbitMQ:
@@ -128,13 +129,16 @@ func sourceAddresses(src Source) []sourceAddress {
 			}
 		}
 	}
+	if sv := def.SignatureVerification; sv != nil && sv.JWKSURL != "" {
+		addURL("signatureVerification.jwksUrl", sv.JWKSURL)
+	}
 	return out
 }
 
-// addresses is the save-time check of every outbound address of src. An
+// addresses is the save-time check of every outbound address of def. An
 // empty host is the shape check's to report.
-func (v *checker) addresses(src Source) {
-	for _, a := range sourceAddresses(src) {
+func (v *checker) addresses(def Definition) {
+	for _, a := range sourceAddresses(def) {
 		if a.unreadable != "" {
 			v.add(a.field, "INVALID", a.unreadable)
 			continue
@@ -149,7 +153,7 @@ func (v *checker) addresses(src Source) {
 			}
 		}
 	}
-	if p, ok := src.(DatabasePoll); ok {
+	if p, ok := def.Source.(DatabasePoll); ok {
 		if prop := unsafeJDBCProperty(p.JDBCURL); prop != "" {
 			v.add("source.jdbcUrl", "INVALID", "may not set "+prop+": it makes the driver load code or read or write files on the runtime")
 		}
@@ -160,7 +164,15 @@ func (v *checker) addresses(src Source) {
 // saved before it existed (a saved ingestion being tested).
 func CheckSourceAddresses(src Source) Problems {
 	var v checker
-	v.addresses(src)
+	v.addresses(Definition{Source: src})
+	return v.problems
+}
+
+// CheckDefinitionAddresses runs the outbound guard across both def.Source and
+// def.SignatureVerification.JWKSURL.
+func CheckDefinitionAddresses(def Definition) Problems {
+	var v checker
+	v.addresses(def)
 	return v.problems
 }
 

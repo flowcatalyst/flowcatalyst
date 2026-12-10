@@ -122,7 +122,7 @@ func (s *State) fetchSecret(ctx context.Context, in *getSecretInput) (secretFetc
 	if err != nil {
 		return f, nil, err
 	}
-	if !slices.Contains(ingestion.SecretNames(effective.Definition.Source), in.Name) {
+	if !slices.Contains(ingestion.DefinitionSecretNames(effective.Definition), in.Name) {
 		return f, nil, usecase.NotFound("SECRET_NOT_FOUND", "the ingestion's live definition binds no secret "+in.Name)
 	}
 	r, err := s.Config.FetchBoundSecretForIngestionRuntime(ctx, app.Code, secretsSection, in.Name, string(i.ClientID))

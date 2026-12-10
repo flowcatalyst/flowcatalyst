@@ -12,6 +12,7 @@ import (
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/application"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
+	pfs "github.com/flowcatalyst/flowcatalyst-go/internal/platform/filesign"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/meter"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
@@ -36,6 +37,8 @@ type State struct {
 	Adjustments   *usage.Adjustments
 	UoW           *usecasepgx.UnitOfWork
 	Config        usage.Config
+	// ExportSigner optionally signs downloaded statement CSV exports with fc-file-sig/v1 headers.
+	ExportSigner *pfs.ExportSigner
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }

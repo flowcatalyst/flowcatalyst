@@ -11990,12 +11990,22 @@
             },
             "description": "The statement's lines, one row per meter, under the header period,status,client_id,application_code,subdomain,meter,unit,quantity,entries,late_quantity,late_entries,adjustment_quantity,adjustments",
             "headers": {
+              "Content-Digest": {
+                "schema": {
+                  "type": "string"
+                }
+              },
               "Content-Disposition": {
                 "schema": {
                   "type": "string"
                 }
               },
               "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-FC-Signature-Manifest": {
                 "schema": {
                   "type": "string"
                 }

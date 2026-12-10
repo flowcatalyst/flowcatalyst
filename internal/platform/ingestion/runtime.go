@@ -512,10 +512,12 @@ func liveIngestions(ctx context.Context, tx pgx.Tx, clients, applications, ids *
 	if ids != nil {
 		flt.Clause("i.id = ANY($%d)", *ids)
 	}
-	rows, err := tx.Query(ctx, `SELECT i.*, a.code AS application_code, c.identifier AS client_identifier
+	rows, err := tx.Query(ctx, `SELECT i.*, a.code AS application_code, c.identifier AS client_identifier,
+		v.definition->'signatureVerification' AS signature_verification
 		FROM ing_ingestions i
 		JOIN app_applications a ON a.id = i.application_id
-		JOIN tnt_clients c ON c.id = i.client_id`+flt.Where()+" ORDER BY i.id", flt.Args()...)
+		JOIN tnt_clients c ON c.id = i.client_id
+		LEFT JOIN ing_versions v ON v.ingestion_id = i.id AND v.version = i.version`+flt.Where()+" ORDER BY i.id", flt.Args()...)
 	if err != nil {
 		return nil, fmt.Errorf("live ingestions: %w", err)
 	}
@@ -528,6 +530,10 @@ func liveIngestions(ctx context.Context, tx pgx.Tx, clients, applications, ids *
 		ing, err := rowToIngestion(row.IngIngestion)
 		if err != nil {
 			continue // logged by rowToIngestion; one bad row must not stop every runtime
+		}
+		if err := applySignatureVerificationJSON(ing, row.SignatureVerification); err != nil {
+			slog.Error("ingestion signatureVerification does not parse", "id", row.ID, "err", err)
+			continue
 		}
 		out = append(out, ListItem{Ingestion: *ing, ApplicationCode: row.ApplicationCode, ClientIdentifier: row.ClientIdentifier})
 	}

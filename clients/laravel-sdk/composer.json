@@ -38,7 +38,9 @@
 	},
 	"suggest": {
 		"doctrine/dbal": "Required for MySQL/PostgreSQL migrations",
-		"ext-sodium": "Required to mint push tickets (Ed25519); bundled with PHP",
+		"ext-openssl": "Required for RS256 and ML-DSA-65 file-signing verification (OpenSSL 3.5+ for ML-DSA-65)",
+		"ext-sodium": "Required to mint push tickets and verify EdDSA file signatures (Ed25519); bundled with PHP",
+		"ext-zip": "Required for signed-ZIP bundle verification (FileSignVerifier::verifySignedZip)",
 		"laravel/pennant": "Optional: use FlowCatalystPennantDriver to evaluate FlowCatalyst Feature Flags through Laravel Pennant"
 	},
 	"autoload": {

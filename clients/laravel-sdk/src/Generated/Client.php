@@ -983,6 +983,27 @@ class Client extends \FlowCatalyst\Generated\Runtime\Client\Client
         return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\AuditLogsByEntity($entityType, $entityId), $fetch);
     }
     /**
+     * @param array{
+     *    "format"?: string, //Export format: json (default) or zip (signed ZIP bundle with META-INF/signature.fcsig.json)
+     *    "signed"?: string, //Require or disable fc-file-sig/v1 signing (defaults to signed when FC_EXPORT_SIGNING_KEY_PATH is configured)
+     *    "limit"?: int, //Maximum rows to export (default 1000, max 10000)
+     *    "entityType"?: string,
+     *    "entityId"?: string,
+     *    "principalId"?: string,
+     *    "operation"?: string,
+     *    "applicationIds"?: string, //CSV of application ids
+     *    "clientIds"?: string, //CSV of client ids
+     * } $queryParameters
+     * @param array $accept Accept content header application/json|application/zip
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|string|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function exportAuditLogs(array $queryParameters = [], string $fetch = self::FETCH_OBJECT, array $accept = [])
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\ExportAuditLogs($queryParameters, $accept), $fetch);
+    }
+    /**
      * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
      *
      * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\AuditLogOperationsResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
@@ -3055,6 +3076,20 @@ class Client extends \FlowCatalyst\Generated\Runtime\Client\Client
     public function ingestionRuntimeGetSecret(string $id, string $name, array $queryParameters = [], string $fetch = self::FETCH_OBJECT)
     {
         return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\IngestionRuntimeGetSecret($id, $name, $queryParameters), $fetch);
+    }
+    /**
+     * @param string $id
+     * @param null|\FlowCatalyst\Generated\Model\VerifySignatureRequest $requestBody
+     * @param array{
+     *    "runtimeId": string, //The asking runtime, which must belong to the caller's account and carry the ingestion's kind
+     * } $queryParameters
+     * @param string $fetch Fetch mode to use (can be OBJECT or RESPONSE)
+     *
+     * @return ($fetch is 'object' ? null|\FlowCatalyst\Generated\Model\VerifySignatureResponse|\FlowCatalyst\Generated\Model\ErrorModel : \Psr\Http\Message\ResponseInterface)
+     */
+    public function ingestionRuntimeVerifySignature(string $id, ?\FlowCatalyst\Generated\Model\VerifySignatureRequest $requestBody = null, array $queryParameters = [], string $fetch = self::FETCH_OBJECT)
+    {
+        return $this->executeEndpoint(new \FlowCatalyst\Generated\Endpoint\IngestionRuntimeVerifySignature($id, $requestBody, $queryParameters), $fetch);
     }
     /**
      * @param null|\FlowCatalyst\Generated\Model\ReleaseRequest $requestBody

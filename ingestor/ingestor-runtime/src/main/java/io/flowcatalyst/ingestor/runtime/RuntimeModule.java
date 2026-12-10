@@ -292,6 +292,7 @@ public final class RuntimeModule implements Module {
     app.provide(OutboundGuard.class, lookup -> OutboundGuard.forEnvironment(lookup.get(Config.class).environment()));
     app.provide(RuntimeApi.class, lookup -> lookup.get(PlatformApi.class));
     app.provide(StateStore.class, lookup -> lookup.get(PlatformApi.class));
+    app.provide(SignatureVerifier.class, lookup -> lookup.get(PlatformApi.class));
     // One breaker for every ingestion's jobs (docs/ingestor-failure-pacing.md, R2).
     app.provide(JobSink.class, lookup -> new HoldingJobSink(lookup.get(PlatformApi.class)));
     app.provide(
@@ -342,9 +343,10 @@ public final class RuntimeModule implements Module {
           SourceHealth health = lookup.get(SourceHealth.class);
           Secrets secrets = lookup.get(Secrets.class);
           TraceWindows traces = lookup.get(TraceWindows.class);
+          SignatureVerifier signatureVerifier = lookup.get(SignatureVerifier.class);
           return new Reconciler(
               lookup.get(CamelContext.class),
-              ingestion -> new IngestionRoute(ingestion, endpoints, sink, counters, health, traces),
+              ingestion -> new IngestionRoute(ingestion, endpoints, sink, counters, health, traces, Pacing.system(), signatureVerifier),
               health,
               secrets::forget);
         });

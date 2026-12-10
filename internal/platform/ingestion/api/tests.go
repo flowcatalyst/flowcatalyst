@@ -54,7 +54,7 @@ func (s *State) queueTest(ctx context.Context, in *apicommon.In[TestIngestionReq
 		}
 		// A definition saved before the outbound guard existed is held to it
 		// here: a test sends the runtime where the source points.
-		if err := ingestion.CheckSourceAddresses(def.Source).Err(); err != nil {
+		if err := ingestion.CheckDefinitionAddresses(def).Err(); err != nil {
 			return nil, err
 		}
 	case b.IngestionID == nil && b.Definition != nil:

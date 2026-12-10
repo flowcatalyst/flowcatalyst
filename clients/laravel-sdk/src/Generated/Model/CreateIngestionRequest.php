@@ -60,6 +60,10 @@ class CreateIngestionRequest implements AdditionalPropertiesInterface
      */
     protected $note;
     /**
+     * @var SignatureVerification|null
+     */
+    protected $signatureVerification;
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      *
      * @var mixed|null
@@ -244,6 +248,24 @@ class CreateIngestionRequest implements AdditionalPropertiesInterface
         return $this;
     }
     /**
+     * @return SignatureVerification|null
+     */
+    public function getSignatureVerification(): ?SignatureVerification
+    {
+        return $this->signatureVerification;
+    }
+    /**
+     * @param SignatureVerification|null $signatureVerification
+     *
+     * @return self
+     */
+    public function setSignatureVerification(?SignatureVerification $signatureVerification): self
+    {
+        $this->initialized['signatureVerification'] = true;
+        $this->signatureVerification = $signatureVerification;
+        return $this;
+    }
+    /**
      * Where the data comes from: {kind: http|sftp|s3|sqs|rabbitmq|database-poll|api-poll|custom, ...}
      *
      * @return mixed
@@ -307,6 +329,6 @@ class CreateIngestionRequest implements AdditionalPropertiesInterface
     }
     public function definedProperties(): array
     {
-        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'application' => ['application', 'getApplication', 'setApplication'], 'client' => ['client', 'getClient', 'setClient'], 'code' => ['code', 'getCode', 'setCode'], 'keepFailedPayloads' => ['keepFailedPayloads', 'getKeepFailedPayloads', 'setKeepFailedPayloads'], 'live' => ['live', 'getLive', 'setLive'], 'name' => ['name', 'getName', 'setName'], 'note' => ['note', 'getNote', 'setNote'], 'source' => ['source', 'getSource', 'setSource'], 'split' => ['split', 'getSplit', 'setSplit'], 'target' => ['target', 'getTarget', 'setTarget']];
+        return ['dollarSchema' => ['$schema', 'getDollarSchema', 'setDollarSchema'], 'application' => ['application', 'getApplication', 'setApplication'], 'client' => ['client', 'getClient', 'setClient'], 'code' => ['code', 'getCode', 'setCode'], 'keepFailedPayloads' => ['keepFailedPayloads', 'getKeepFailedPayloads', 'setKeepFailedPayloads'], 'live' => ['live', 'getLive', 'setLive'], 'name' => ['name', 'getName', 'setName'], 'note' => ['note', 'getNote', 'setNote'], 'signatureVerification' => ['signatureVerification', 'getSignatureVerification', 'setSignatureVerification'], 'source' => ['source', 'getSource', 'setSource'], 'split' => ['split', 'getSplit', 'setSplit'], 'target' => ['target', 'getTarget', 'setTarget']];
     }
 }

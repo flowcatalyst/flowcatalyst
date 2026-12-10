@@ -310,6 +310,9 @@ export * as sync from "./sync/index.js";
 // Feature flags — deterministic evaluator & typed BOOL/ENUM declarations.
 export * as flags from "./flags/index.js";
 
+// File signing & verification — fc-file-sig/v1 (classical + opt-in ML-DSA-65 hybrid).
+export * as filesign from "./filesign/index.js";
+
 // Re-export neverthrow utilities for convenience
 export { ok, err, Result, ResultAsync } from "neverthrow";
 

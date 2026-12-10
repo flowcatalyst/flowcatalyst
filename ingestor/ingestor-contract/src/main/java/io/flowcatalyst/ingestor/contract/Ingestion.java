@@ -1,5 +1,8 @@
 package io.flowcatalyst.ingestor.contract;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import org.jspecify.annotations.Nullable;
+
 /**
  * One configured ingestion as the platform serves it to a runtime: where the data comes from, how it
  * is split into records, and the dispatch job each record becomes. It belongs to one application and
@@ -17,7 +20,10 @@ package io.flowcatalyst.ingestor.contract;
  * @param target the dispatch job created for each record
  * @param keepFailedPayloads whether a failure is reported with the start of the payload or record
  *     it failed on; off unless the client has agreed, since it may hold personal data
+ * @param signatureVerification optional inbound cryptographic signature verification settings; when
+ *     present, the runtime verifies every payload fail-closed before splitting or dispatching
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record Ingestion(
     String id,
     long version,
@@ -29,4 +35,22 @@ public record Ingestion(
     Source source,
     Split split,
     Target target,
-    boolean keepFailedPayloads) {}
+    boolean keepFailedPayloads,
+    @Nullable SignatureVerification signatureVerification) {
+
+  /** Creates an ingestion without inbound signature verification. */
+  public Ingestion(
+      String id,
+      long version,
+      String clientId,
+      String clientIdentifier,
+      String applicationCode,
+      String code,
+      String name,
+      Source source,
+      Split split,
+      Target target,
+      boolean keepFailedPayloads) {
+    this(id, version, clientId, clientIdentifier, applicationCode, code, name, source, split, target, keepFailedPayloads, null);
+  }
+}
