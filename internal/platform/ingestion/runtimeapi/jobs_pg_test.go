@@ -708,3 +708,31 @@ func TestSecrets_PermissionAndReach(t *testing.T) {
 	e.who = e.principal(permRuntime)
 	assert.Equal(t, http.StatusOK, e.do(http.MethodGet, secretPath(i.ID, "sftp-password", holder), nil).code, "the runtime role is platform-wide")
 }
+
+// A DISABLED target connection takes no new job (owner's ruling 2026-12-10):
+// the call is a 409 CONNECTION_DISABLED, which the runtime retries so the
+// source keeps its records, and nothing is written. A PAUSED connection takes
+// the jobs, to be held.
+func TestJobs_DisabledConnectionRefusesPausedHolds(t *testing.T) {
+	e := newEnv(t)
+	tg := e.makeTargets()
+	i := e.saveTarget("disabled-conn", sqsSource, tg.viaConnection(), true)
+	rt := "rt-" + unique()
+	require.Equal(t, http.StatusOK, e.poll(rt, ingestion.ContractVersion).code)
+	body := map[string]any{"records": records(2, "d")}
+	setStatus := func(s connection.Status) {
+		_, err := e.pool.Exec(context.Background(), `UPDATE msg_connections SET status = $2 WHERE id = $1`, tg.connection.ID, string(s))
+		require.NoError(t, err)
+	}
+
+	setStatus(connection.StatusDisabled)
+	r := e.do(http.MethodPost, jobsPath(i.ID, rt), body)
+	assert.Equal(t, http.StatusConflict, r.code, r.raw)
+	assert.Equal(t, "CONNECTION_DISABLED", r.errCode())
+	assert.Equal(t, 0, e.count(`SELECT count(*) FROM msg_dispatch_jobs WHERE source = $1`, "ingestion:"+e.app.Code+":disabled-conn"))
+
+	setStatus(connection.StatusPaused)
+	r = e.do(http.MethodPost, jobsPath(i.ID, rt), body)
+	require.Equal(t, http.StatusOK, r.code, r.raw)
+	assert.EqualValues(t, 2, r.json["created"])
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	connops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
@@ -171,8 +172,8 @@ type jobTarget struct {
 }
 
 // resolveTarget resolves the ingestion's target as the save did. A target
-// that no longer resolves (a pool paused, a connection deleted since) is a 409
-// on the ingestion, not a fault in the runtime's request.
+// that no longer resolves (a pool paused, a connection deleted or disabled
+// since) is a 409 on the ingestion, not a fault in the runtime's request.
 func (s *State) resolveTarget(ctx context.Context, i *ingestion.Ingestion) (*jobTarget, error) {
 	app, err := s.Resolver.ApplicationByID(ctx, string(i.ApplicationID))
 	if err != nil {
@@ -203,6 +204,12 @@ func (s *State) resolveTarget(ctx context.Context, i *ingestion.Ingestion) (*job
 		}
 		if conn == nil {
 			return nil, usecase.Conflict("INGESTION_TARGET_INVALID", "target.connection: the connection no longer exists")
+		}
+		// A DISABLED connection takes no new job (409 CONNECTION_DISABLED, which
+		// the runtime retries, so the source keeps its records); a PAUSED one
+		// takes it, to be held (owner's ruling 2026-12-10).
+		if err := connops.RefuseDisabled(conn); err != nil {
+			return nil, err
 		}
 		t.serviceAccount = &conn.ServiceAccountID
 	}

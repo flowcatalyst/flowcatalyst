@@ -280,3 +280,43 @@ func TestDispatchJobs_MetadataShape(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code, body)
 	assert.Contains(t, body, "INVALID_JSON")
 }
+
+// A DISABLED connection takes no new direct job (owner's ruling 2026-12-10):
+// the single route answers 409 CONNECTION_DISABLED and stores nothing; the
+// batch answers that item BAD_REQUEST, so the outbox keeps it and does not
+// retry, and stores the others. A PAUSED connection still takes the job, to
+// be held.
+func TestDispatchJob_DisabledConnectionRefusesNewJobs(t *testing.T) {
+	f := newJobFixture(t)
+	_, err := f.pool.Exec(context.Background(), `UPDATE msg_connections SET status = 'DISABLED' WHERE id = $1`, f.shared)
+	require.NoError(t, err)
+	_, err = f.pool.Exec(context.Background(), `UPDATE msg_connections SET status = 'PAUSED' WHERE id = $1`, f.otherAppConn)
+	require.NoError(t, err)
+	before := f.count(t, `SELECT count(*) FROM msg_dispatch_jobs WHERE connection_id = $1`, f.shared)
+
+	code, body := f.post(t, "anchor", "/api/dispatch-jobs", f.item(`"connectionId":"`+f.shared+`","serviceAccountId":"sac_x"`))
+	assert.Equal(t, http.StatusConflict, code, body)
+	assert.Contains(t, body, "CONNECTION_DISABLED")
+
+	code, body = f.post(t, "anchor", "/api/dispatch-jobs/batch", `{"items":[`+
+		f.item(`"connectionId":"`+f.own+`","clientId":"`+f.aID+`"`)+`,`+
+		f.item(`"connectionId":"`+f.shared+`"`)+`,`+
+		f.item(`"connectionId":"`+f.own+`","clientId":"`+f.aID+`"`)+`]}`)
+	require.Equal(t, http.StatusCreated, code, body)
+	var br BatchResponse
+	require.NoError(t, json.Unmarshal([]byte(body), &br))
+	require.Len(t, br.Results, 3)
+	assert.Equal(t, "SUCCESS", br.Results[0].Status)
+	assert.Equal(t, ItemStatusBadRequest, br.Results[1].Status)
+	assert.True(t, strings.HasPrefix(br.Results[1].Error, "CONNECTION_DISABLED: "), br.Results[1].Error)
+	assert.Empty(t, br.Results[1].ID)
+	assert.Equal(t, "SUCCESS", br.Results[2].Status)
+	assert.Equal(t, before, f.count(t, `SELECT count(*) FROM msg_dispatch_jobs WHERE connection_id = $1`, f.shared), "nothing stored on the DISABLED connection")
+	assert.Equal(t, 2, f.count(t, `SELECT count(*) FROM msg_dispatch_jobs WHERE id = ANY($1)`, []string{br.Results[0].ID, br.Results[2].ID}))
+
+	// By code too, and a PAUSED connection takes the job.
+	paused := f.item(`"connectionId":"` + f.otherAppConn + `"`)
+	paused = strings.Replace(paused, f.app+":billing", f.otherApp+":billing", 1)
+	ids := f.batchIDs(t, "anchor", paused)
+	assert.Equal(t, 1, f.count(t, `SELECT count(*) FROM msg_dispatch_jobs WHERE id = $1 AND status = 'PENDING'`, ids[0]))
+}

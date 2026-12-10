@@ -377,6 +377,8 @@ func (s *DispatchJobsBatchState) batchIngest(w http.ResponseWriter, r *http.Requ
 	}
 
 	jobs := make([]dispatchjob.DispatchJob, 0, len(body.Items))
+	jobAt := make([]int, 0, len(body.Items)) // jobs[k] is item jobAt[k]
+	results := make([]BatchResultItem, len(body.Items))
 	scope := NewAppScope(s.Apps)
 	codes := NewClientCodes(s.Clients)
 	conns := s.newJobConnections()
@@ -421,8 +423,14 @@ func (s *DispatchJobsBatchState) batchIngest(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		// The job's own connection, checked against the client and code
-		// settled above; any refusal rejects the whole batch.
+		// settled above; any refusal rejects the whole batch, but a DISABLED
+		// connection, which refuses that item alone (BAD_REQUEST, which the
+		// outbox keeps and does not retry) so the others are stored.
 		if err := conns.ApplyRef(r.Context(), &j, it.ConnectionID, it.ConnectionCode); err != nil {
+			if IsConnectionDisabled(err) {
+				results[idx] = BatchResultItem{Status: ItemStatusBadRequest, Error: connectionDisabledItemError(err)}
+				continue
+			}
 			httperror.Write(w, err)
 			return
 		}
@@ -431,7 +439,7 @@ func (s *DispatchJobsBatchState) batchIngest(w http.ResponseWriter, r *http.Requ
 			httperror.Write(w, err)
 			return
 		}
-		jobs = append(jobs, j)
+		jobs, jobAt = append(jobs, j), append(jobAt, idx)
 	}
 
 	// The payloads (docs/payload-offload-design.md, sections 7 and 8). The
@@ -442,16 +450,16 @@ func (s *DispatchJobsBatchState) batchIngest(w http.ResponseWriter, r *http.Requ
 	// one written to the payload store) before the insert opens its
 	// transaction; a payload refused there is that item's result too. The
 	// other items are stored.
-	results := make([]BatchResultItem, len(jobs))
 	sized := make([]dispatchjob.DispatchJob, 0, len(jobs))
 	sizedAt := make([]int, 0, len(jobs)) // sized[k] is item sizedAt[k]
-	for i := range jobs {
-		if err := checkJobPayloadSize(s.Repo, &jobs[i]); err != nil {
+	for k := range jobs {
+		i := jobAt[k]
+		if err := checkJobPayloadSize(s.Repo, &jobs[k]); err != nil {
 			status, msg := PayloadItemResult(err)
-			results[i] = BatchResultItem{ID: jobs[i].ID, Status: status, Error: msg}
+			results[i] = BatchResultItem{ID: jobs[k].ID, Status: status, Error: msg}
 			continue
 		}
-		sized, sizedAt = append(sized, jobs[i]), append(sizedAt, i)
+		sized, sizedAt = append(sized, jobs[k]), append(sizedAt, i)
 	}
 	refused := s.Repo.PreparePayloads(r.Context(), sized)
 	create := make([]dispatchjob.DispatchJob, 0, len(sized))
@@ -533,4 +541,13 @@ func defaultU32(v, fallback uint32) uint32 {
 		return fallback
 	}
 	return v
+}
+
+// connectionDisabledItemError is a batch item's error for a DISABLED
+// connection: the code, then the message, as the payload refusals write it.
+func connectionDisabledItemError(err error) string {
+	if ue, ok := errors.AsType[*usecase.Error](err); ok {
+		return ue.Code + ": " + ue.Message
+	}
+	return err.Error()
 }

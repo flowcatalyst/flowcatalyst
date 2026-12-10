@@ -2,9 +2,11 @@ package sdk
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection"
+	connops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription"
@@ -32,8 +34,10 @@ import (
 //     be this one (a subscription's job is signed through the subscription,
 //     so a different connectionId would be silently ignored): 400
 //     CONNECTION_MISMATCH;
-//   - its status is NOT checked: a PAUSED connection holds work, as for
-//     fn.dispatch, so the job is created and waits.
+//   - a DISABLED connection takes no new job: 409 CONNECTION_DISABLED (owner's
+//     ruling 2026-12-10). The batch route answers that item BAD_REQUEST and
+//     stores the others (IsConnectionDisabled). A PAUSED connection holds
+//     work, as for fn.dispatch, so the job is created and waits.
 type JobConnections struct {
 	conns *connection.Repository
 	subs  *subscription.Repository
@@ -130,6 +134,16 @@ func (c *JobConnections) Apply(ctx context.Context, j *dispatchjob.DispatchJob, 
 				"connectionId "+id+" is not the connection of subscription "+*sub+"; a subscription's job is delivered through the subscription's connection")
 		}
 	}
+	if err := connops.RefuseDisabled(conn); err != nil {
+		return err
+	}
 	j.ConnectionID = &conn.ID
 	return nil
+}
+
+// IsConnectionDisabled reports whether err is Apply's refusal of a DISABLED
+// connection (409 CONNECTION_DISABLED).
+func IsConnectionDisabled(err error) bool {
+	ue, ok := errors.AsType[*usecase.Error](err)
+	return ok && ue.Code == connops.ConnectionDisabledCode
 }

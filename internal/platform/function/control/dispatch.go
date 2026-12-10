@@ -11,6 +11,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/functions/abi"
 	fncontrol "github.com/flowcatalyst/flowcatalyst-go/internal/functions/control"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection"
+	connops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/connection/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function"
@@ -61,11 +62,12 @@ const (
 //     is set on the job (connection_id). That is what lets an operator hold
 //     the job by pausing the connection (the scheduler's claim excludes a
 //     paused connection's jobs; they sit PENDING and are released on
-//     reactivation), and it is the connection whose service account signs the
-//     delivery. That account must be one the function may sign as (its
+//     reactivation; a DISABLED connection refuses the call), and it is the
+//     connection whose service account signs the delivery. That account must be one the function may sign as (its
 //     application's or its own; owner's decision D4, 2026-11-22), so no
 //     connection lets the job be signed as another application. A PAUSED
-//     connection does not refuse the call: the job is created and waits.
+//     connection does not refuse the call: the job is created and waits. A
+//     DISABLED one does: 409 CONNECTION_DISABLED.
 //
 // The job is built through sdk.NewJobFromItem, the SDK ingest routes' own
 // mapping, so defaults and validation are the platform's (dataOnly aside,
@@ -327,8 +329,9 @@ func (s *State) resolvePool(ctx context.Context, fn *function.Function, code str
 //     account belongs to another application, or to none, is refused 403
 //     DISPATCH_SIGNER_NOT_ALLOWED, so a function's jobs are never signed as
 //     another application;
-//   - its status is NOT checked: a PAUSED connection is the owner's way to hold
-//     work for a system down for maintenance, so the job is created and sits
+//   - a DISABLED connection takes no new job: 409 CONNECTION_DISABLED (owner's
+//     ruling 2026-12-10). A PAUSED connection is the owner's way to hold work
+//     for a system down for maintenance, so the job is created and sits
 //     PENDING until the connection is reactivated.
 func (s *State) resolveConnection(ctx context.Context, fn *function.Function, code string) (*connection.Connection, error) {
 	if code == "" {
@@ -346,6 +349,9 @@ func (s *State) resolveConnection(ctx context.Context, fn *function.Function, co
 		return nil, usecase.NotFound("CONNECTION_NOT_FOUND", "no connection "+code+" is available to "+fn.Address)
 	}
 	if err := d.CheckSigner(ctx, fn, c); err != nil {
+		return nil, err
+	}
+	if err := connops.RefuseDisabled(c); err != nil {
 		return nil, err
 	}
 	return c, nil

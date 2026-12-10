@@ -156,3 +156,30 @@ func TestDispatchSigner_UnwiredRepositoryIsAnInternalError(t *testing.T) {
 	testpg.RequireUsecaseError(t, err, usecase.KindInternal, "DISPATCH_UNWIRED")
 	assert.Zero(t, f.jobsFrom(t))
 }
+
+// A DISABLED connection takes no new job (owner's ruling 2026-12-10): the
+// dispatch is refused 409 CONNECTION_DISABLED and writes nothing, and the
+// guest sees BAD_REQUEST naming the connection. A PAUSED one takes the job
+// (TestDispatchSigner_AnAccountThatDoesNotExistIsNotRefused).
+func TestDispatchSigner_DisabledConnectionRefusesTheDispatch(t *testing.T) {
+	t.Parallel()
+	pool := testpg.Pool(t)
+	code := connCode(t, "disabled")
+	f := newDeclFixture(t, "", code, nil, nil)
+	sa := seedServiceAccount(t, pool, serviceaccount.NewRepository(pool), f.appID, "dsgdis"+shortID(t), "s")
+	seedConn(t, f, code, sa.ID, func(c *connection.Connection) { c.Status = connection.StatusDisabled })
+
+	_, err := f.call(anchorCtx(), f.req(abi.Dispatch{}))
+	testpg.RequireUsecaseError(t, err, usecase.KindConflict, "CONNECTION_DISABLED")
+	assert.Contains(t, err.Error(), code)
+	assert.Zero(t, f.jobsFrom(t))
+
+	ti := newTestTokenIssuer(t)
+	runner := ti.mint(t, "sa_fn_runner_dsgdis", []string{"platform:function:runner:control"})
+	srv := newTestServer(t, f.s, ti)
+	client := fncontrol.NewClient(srv.URL, func(context.Context) (string, error) { return runner, nil }, nil)
+	_, aerr := client.Dispatch(context.Background(), f.req(abi.Dispatch{}))
+	require.NotNil(t, aerr)
+	assert.Equal(t, abi.CodeBadRequest, aerr.Code)
+	assert.Contains(t, aerr.Message, code)
+}
