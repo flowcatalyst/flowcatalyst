@@ -546,7 +546,8 @@ cannot verify: use it only for trusted in-process callers.
 
 A webhook delivery body is a JSON envelope (`id`, `type`, `attemptNumber`,
 optional `time`, `source`, `subject`, `correlationId`, `messageGroup`,
-`clientId`, `clientCode`, `dataContentType`, and the event payload in `data`).
+`clientId`, `clientCode`, `dataContentType`, `contextData`, and the event
+payload in `data`).
 Verify the signature over the raw body, then parse the same bytes:
 
 ```go
@@ -562,7 +563,15 @@ if err != nil {
 	return
 }
 // d.ID is the idempotency key: identical on every retry. d.AttemptNumber >= 1.
+legacyID, ok := d.ContextValue("sourceEventId") // the event's context data
 ```
+
+`d.ContextData` is the event's context data, the `{key, value}` entries its
+producer attached (for a dispatch job created directly, the job's metadata), in
+the order sent; a key may repeat and `ContextValue` returns the first. It is
+empty when there is none, and from a platform older than 2026-12-10. A
+`contextData` that is not a list of objects with string `key` and `value` is a
+`DeliveryInvalidField` error.
 
 Absent and `null` optional members both read as the zero value; unknown
 members are ignored. `data` is a JSON string when the stored payload was not

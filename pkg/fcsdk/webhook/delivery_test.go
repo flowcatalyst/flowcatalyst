@@ -129,6 +129,12 @@ func TestParseDeliveryErrors(t *testing.T) {
 		{"attempt string", `{"id":"i","type":"t","attemptNumber":"1"}`, webhook.DeliveryInvalidField, "attemptNumber", webhook.ErrDeliveryInvalidField},
 		{"bad time", `{"id":"i","type":"t","attemptNumber":1,"time":"yesterday"}`, webhook.DeliveryInvalidField, "time", webhook.ErrDeliveryInvalidField},
 		{"non-string source", `{"id":"i","type":"t","attemptNumber":1,"source":7}`, webhook.DeliveryInvalidField, "source", webhook.ErrDeliveryInvalidField},
+		{"contextData object", `{"id":"i","type":"t","attemptNumber":1,"contextData":{"key":"a","value":"b"}}`, webhook.DeliveryInvalidField, "contextData", webhook.ErrDeliveryInvalidField},
+		{"contextData string element", `{"id":"i","type":"t","attemptNumber":1,"contextData":["a"]}`, webhook.DeliveryInvalidField, "contextData", webhook.ErrDeliveryInvalidField},
+		{"contextData null element", `{"id":"i","type":"t","attemptNumber":1,"contextData":[null]}`, webhook.DeliveryInvalidField, "contextData", webhook.ErrDeliveryInvalidField},
+		{"contextData missing value", `{"id":"i","type":"t","attemptNumber":1,"contextData":[{"key":"a"}]}`, webhook.DeliveryInvalidField, "contextData", webhook.ErrDeliveryInvalidField},
+		{"contextData numeric value", `{"id":"i","type":"t","attemptNumber":1,"contextData":[{"key":"a","value":1}]}`, webhook.DeliveryInvalidField, "contextData", webhook.ErrDeliveryInvalidField},
+		{"contextData null key", `{"id":"i","type":"t","attemptNumber":1,"contextData":[{"key":null,"value":"b"}]}`, webhook.DeliveryInvalidField, "contextData", webhook.ErrDeliveryInvalidField},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,4 +153,52 @@ func TestParseDeliveryDataTypeMismatch(t *testing.T) {
 	_, err := webhook.ParseDelivery[orderPlaced]([]byte(`{"id":"i","type":"t","attemptNumber":1,"data":"not an object"}`))
 	require.ErrorIs(t, err, webhook.ErrDeliveryInvalidData)
 	assert.NotErrorIs(t, err, webhook.ErrDeliveryInvalidField)
+}
+
+func TestParseDeliveryContextData(t *testing.T) {
+	body := `{"id":"j1","type":"t","attemptNumber":1,"data":{},
+	"contextData":[{"key":"sourceEventId","value":"legacy-42"},{"key":"tenant","value":"acme"},{"key":"sourceEventId","value":"legacy-43"},{"key":"empty","value":"","extra":1}]}`
+	d, err := webhook.ParseDelivery[json.RawMessage]([]byte(body))
+	require.NoError(t, err)
+	assert.Equal(t, []webhook.ContextEntry{
+		{Key: "sourceEventId", Value: "legacy-42"},
+		{Key: "tenant", Value: "acme"},
+		{Key: "sourceEventId", Value: "legacy-43"},
+		{Key: "empty", Value: ""},
+	}, d.ContextData, "in the order sent, duplicates kept, unknown members ignored")
+
+	v, ok := d.ContextValue("sourceEventId")
+	assert.True(t, ok)
+	assert.Equal(t, "legacy-42", v, "the first entry of a repeated key")
+	v, ok = d.ContextValue("empty")
+	assert.True(t, ok)
+	assert.Empty(t, v)
+	_, ok = d.ContextValue("missing")
+	assert.False(t, ok)
+
+	// Round trip.
+	out, err := json.Marshal(d)
+	require.NoError(t, err)
+	d2, err := webhook.ParseDelivery[json.RawMessage](out)
+	require.NoError(t, err)
+	assert.Equal(t, d.ContextData, d2.ContextData)
+}
+
+func TestParseDeliveryWithoutContextData(t *testing.T) {
+	// An envelope without it (an older platform), with null, and with an
+	// empty list: no entries, and a lookup finds nothing.
+	for _, body := range []string{
+		`{"id":"j1","type":"t","attemptNumber":1}`,
+		`{"id":"j1","type":"t","attemptNumber":1,"contextData":null}`,
+		`{"id":"j1","type":"t","attemptNumber":1,"contextData":[]}`,
+	} {
+		d, err := webhook.ParseDelivery[json.RawMessage]([]byte(body))
+		require.NoError(t, err, body)
+		assert.Empty(t, d.ContextData, body)
+		_, ok := d.ContextValue("sourceEventId")
+		assert.False(t, ok, body)
+	}
+
+	min, _ := json.Marshal(webhook.RawDelivery{ID: "a", Type: "b", AttemptNumber: 1})
+	assert.NotContains(t, string(min), "contextData")
 }

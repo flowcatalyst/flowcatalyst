@@ -43,11 +43,34 @@ type Delivery[T any] struct {
 	ClientID        string `json:"clientId,omitempty"`
 	// ClientCode is only ever present together with ClientID.
 	ClientCode string `json:"clientCode,omitempty"`
+	// ContextData is the event's context data, the {key, value} list its
+	// producer attached (for a dispatch job made directly, the job's
+	// metadata), in the order sent; a key may repeat. Empty when the
+	// envelope has none, including from a platform that predates it
+	// (added 2026-12-10). Look a key up with [Delivery.ContextValue].
+	ContextData []ContextEntry `json:"contextData,omitempty"`
 	// Data is the event payload. It is the zero value of T when the member
 	// is absent or null. When the stored payload was not valid JSON the
 	// platform sends it as a JSON string, so T must accept a string (or use
 	// [RawDelivery]) if you can receive such events.
 	Data T `json:"data"`
+}
+
+// ContextEntry is one key/value pair of a delivery's context data.
+type ContextEntry struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// ContextValue returns the value of the first context entry named key, and
+// whether there is one.
+func (d Delivery[T]) ContextValue(key string) (string, bool) {
+	for _, e := range d.ContextData {
+		if e.Key == key {
+			return e.Value, true
+		}
+	}
+	return "", false
 }
 
 // RawDelivery is a Delivery whose payload stays undecoded JSON.
@@ -67,7 +90,8 @@ const (
 	DeliveryMissingField DeliveryErrorCode = "missing_field"
 	// DeliveryInvalidField: a member has the wrong JSON type or value
 	// (attemptNumber not an integer >= 1, a non-string where a string is
-	// required, an unparseable time).
+	// required, an unparseable time, a contextData that is not a list of
+	// objects with a string key and a string value).
 	DeliveryInvalidField DeliveryErrorCode = "invalid_field"
 	// DeliveryInvalidData: data does not decode into T.
 	DeliveryInvalidData DeliveryErrorCode = "invalid_data"
@@ -196,10 +220,47 @@ func ParseDelivery[T any](body []byte) (Delivery[T], error) {
 		}
 	}
 
+	if raw := m["contextData"]; !isNull(raw) {
+		entries, err := parseContextData(raw)
+		if err != nil {
+			return d, &DeliveryError{Code: DeliveryInvalidField, Field: "contextData", Msg: "must be a list of {key, value} objects with string members", Err: err}
+		}
+		d.ContextData = entries
+	}
+
 	if raw := m["data"]; !isNull(raw) {
 		if err := json.Unmarshal(raw, &d.Data); err != nil {
 			return d, &DeliveryError{Code: DeliveryInvalidData, Field: "data", Msg: fmt.Sprintf("does not decode into %T", d.Data), Err: err}
 		}
 	}
 	return d, nil
+}
+
+// parseContextData decodes contextData strictly: a JSON array whose every
+// element is an object with a string key and a string value (json.Unmarshal
+// alone would accept a null element or a missing member as "").
+func parseContextData(raw json.RawMessage) ([]ContextEntry, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	out := make([]ContextEntry, 0, len(items))
+	for i, item := range items {
+		var obj map[string]json.RawMessage
+		if isNull(item) || json.Unmarshal(item, &obj) != nil {
+			return nil, fmt.Errorf("element %d is not an object", i)
+		}
+		var e ContextEntry
+		for _, f := range []struct {
+			name string
+			dst  *string
+		}{{"key", &e.Key}, {"value", &e.Value}} {
+			v, ok := obj[f.name]
+			if !ok || isNull(v) || json.Unmarshal(v, f.dst) != nil {
+				return nil, fmt.Errorf("element %d: %s must be a string", i, f.name)
+			}
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
