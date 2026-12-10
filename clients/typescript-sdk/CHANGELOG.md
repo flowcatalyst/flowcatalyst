@@ -49,6 +49,11 @@ Notable changes to `@flowcatalyst/sdk`. Releases are tagged
   package root. Not for data-only subscriptions (raw payload, no envelope).
 
 ### Changed
+- The outbox leaves `clientCode` out of an event or audit log whose client
+  code is `_platform` (`PLATFORM_CLIENT_CODE`), as dispatch jobs and pushes
+  already did: it is no client's identifier, and the platform skipped or
+  refused such rows (the framework's write-path contract, section 7,
+  2026-12-10). The pinned `outbox-push.json` is the framework's again.
 - `CookieSessionStore.write()` throws `SessionCookieTooLargeError` and sets no
   cookie when the cookie's name and value would be over 4096 bytes
   (`MAX_COOKIE_BYTES`). Before, the oversized cookie was sent, the browser

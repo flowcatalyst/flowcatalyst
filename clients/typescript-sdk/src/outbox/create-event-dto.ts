@@ -1,3 +1,4 @@
+import { PLATFORM_CLIENT_CODE } from "./create-push-dto.js";
 import { assertQualifiedCode } from "./qualified-code.js";
 
 /**
@@ -145,7 +146,11 @@ export class CreateEventDto {
 		return new CreateEventDto({ ...this.toParams(), messageGroup });
 	}
 
-	/** Set the FlowCatalyst client (by code) this event belongs to. */
+	/**
+	 * Set the FlowCatalyst client (by code) this event belongs to. `_platform`
+	 * (`PLATFORM_CLIENT_CODE`) names no client: the payload leaves it out and
+	 * the credential decides.
+	 */
 	withClientCode(clientCode: string): CreateEventDto {
 		return new CreateEventDto({ ...this.toParams(), clientCode });
 	}
@@ -187,7 +192,9 @@ export class CreateEventDto {
 					? (rowId ?? null)
 					: this.deduplicationId,
 			messageGroup: this.messageGroup,
-			clientCode: this.clientCode,
+			// The platform's own context names no client (write-path contract
+			// section 7): "_platform" is no client's identifier, so it is left out.
+			clientCode: this.clientCode === PLATFORM_CLIENT_CODE ? null : this.clientCode,
 			contextData: this.contextData.length > 0 ? this.contextData : null,
 		}, ["data"]);
 	}

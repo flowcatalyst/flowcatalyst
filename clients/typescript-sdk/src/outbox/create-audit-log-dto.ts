@@ -1,3 +1,5 @@
+import { PLATFORM_CLIENT_CODE } from "./create-push-dto.js";
+
 /**
  * DTO for creating an audit log entry in the outbox.
  *
@@ -89,7 +91,11 @@ export class CreateAuditLogDto {
 		return new CreateAuditLogDto({ ...this.toParams(), applicationCode });
 	}
 
-	/** Set the FlowCatalyst client (by code) this audit log belongs to. */
+	/**
+	 * Set the FlowCatalyst client (by code) this audit log belongs to. `_platform`
+	 * (`PLATFORM_CLIENT_CODE`) names no client: the payload leaves it out and
+	 * the credential decides.
+	 */
 	withClientCode(clientCode: string): CreateAuditLogDto {
 		return new CreateAuditLogDto({ ...this.toParams(), clientCode });
 	}
@@ -122,7 +128,9 @@ export class CreateAuditLogDto {
 			source: this.source,
 			correlationId: this.correlationId,
 			applicationCode: this.applicationCode,
-			clientCode: this.clientCode,
+			// The platform's own context names no client (write-path contract
+			// section 7): "_platform" is no client's identifier, so it is left out.
+			clientCode: this.clientCode === PLATFORM_CLIENT_CODE ? null : this.clientCode,
 			metadata: Object.keys(this.metadata).length > 0 ? this.metadata : null,
 		});
 	}

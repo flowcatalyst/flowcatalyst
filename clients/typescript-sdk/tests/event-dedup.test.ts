@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { CreateAuditLogDto } from "../src/outbox/create-audit-log-dto.js";
 import { CreateEventDto } from "../src/outbox/create-event-dto.js";
+import { PLATFORM_CLIENT_CODE } from "../src/outbox/create-push-dto.js";
 import { OutboxManager } from "../src/outbox/outbox-manager.js";
 import type { OutboxDriver, OutboxMessage } from "../src/outbox/types.js";
 
@@ -115,5 +117,17 @@ describe("deduplicationId", () => {
 	test("toPayload() with no row id omits it when none is set", () => {
 		const p = CreateEventDto.create("shop:sales:order:placed", {}).toPayload();
 		assert.equal(p.deduplicationId, undefined);
+	});
+});
+
+describe("clientCode", () => {
+	// Write-path contract section 7: the platform's own context names no client.
+	test("_platform is left out of an event and an audit log; any other code is kept", () => {
+		const ev = CreateEventDto.create("shop:sales:order:placed", {});
+		assert.equal(ev.withClientCode(PLATFORM_CLIENT_CODE).toPayload("r1").clientCode, undefined);
+		assert.equal(ev.withClientCode("acme").toPayload("r1").clientCode, "acme");
+		const audit = CreateAuditLogDto.create("Order", "o1", "place");
+		assert.equal(audit.withClientCode(PLATFORM_CLIENT_CODE).toPayload().clientCode, undefined);
+		assert.equal(audit.withClientCode("acme").toPayload().clientCode, "acme");
 	});
 });
