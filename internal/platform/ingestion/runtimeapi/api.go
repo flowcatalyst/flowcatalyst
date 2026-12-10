@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httpcompat"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/jsontime"
+	sdkfs "github.com/flowcatalyst/go-sdk/filesign"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
 
@@ -64,25 +66,35 @@ type State struct {
 	// lease decides (taking, renewing, holding, expiring), so replicas whose
 	// own clocks disagree still agree on who holds what.
 	Now func() time.Time
-	// JobsMaxBytes and ReportMaxBytes bound the request bodies of the jobs and
-	// report calls; zero reads FC_INGESTION_JOBS_MAX_BYTES and
-	// FC_INGESTION_REPORT_MAX_BYTES (DefaultJobsMaxBytes, DefaultReportMaxBytes).
-	JobsMaxBytes, ReportMaxBytes int64
+	// JobsMaxBytes, ReportMaxBytes, and VerifyMaxBytes bound the request bodies
+	// of the jobs, report, and verify-signature calls; zero reads
+	// FC_INGESTION_JOBS_MAX_BYTES, FC_INGESTION_REPORT_MAX_BYTES, and
+	// FC_INGESTION_VERIFY_MAX_BYTES.
+	JobsMaxBytes, ReportMaxBytes, VerifyMaxBytes int64
+	// JWKSHTTPClient optionally overrides the HTTP client used to fetch fcsig-v1
+	// JWKS URLs (tests). Nil uses an SSRF-safe HTTPS-only client backed by netguard.
+	JWKSHTTPClient *http.Client
 
 	// limiter is the trace ingest's per-ingestion rate cap; its zero value is
 	// ready.
 	limiter traceRateLimiter
+
+	// jwksFetchers caches per-URL JWKSFetchers across verify-signature calls.
+	jwksMu       sync.Mutex
+	jwksFetchers map[string]*sdkfs.JWKSFetcher
 }
 
-// The request-body bounds of the two calls that carry payloads. A jobs
+// The request-body bounds of the calls that carry payloads. A jobs
 // request holds up to 1,000 records (MaxJobRecords), so the limit is per
 // request, not per record: 10 MiB (owner ruling) is about 10 KB a record at
 // the most. A report holds up to 500 failures with their excerpts and 2,000
-// windows and route states: 4 MiB. Every other runtime call keeps huma's
-// default of 1 MiB.
+// windows and route states: 4 MiB. A verify-signature request carries a
+// base64-encoded payload (and optional detached signature): 32 MiB. Every
+// other runtime call keeps huma's default of 1 MiB.
 const (
 	DefaultJobsMaxBytes   int64 = 10 << 20
 	DefaultReportMaxBytes int64 = 4 << 20
+	DefaultVerifyMaxBytes int64 = 32 << 20
 )
 
 func bodyLimit(set int64, env string, def int64) int64 {
@@ -165,6 +177,15 @@ func Register(api huma.API, s *State) {
 		DefaultStatus: http.StatusOK,
 		MaxBodyBytes:  bodyLimit(s.JobsMaxBytes, "FC_INGESTION_JOBS_MAX_BYTES", DefaultJobsMaxBytes),
 	}, s.createJobs)
+	huma.Register(api, huma.Operation{
+		OperationID:   VerifySignatureOperationID,
+		Method:        http.MethodPost,
+		Path:          "/api/ingestion-runtime/v1/ingestions/{id}/verify-signature",
+		Summary:       "Verify an inbound payload or file signature against the ingestion's live signatureVerification config (ingestion runtime only)",
+		Tags:          []string{tag},
+		DefaultStatus: http.StatusOK,
+		MaxBodyBytes:  bodyLimit(s.VerifyMaxBytes, "FC_INGESTION_VERIFY_MAX_BYTES", DefaultVerifyMaxBytes),
+	}, s.verifySignature)
 	apiroute.Get(g, GetSecretOperationID, "/api/ingestion-runtime/v1/ingestions/{id}/secrets/{name}", "Fetch a secret the ingestion's live definition binds (ingestion runtime only; security telemetry, not an audited reveal)", s.getSecret)
 	apiroute.Put(g, PutStateOperationID, "/api/ingestion-runtime/v1/state/{ingestionId}/{key}", "Store a value a polled source keeps (lease holder only)", http.StatusNoContent, s.putState)
 }

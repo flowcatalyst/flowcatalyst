@@ -1,9 +1,6 @@
 package ingestion
 
-import (
-	"regexp"
-	"strings"
-)
+import "regexp"
 
 // Supported inbound payload/file signature formats on an ingestion definition.
 const (
@@ -82,12 +79,8 @@ func (v *checker) signatureVerification(sv *SignatureVerification) {
 			v.add(p+"jwksUrl", "INVALID", "fcsig-v1 requires jwksUrl or trustSecret")
 		}
 		if sv.JWKSURL != "" {
-			if !apiAddress(sv.JWKSURL) {
-				v.add(p+"jwksUrl", "INVALID", "must be an http or https URL without credentials or fragments")
-			} else if u := parseURL(sv.JWKSURL); u != nil {
-				if err := CheckSourceHost(u.Hostname()); err != nil {
-					v.add(p+"jwksUrl", "INVALID", "is not allowed: "+strings.TrimPrefix(err.Error(), "address not allowed: "))
-				}
+			if !httpsAPIAddress(sv.JWKSURL) {
+				v.add(p+"jwksUrl", "INVALID", "must be an https URL without credentials or fragments")
 			}
 		}
 		v.require(p+"trustAsCa", !sv.TrustAsCA, "is for cms format only")

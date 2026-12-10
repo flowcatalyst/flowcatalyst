@@ -190,7 +190,7 @@ func SteersSecretsExcept(live, next Definition, supplied []string) bool {
 		nb := withoutNames(sigTrustSecretNames(next), supplied)
 		return !slices.Equal(la, nb)
 	}
-	if !slices.Equal(addressValues(live.Source), addressValues(next.Source)) {
+	if !slices.Equal(addressValues(live), addressValues(next)) {
 		return true
 	}
 	a, b := withoutNames(DefinitionSecretNames(live), supplied), nextNames
@@ -237,10 +237,10 @@ func settingsWithout(settings map[string]any, supplied []string, own func(key st
 	return out
 }
 
-// addressValues are src's outbound addresses as written, field by field.
-func addressValues(src Source) []string {
+// addressValues are def's outbound addresses as written, field by field.
+func addressValues(def Definition) []string {
 	var out []string
-	for _, a := range sourceAddresses(src) {
+	for _, a := range sourceAddresses(def) {
 		out = append(out, a.field+"="+a.value)
 	}
 	return out

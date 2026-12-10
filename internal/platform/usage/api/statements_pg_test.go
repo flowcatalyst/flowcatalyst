@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"strings"
@@ -13,12 +14,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/client"
+	pfs "github.com/flowcatalyst/flowcatalyst-go/internal/platform/filesign"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
 	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/testpg"
+	sdkfs "github.com/flowcatalyst/go-sdk/filesign"
 )
 
 const (
@@ -189,4 +192,39 @@ func TestAdjustments_Refusals(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, httperror.Status(do(sa, body)), "never a service account")
 	assert.Equal(t, http.StatusForbidden, httperror.Status(do(operator(permView), body)), "view does not adjust")
 	assert.NoError(t, do(op, body))
+}
+
+func TestStatementCSV_SignedExportHeaders(t *testing.T) {
+	f := newFixture(t)
+	period := usage.MonthStart(f.now)
+	label := usage.Period(period)
+
+	edKey, err := sdkfs.GenerateEd25519Key("usage-ed-1")
+	require.NoError(t, err)
+	edPEM, err := edKey.MarshalPrivateKeyPEM()
+	require.NoError(t, err)
+	signer, err := pfs.NewExportSigner(pfs.ExportSignerConfig{
+		Issuer:          "https://fc.example.test",
+		ClassicalKeyPEM: string(edPEM),
+		ClassicalKeyID:  "usage-ed-1",
+	})
+	require.NoError(t, err)
+	f.s.ExportSigner = signer
+
+	out, err := f.s.statementCSV(ctxOf(operator(permView)), &statementInput{ClientID: "usageacme", Period: label})
+	require.NoError(t, err)
+	assert.Equal(t, "text/csv; charset=utf-8", out.ContentType)
+	assert.NotEmpty(t, out.ContentDigest)
+	assert.NotEmpty(t, out.SignatureManifest)
+
+	envBytes, err := sdkfs.ParseManifestHeader(out.SignatureManifest)
+	require.NoError(t, err)
+	vm, err := sdkfs.VerifyFile(context.Background(), signer.PublicKeySet(), envBytes, "usage-usageacme-"+label+".csv", bytes.NewReader(out.Body), sdkfs.VerifyOptions{
+		ExpectedIssuer:   "https://fc.example.test",
+		ExpectedClientID: f.acme,
+		ExpectedPurpose:  "usage-statement",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, label, vm.Payload.Metadata["period"])
+	assert.Equal(t, "OPEN", vm.Payload.Metadata["status"])
 }

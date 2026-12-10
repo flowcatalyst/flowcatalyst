@@ -76,6 +76,7 @@ admin	GET /api/audit-logs/application-ids	auditLogApplicationIDs
 admin	GET /api/audit-logs/client-ids	auditLogClientIDs
 admin	GET /api/audit-logs/entity-types	auditLogEntityTypes
 admin	GET /api/audit-logs/entity/{entityType}/{entityId}	auditLogsByEntity
+admin	GET /api/audit-logs/export	exportAuditLogs
 admin	GET /api/audit-logs/operations	auditLogOperations
 admin	GET /api/audit-logs/principal/{principalId}	auditLogsByPrincipal
 admin	GET /api/audit-logs/{id}	getAuditLog
@@ -469,6 +470,7 @@ internal	GET /control/functions/artifacts/{digest}	getFunctionRunnerArtifact
 internal	GET /control/functions/desired	getFunctionRunnerDesired
 internal	POST /api/event-types/{id}/schemas	addEventTypeSchema
 internal	POST /api/ingestion-runtime/v1/ingestions/{id}/jobs	ingestionRuntimeCreateJobs
+internal	POST /api/ingestion-runtime/v1/ingestions/{id}/verify-signature	ingestionRuntimeVerifySignature
 internal	POST /api/ingestion-runtime/v1/leases/release	ingestionRuntimeReleaseLeases
 internal	POST /api/ingestion-runtime/v1/poll	ingestionRuntimePoll
 internal	POST /api/ingestion-runtime/v1/report	ingestionRuntimeReport

@@ -50,6 +50,7 @@ var runtimeRoutes = []struct {
 	{http.MethodGet, "/api/ingestion-runtime/v1/state/ing_1/watermark?runtimeId=rt-1", nil},
 	{http.MethodPut, "/api/ingestion-runtime/v1/state/ing_1/watermark?runtimeId=rt-1", map[string]any{"value": "x"}},
 	{http.MethodPost, "/api/ingestion-runtime/v1/ingestions/ing_1/jobs?runtimeId=rt-1", map[string]any{"records": []map[string]any{{"payload": "x"}}}},
+	{http.MethodPost, "/api/ingestion-runtime/v1/ingestions/ing_1/verify-signature?runtimeId=rt-1", map[string]any{"payloadBase64": "eA=="}},
 	{http.MethodGet, "/api/ingestion-runtime/v1/ingestions/ing_1/secrets/sftp-password?runtimeId=rt-1", nil},
 }
 

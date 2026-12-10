@@ -61,7 +61,14 @@ func (r *Repository) FindByID(ctx context.Context, id string) (*Ingestion, error
 	if row == nil || err != nil {
 		return nil, err
 	}
-	return rowToIngestion(*row)
+	ing, err := rowToIngestion(*row)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.hydrateSignatureVerification(ctx, ing); err != nil {
+		return nil, err
+	}
+	return ing, nil
 }
 
 // FindByCode loads by the unique (application, client, code).
@@ -73,7 +80,35 @@ func (r *Repository) FindByCode(ctx context.Context, applicationID ids.Applicati
 	if row == nil || err != nil {
 		return nil, err
 	}
-	return rowToIngestion(*row)
+	ing, err := rowToIngestion(*row)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.hydrateSignatureVerification(ctx, ing); err != nil {
+		return nil, err
+	}
+	return ing, nil
+}
+
+// hydrateSignatureVerification populates Definition.SignatureVerification from
+// the canonical Definition JSON stored on ing_versions (ing_ingestions keeps
+// only source, split, and target as top-level columns).
+func (r *Repository) hydrateSignatureVerification(ctx context.Context, ing *Ingestion) error {
+	verNum := ing.Version
+	if verNum == 0 {
+		verNum = ing.LatestVersion
+	}
+	if verNum <= 0 {
+		return nil
+	}
+	v, err := r.FindVersion(ctx, ing.ID, verNum)
+	if err != nil {
+		return err
+	}
+	if v != nil && v.Definition.SignatureVerification != nil {
+		ing.Definition.SignatureVerification = v.Definition.SignatureVerification
+	}
+	return nil
 }
 
 // CountByApplication counts the ingestions an application owns, across all
@@ -124,8 +159,21 @@ type Page struct {
 // by db tag across the embedded struct, as sqlc's own rows do.
 type listRow struct {
 	dbq.IngIngestion
-	ApplicationCode  string `db:"application_code"`
-	ClientIdentifier string `db:"client_identifier"`
+	ApplicationCode       string `db:"application_code"`
+	ClientIdentifier      string `db:"client_identifier"`
+	SignatureVerification []byte `db:"signature_verification"`
+}
+
+func applySignatureVerificationJSON(ing *Ingestion, raw []byte) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var sv SignatureVerification
+	if err := strictDecode(raw, &sv); err != nil {
+		return fmt.Errorf("signatureVerification: %w", err)
+	}
+	ing.Definition.SignatureVerification = &sv
+	return nil
 }
 
 // List returns ingestions matching f, oldest id first, a page at a time.
@@ -167,10 +215,12 @@ func (r *Repository) List(ctx context.Context, f ListFilter) (*Page, error) {
 	limit = min(limit, 200)
 
 	// One more than the page, to know whether there is a next one.
-	q := `SELECT i.*, a.code AS application_code, c.identifier AS client_identifier
+	q := `SELECT i.*, a.code AS application_code, c.identifier AS client_identifier,
+		v.definition->'signatureVerification' AS signature_verification
 		FROM ing_ingestions i
 		JOIN app_applications a ON a.id = i.application_id
-		JOIN tnt_clients c ON c.id = i.client_id` + flt.Where() +
+		JOIN tnt_clients c ON c.id = i.client_id
+		LEFT JOIN ing_versions v ON v.ingestion_id = i.id AND v.version = CASE WHEN i.version > 0 THEN i.version ELSE i.latest_version END` + flt.Where() +
 		fmt.Sprintf(" ORDER BY i.id LIMIT $%d", flt.Arg(limit+1))
 	rows, err := r.pool.Query(ctx, q, flt.Args()...)
 	if err != nil {
@@ -189,6 +239,10 @@ func (r *Repository) List(ctx context.Context, f ListFilter) (*Page, error) {
 		ing, err := rowToIngestion(row.IngIngestion)
 		if err != nil {
 			return nil, err
+		}
+		if err := applySignatureVerificationJSON(ing, row.SignatureVerification); err != nil {
+			slog.Error("ingestion signatureVerification does not parse", "id", row.ID, "err", err)
+			return nil, usecase.Internal("CORRUPT_INGESTION", fmt.Sprintf("ingestion %s does not parse", row.ID), err)
 		}
 		page.Items = append(page.Items, ListItem{Ingestion: *ing, ApplicationCode: row.ApplicationCode, ClientIdentifier: row.ClientIdentifier})
 	}

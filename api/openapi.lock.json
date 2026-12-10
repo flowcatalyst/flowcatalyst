@@ -21931,6 +21931,82 @@
         ],
         "type": "object"
       },
+      "VerifySignatureRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/VerifySignatureRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "filename": {
+            "description": "Optional filename for manifest entry matching (detached fcsig-v1 or multi-file signed ZIP extraction)",
+            "type": "string"
+          },
+          "payloadBase64": {
+            "description": "Base64-encoded payload bytes (or attached signed bundle: signed ZIP, .p7m, or inline PGP message)",
+            "type": "string"
+          },
+          "signatureBase64": {
+            "description": "Base64-encoded detached signature (.fcsig.json, .p7s, or .asc/.sig) when signatureVerification.attached is false",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payloadBase64"
+        ],
+        "type": "object"
+      },
+      "VerifySignatureResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/VerifySignatureResponse.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "algorithms": {
+            "description": "Cryptographic algorithms verified",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "contentBase64": {
+            "description": "Base64-encoded extracted inner content for attached bundles (.p7m, inline PGP, or attached fcsig-v1 signed ZIP)",
+            "type": "string"
+          },
+          "format": {
+            "description": "Signature format that was verified (fcsig-v1, cms, or pgp)",
+            "type": "string"
+          },
+          "hybrid": {
+            "description": "True when both a classical and post-quantum (ML-DSA-65) signature verified",
+            "type": "boolean"
+          },
+          "signerIdentity": {
+            "description": "Verified signer identity (manifest issuer, X.509 subject, or OpenPGP identity/fingerprint)",
+            "type": "string"
+          },
+          "valid": {
+            "description": "True when the cryptographic signature and policy checks succeeded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid",
+          "format"
+        ],
+        "type": "object"
+      },
       "Version": {
         "additionalProperties": false,
         "properties": {
@@ -36712,6 +36788,69 @@
           }
         },
         "summary": "Fetch a secret the ingestion's live definition binds (ingestion runtime only; security telemetry, not an audited reveal)",
+        "tags": [
+          "ingestion-runtime"
+        ]
+      }
+    },
+    "/api/ingestion-runtime/v1/ingestions/{id}/verify-signature": {
+      "post": {
+        "operationId": "ingestionRuntimeVerifySignature",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The asking runtime, which must belong to the caller's account and carry the ingestion's kind",
+            "explode": false,
+            "in": "query",
+            "name": "runtimeId",
+            "required": true,
+            "schema": {
+              "description": "The asking runtime, which must belong to the caller's account and carry the ingestion's kind",
+              "pattern": "^[A-Za-z0-9._:-]{1,100}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifySignatureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifySignatureResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Verify an inbound payload or file signature against the ingestion's live signatureVerification config (ingestion runtime only)",
         "tags": [
           "ingestion-runtime"
         ]

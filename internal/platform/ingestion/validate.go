@@ -110,9 +110,10 @@ func (d Definition) Validate() Problems {
 	v.split(d.Split)
 	v.source(d.Source, d.Split)
 	v.signatureVerification(d.SignatureVerification)
-	// Where the source sends the runtime is checked here too, so a save and a
-	// test refuse a loopback, link-local or metadata address the same way.
-	v.addresses(d.Source)
+	// Where the source (and signature verification JWKS) sends the runtime is
+	// checked here too, so a save and a test refuse a loopback, link-local or
+	// metadata address the same way.
+	v.addresses(d)
 	return v.problems
 }
 
@@ -493,4 +494,10 @@ func apiAddress(s string) bool {
 	}
 	path := u.EscapedPath()
 	return urlPath.MatchString(path) && !strings.Contains(path, "//") && !dotSegment.MatchString(path)
+}
+
+// httpsAPIAddress is an apiAddress that strictly requires the https scheme.
+func httpsAPIAddress(s string) bool {
+	u := parseURL(s)
+	return u != nil && u.Scheme == "https" && apiAddress(s)
 }

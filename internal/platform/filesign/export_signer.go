@@ -66,15 +66,23 @@ func NewExportSigner(cfg ExportSignerConfig) (*ExportSigner, error) {
 	}
 
 	classicalKID := strings.TrimSpace(cfg.ClassicalKeyID)
-	if classicalKID == "" {
-		classicalKID = derivedKID("exp-cl-", classicalPEM)
+	parseClassicalKID := classicalKID
+	if parseClassicalKID == "" {
+		parseClassicalKID = "derived-placeholder"
 	}
-	classicalKey, err := sdkfs.ParsePrivateKeyPEM(classicalKID, classicalPEM)
+	classicalKey, err := sdkfs.ParsePrivateKeyPEM(parseClassicalKID, classicalPEM)
 	if err != nil {
 		return nil, fmt.Errorf("export signing classical key: %w", err)
 	}
 	if classicalKey.Alg != sdkfs.AlgEdDSA && classicalKey.Alg != sdkfs.AlgRS256 {
 		return nil, fmt.Errorf("export signing classical key must be Ed25519 or RSA, got %s", classicalKey.Alg)
+	}
+	if classicalKID == "" {
+		derived, err := derivedPublicKID("exp-cl-", classicalKey.Public())
+		if err != nil {
+			return nil, fmt.Errorf("export signing classical key: %w", err)
+		}
+		classicalKey.KID = derived
 	}
 
 	signers := []*sdkfs.SigningKey{classicalKey}
@@ -86,15 +94,23 @@ func NewExportSigner(cfg ExportSignerConfig) (*ExportSigner, error) {
 	hybrid := false
 	if len(mldsaPEM) > 0 {
 		pqKID := strings.TrimSpace(cfg.MLDSAKeyID)
-		if pqKID == "" {
-			pqKID = derivedKID("exp-pq-", mldsaPEM)
+		parsePQKID := pqKID
+		if parsePQKID == "" {
+			parsePQKID = "derived-placeholder"
 		}
-		pqKey, err := sdkfs.ParsePrivateKeyPEM(pqKID, mldsaPEM)
+		pqKey, err := sdkfs.ParsePrivateKeyPEM(parsePQKID, mldsaPEM)
 		if err != nil {
 			return nil, fmt.Errorf("export signing ML-DSA key: %w", err)
 		}
 		if pqKey.Alg != sdkfs.AlgMLDSA65 {
 			return nil, fmt.Errorf("export signing ML-DSA key must be ML-DSA-65, got %s", pqKey.Alg)
+		}
+		if pqKID == "" {
+			derived, err := derivedPublicKID("exp-pq-", pqKey.Public())
+			if err != nil {
+				return nil, fmt.Errorf("export signing ML-DSA key: %w", err)
+			}
+			pqKey.KID = derived
 		}
 		if pqKey.KID == classicalKey.KID {
 			return nil, fmt.Errorf("export signing: classical and ML-DSA keys must have distinct kids (%q)", pqKey.KID)
@@ -255,7 +271,19 @@ func loadPEM(path, inline string) ([]byte, error) {
 	return nil, nil
 }
 
-func derivedKID(prefix string, material []byte) string {
-	sum := sha256.Sum256(material)
-	return prefix + hex.EncodeToString(sum[:6])
+func derivedPublicKID(prefix string, pub *sdkfs.PublicKey) (string, error) {
+	if pub == nil {
+		return "", errors.New("nil public key")
+	}
+	jwk := pub.JWK()
+	if jwk == nil {
+		return "", fmt.Errorf("unsupported public key algorithm %q", pub.Alg)
+	}
+	delete(jwk, "kid")
+	canonical, err := json.Marshal(jwk)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(canonical)
+	return prefix + hex.EncodeToString(sum[:6]), nil
 }

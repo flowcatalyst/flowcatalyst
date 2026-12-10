@@ -18,6 +18,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage"
 	usageops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/usage/operations"
+	sdkfs "github.com/flowcatalyst/go-sdk/filesign"
 	"github.com/flowcatalyst/go-sdk/usecase"
 	"github.com/flowcatalyst/go-sdk/usecaseop"
 )
@@ -212,8 +213,8 @@ func (s *State) statementCSV(ctx context.Context, in *statementInput) (*csvOutpu
 		}); err != nil {
 			return nil, usecase.Internal("SIGN", "statement CSV signing failed", err)
 		}
-		out.ContentDigest = hdr.Get("Content-Digest")
-		out.SignatureManifest = hdr.Get("X-FC-Signature-Manifest")
+		out.ContentDigest = hdr.Get(sdkfs.HeaderContentDigest)
+		out.SignatureManifest = hdr.Get(sdkfs.HeaderSignatureManifest)
 	}
 	return out, nil
 }

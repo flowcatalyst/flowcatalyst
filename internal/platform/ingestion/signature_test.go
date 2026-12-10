@@ -113,6 +113,22 @@ func TestSignatureVerification_InvalidCases(t *testing.T) {
 			wantField: "signatureVerification.jwksUrl",
 		},
 		{
+			name: "fcsig plaintext http jwksUrl refused",
+			sv: &SignatureVerification{
+				Format:  SigFormatFCSigV1,
+				JWKSURL: "http://partner.example/.well-known/jwks.json",
+			},
+			wantField: "signatureVerification.jwksUrl",
+		},
+		{
+			name: "fcsig ssrf loopback https jwksUrl refused",
+			sv: &SignatureVerification{
+				Format:  SigFormatFCSigV1,
+				JWKSURL: "https://127.0.0.1:8443/.well-known/file-signing-keys.json",
+			},
+			wantField: "signatureVerification.jwksUrl",
+		},
+		{
 			name: "fcsig ssrf loopback jwksUrl refused",
 			sv: &SignatureVerification{
 				Format:  SigFormatFCSigV1,
@@ -208,5 +224,48 @@ func TestSignatureVerification_SecretBindingAndEqual(t *testing.T) {
 	names := DefinitionSecretNames(def1)
 	if len(names) != 2 || names[0] != "sftp-key" || names[1] != "partner-jwks" {
 		t.Fatalf("DefinitionSecretNames = %v, want [sftp-key partner-jwks]", names)
+	}
+}
+
+func TestSignatureVerification_SourceAddressesIncludesJWKSURL(t *testing.T) {
+	t.Parallel()
+	const jwksURL = "https://partner.example/.well-known/file-signing-keys.json"
+	def := validBaseDef()
+	def.SignatureVerification = &SignatureVerification{
+		Format:  SigFormatFCSigV1,
+		JWKSURL: jwksURL,
+	}
+
+	addrs := sourceAddresses(def)
+	found := false
+	for _, a := range addrs {
+		if a.field == "signatureVerification.jwksUrl" && a.value == jwksURL && len(a.hosts) == 1 && a.hosts[0] == "partner.example" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected sourceAddresses to include signatureVerification.jwksUrl=%q, got %+v", jwksURL, addrs)
+	}
+
+	// Plaintext http:// to a public host must be rejected with the https error message.
+	httpDef := validBaseDef()
+	httpDef.SignatureVerification = &SignatureVerification{
+		Format:  SigFormatFCSigV1,
+		JWKSURL: "http://partner.example/.well-known/jwks.json",
+	}
+	probs := httpDef.Validate()
+	if len(probs) == 0 {
+		t.Fatalf("expected plaintext http jwksUrl to fail validation")
+	}
+	matchedMsg := false
+	for _, p := range probs {
+		if p.Field == "signatureVerification.jwksUrl" && p.Message == "must be an https URL without credentials or fragments" {
+			matchedMsg = true
+			break
+		}
+	}
+	if !matchedMsg {
+		t.Fatalf("expected https-only message on signatureVerification.jwksUrl, got: %s", probs)
 	}
 }

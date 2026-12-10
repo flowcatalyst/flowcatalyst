@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apicommon"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/apiroute"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/httperror"
 	sdkfs "github.com/flowcatalyst/go-sdk/filesign"
 	"github.com/flowcatalyst/go-sdk/usecase"
 )
@@ -31,6 +33,15 @@ type exportInput struct {
 	Operation      string `query:"operation"`
 	ApplicationIDs string `query:"applicationIds" doc:"CSV of application ids"`
 	ClientIDs      string `query:"clientIds" doc:"CSV of client ids"`
+
+	limitProvided bool
+}
+
+func (i *exportInput) Resolve(ctx huma.Context) []error {
+	if ctx.Query("limit") != "" {
+		i.limitProvided = true
+	}
+	return nil
 }
 
 type exportOutput struct {
@@ -92,27 +103,58 @@ func (s *State) export(ctx context.Context, in *exportInput) (*exportOutput, err
 	}
 
 	limit := in.Limit
-	if limit < 1 || limit > 10000 {
+	if limit == 0 && !in.limitProvided {
 		limit = 1000
+	} else if limit < 1 || limit > 10000 {
+		return nil, usecase.Validation("INVALID_LIMIT", "limit must be between 1 and 10000")
 	}
 
-	rows, err := s.Repo.FindWithCursor(ctx, audit.CursorFilterParams{
-		EntityType:          apicommon.OptStr(in.EntityType),
-		EntityID:            apicommon.OptStr(in.EntityID),
-		PrincipalID:         apicommon.OptStr(in.PrincipalID),
-		Operation:           apicommon.OptStr(in.Operation),
-		ApplicationIDs:      csv(in.ApplicationIDs),
-		ClientIDs:           csv(in.ClientIDs),
-		Limit:               limit,
-		AccessibleClientIDs: audit.AccessibleClients(ac),
-	})
-	if err != nil {
-		return nil, usecase.Internal("REPO", "export audit logs failed", err)
+	accessible := audit.AccessibleClients(ac)
+	requestedClients := csv(in.ClientIDs)
+	if accessible != nil {
+		for _, cid := range requestedClients {
+			if !slices.Contains(*accessible, cid) {
+				return nil, httperror.Forbidden("caller does not have access to client " + cid)
+			}
+		}
+	}
+
+	const maxPageBatch = 500
+	target := limit + 1
+	rows := make([]audit.Log, 0, min(target, maxPageBatch))
+	var after *audit.Cursor
+	for len(rows) < target {
+		batchLimit := min(target-len(rows), maxPageBatch)
+		batch, err := s.Repo.FindWithCursor(ctx, audit.CursorFilterParams{
+			EntityType:          apicommon.OptStr(in.EntityType),
+			EntityID:            apicommon.OptStr(in.EntityID),
+			PrincipalID:         apicommon.OptStr(in.PrincipalID),
+			Operation:           apicommon.OptStr(in.Operation),
+			ApplicationIDs:      csv(in.ApplicationIDs),
+			ClientIDs:           requestedClients,
+			After:               after,
+			Limit:               batchLimit,
+			AccessibleClientIDs: accessible,
+		})
+		if err != nil {
+			return nil, usecase.Internal("REPO", "export audit logs failed", err)
+		}
+		rows = append(rows, batch...)
+		if len(batch) < batchLimit {
+			break
+		}
+		last := batch[len(batch)-1]
+		after = &audit.Cursor{PerformedAt: last.PerformedAt, ID: last.ID}
+	}
+
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
 	}
 
 	payload, err := json.Marshal(AuditLogListResponse{
 		AuditLogs: apicommon.MapSlice(rows, fromEntity),
-		HasMore:   false,
+		HasMore:   hasMore,
 	})
 	if err != nil {
 		return nil, usecase.Internal("JSON", "marshal audit export failed", err)
@@ -120,15 +162,16 @@ func (s *State) export(ctx context.Context, in *exportInput) (*exportOutput, err
 
 	now := time.Now().UTC()
 	clientID := ""
-	if cids := csv(in.ClientIDs); len(cids) == 1 {
-		clientID = cids[0]
+	if len(requestedClients) == 1 {
+		clientID = requestedClients[0]
 	}
 	signOpts := pfs.ExportOptions{
 		ClientID: clientID,
 		Purpose:  "audit-export",
 		IssuedAt: now,
 		Metadata: map[string]string{
-			"rowCount": strconv.Itoa(len(rows)),
+			"rowCount":  strconv.Itoa(len(rows)),
+			"truncated": strconv.FormatBool(hasMore),
 		},
 	}
 

@@ -3,17 +3,23 @@ package filesign_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	pfs "github.com/flowcatalyst/flowcatalyst-go/internal/platform/filesign"
 	sdkfs "github.com/flowcatalyst/go-sdk/filesign"
+	"github.com/flowcatalyst/go-sdk/filesign/cms"
 )
 
 func TestExportSigner_DisabledByDefault(t *testing.T) {
@@ -259,5 +265,259 @@ func TestUnifiedVerifier_CMSAndPGP(t *testing.T) {
 	}
 	if !matchedPGP {
 		t.Fatalf("did not find PGP vector")
+	}
+}
+
+func TestExportSigner_DerivedKIDCanonicalPublicKey(t *testing.T) {
+	t.Parallel()
+	edKey, err := sdkfs.GenerateEd25519Key("tmp-ed")
+	if err != nil {
+		t.Fatalf("gen ed: %v", err)
+	}
+	edPEM, err := edKey.MarshalPrivateKeyPEM()
+	if err != nil {
+		t.Fatalf("marshal ed: %v", err)
+	}
+	pqKey, err := sdkfs.GenerateMLDSA65Key("tmp-pq")
+	if err != nil {
+		t.Fatalf("gen pq: %v", err)
+	}
+	pqPEM, err := pqKey.MarshalPrivateKeyPEM()
+	if err != nil {
+		t.Fatalf("marshal pq: %v", err)
+	}
+
+	// Reformat PEMs with CRLF line endings and leading/trailing whitespace.
+	edCRLF := "\r\n  " + strings.ReplaceAll(string(edPEM), "\n", "\r\n") + "\r\n"
+	pqCRLF := "\n\n" + strings.ReplaceAll(string(pqPEM), "\n", "\r\n") + "  \n"
+
+	s1, err := pfs.NewExportSigner(pfs.ExportSignerConfig{
+		ClassicalKeyPEM: string(edPEM),
+		MLDSAKeyPEM:     string(pqPEM),
+	})
+	if err != nil {
+		t.Fatalf("NewExportSigner s1: %v", err)
+	}
+	s2, err := pfs.NewExportSigner(pfs.ExportSignerConfig{
+		ClassicalKeyPEM: edCRLF,
+		MLDSAKeyPEM:     pqCRLF,
+	})
+	if err != nil {
+		t.Fatalf("NewExportSigner s2: %v", err)
+	}
+
+	jwks1, err := s1.PublicKeySet().MarshalJWKS()
+	if err != nil {
+		t.Fatalf("MarshalJWKS s1: %v", err)
+	}
+	jwks2, err := s2.PublicKeySet().MarshalJWKS()
+	if err != nil {
+		t.Fatalf("MarshalJWKS s2: %v", err)
+	}
+	if !bytes.Equal(jwks1, jwks2) {
+		t.Fatalf("derived kids changed across PEM formatting:\n%s\nvs\n%s", jwks1, jwks2)
+	}
+
+	// RSA PKCS#1 vs PKCS#8 private key encoding for the exact same key pair must yield the same kid.
+	rsaPriv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("gen rsa: %v", err)
+	}
+	pkcs1PEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaPriv)})
+	pkcs8DER, err := x509.MarshalPKCS8PrivateKey(rsaPriv)
+	if err != nil {
+		t.Fatalf("marshal pkcs8: %v", err)
+	}
+	pkcs8PEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8DER})
+
+	r1, err := pfs.NewExportSigner(pfs.ExportSignerConfig{ClassicalKeyPEM: string(pkcs1PEM)})
+	if err != nil {
+		t.Fatalf("NewExportSigner pkcs1: %v", err)
+	}
+	r2, err := pfs.NewExportSigner(pfs.ExportSignerConfig{ClassicalKeyPEM: string(pkcs8PEM)})
+	if err != nil {
+		t.Fatalf("NewExportSigner pkcs8: %v", err)
+	}
+	rj1, _ := r1.PublicKeySet().MarshalJWKS()
+	rj2, _ := r2.PublicKeySet().MarshalJWKS()
+	if !bytes.Equal(rj1, rj2) {
+		t.Fatalf("derived RSA kid changed between PKCS#1 and PKCS#8:\n%s\nvs\n%s", rj1, rj2)
+	}
+}
+
+func TestUnifiedVerifier_StreamingAndBounds(t *testing.T) {
+	t.Parallel()
+	// 1. Streaming fcsig-v1 detached via PayloadReader and attached ZIP via PayloadReaderAt.
+	edKey, err := sdkfs.GenerateEd25519Key("stream-ed-1")
+	if err != nil {
+		t.Fatalf("gen ed: %v", err)
+	}
+	edPEM, _ := edKey.MarshalPrivateKeyPEM()
+	signer, err := pfs.NewExportSigner(pfs.ExportSignerConfig{
+		Issuer:          "https://stream.example",
+		ClassicalKeyPEM: string(edPEM),
+		ClassicalKeyID:  "stream-ed-1",
+	})
+	if err != nil {
+		t.Fatalf("NewExportSigner: %v", err)
+	}
+	jwksBytes, _ := signer.PublicKeySet().MarshalJWKS()
+
+	payload := []byte("streaming payload bytes 0123456789")
+	_, envBytes, err := signer.SignBytes("data.csv", "text/csv", payload, pfs.ExportOptions{Purpose: "ingest"})
+	if err != nil {
+		t.Fatalf("SignBytes: %v", err)
+	}
+	if _, err := pfs.Verify(context.Background(), pfs.VerifyRequest{
+		Format:        pfs.FormatFCSigV1,
+		Attached:      false,
+		PayloadReader: bytes.NewReader(payload),
+		Signature:     envBytes,
+		Filename:      "data.csv",
+		TrustMaterial: jwksBytes,
+	}); err != nil {
+		t.Fatalf("Verify streaming detached fcsig-v1: %v", err)
+	}
+
+	var zipBuf bytes.Buffer
+	if _, _, err := signer.WriteSignedZip(&zipBuf, []sdkfs.FileInput{
+		{Path: "data.csv", ContentType: "text/csv", Reader: bytes.NewReader(payload)},
+	}, pfs.ExportOptions{Purpose: "ingest"}); err != nil {
+		t.Fatalf("WriteSignedZip: %v", err)
+	}
+	zipData := zipBuf.Bytes()
+	if _, err := pfs.Verify(context.Background(), pfs.VerifyRequest{
+		Format:          pfs.FormatFCSigV1,
+		Attached:        true,
+		PayloadReaderAt: bytes.NewReader(zipData),
+		PayloadSize:     int64(len(zipData)),
+		TrustMaterial:   jwksBytes,
+	}); err != nil {
+		t.Fatalf("Verify PayloadReaderAt signed ZIP: %v", err)
+	}
+
+	// 2. Streaming detached CMS and bounded attached CMS cap via PayloadReader + MaxAttachedBytes.
+	testdata := filepath.Join("..", "..", "..", "pkg", "fcsdk", "filesign", "testdata")
+	cmsRaw, err := os.ReadFile(filepath.Join(testdata, "cms-sap.json"))
+	if err != nil {
+		t.Fatalf("read cms-sap.json: %v", err)
+	}
+	var cmsFile struct {
+		Now      string   `json:"now"`
+		CertsPem []string `json:"certsPem"`
+		Cases    []struct {
+			Name            string `json:"name"`
+			Attached        bool   `json:"attached"`
+			PayloadBase64   string `json:"payloadBase64"`
+			SignatureBase64 string `json:"signatureBase64"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(cmsRaw, &cmsFile); err != nil {
+		t.Fatalf("unmarshal cms-sap.json: %v", err)
+	}
+	cmsNow, _ := time.Parse(time.RFC3339, cmsFile.Now)
+	var allCerts bytes.Buffer
+	for _, c := range cmsFile.CertsPem {
+		allCerts.WriteString(c)
+		allCerts.WriteByte('\n')
+	}
+	matchedDetachedCMS, matchedAttachedCMS := false, false
+	for _, c := range cmsFile.Cases {
+		switch c.Name {
+		case "valid_detached_der_pinned_sap_pse":
+			matchedDetachedCMS = true
+			pBytes, _ := base64.StdEncoding.DecodeString(c.PayloadBase64)
+			sBytes, _ := base64.StdEncoding.DecodeString(c.SignatureBase64)
+			if _, err := pfs.Verify(context.Background(), pfs.VerifyRequest{
+				Format:        pfs.FormatCMS,
+				Attached:      false,
+				PayloadReader: bytes.NewReader(pBytes),
+				Signature:     sBytes,
+				TrustMaterial: allCerts.Bytes(),
+				Now:           cmsNow,
+			}); err != nil {
+				t.Fatalf("Verify streaming detached CMS: %v", err)
+			}
+		case "valid_attached_p7m_rsa_sha256":
+			matchedAttachedCMS = true
+			sBytes, _ := base64.StdEncoding.DecodeString(c.SignatureBase64)
+			// Succeeds via PayloadReader when within MaxAttachedBytes.
+			res, err := pfs.Verify(context.Background(), pfs.VerifyRequest{
+				Format:           pfs.FormatCMS,
+				Attached:         true,
+				PayloadReader:    bytes.NewReader(sBytes),
+				MaxAttachedBytes: int64(len(sBytes)),
+				TrustMaterial:    allCerts.Bytes(),
+				Now:              cmsNow,
+			})
+			if err != nil || len(res.Content) == 0 {
+				t.Fatalf("Verify bounded attached CMS: res=%+v err=%v", res, err)
+			}
+			// Refused when exceeding MaxAttachedBytes.
+			_, err = pfs.Verify(context.Background(), pfs.VerifyRequest{
+				Format:           pfs.FormatCMS,
+				Attached:         true,
+				PayloadReader:    bytes.NewReader(sBytes),
+				MaxAttachedBytes: 16,
+				TrustMaterial:    allCerts.Bytes(),
+				Now:              cmsNow,
+			})
+			if err == nil || !pfs.IsSignatureError(err) || cms.ReasonOf(err) != cms.ReasonEnvelopeTooLarge {
+				t.Fatalf("expected CMS envelope_too_large, got %v", err)
+			}
+		}
+	}
+	if !matchedDetachedCMS || !matchedAttachedCMS {
+		t.Fatalf("expected both CMS vectors to match (detached=%v attached=%v)", matchedDetachedCMS, matchedAttachedCMS)
+	}
+
+	// 3. Streaming detached PGP and bounded inline PGP cap.
+	pgpRaw, err := os.ReadFile(filepath.Join(testdata, "pgp.json"))
+	if err != nil {
+		t.Fatalf("read pgp.json: %v", err)
+	}
+	var pgpFile struct {
+		Now          string `json:"now"`
+		PublicKeyAsc string `json:"publicKeyAsc"`
+		Cases        []struct {
+			Name            string `json:"name"`
+			Inline          bool   `json:"inline"`
+			SignatureBase64 string `json:"signatureBase64"`
+			PayloadBase64   string `json:"payloadBase64"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(pgpRaw, &pgpFile); err != nil {
+		t.Fatalf("unmarshal pgp.json: %v", err)
+	}
+	pgpNow, _ := time.Parse(time.RFC3339, pgpFile.Now)
+	for _, c := range pgpFile.Cases {
+		if c.Name == "valid_detached_armored" {
+			pBytes, _ := base64.StdEncoding.DecodeString(c.PayloadBase64)
+			sBytes, _ := base64.StdEncoding.DecodeString(c.SignatureBase64)
+			if _, err := pfs.Verify(context.Background(), pfs.VerifyRequest{
+				Format:        pfs.FormatPGP,
+				Attached:      false,
+				PayloadReader: bytes.NewReader(pBytes),
+				Signature:     sBytes,
+				TrustMaterial: []byte(pgpFile.PublicKeyAsc),
+				Now:           pgpNow,
+			}); err != nil {
+				t.Fatalf("Verify streaming detached PGP: %v", err)
+			}
+		}
+		if c.Inline && strings.HasPrefix(c.Name, "valid_") {
+			sBytes, _ := base64.StdEncoding.DecodeString(c.SignatureBase64)
+			_, err := pfs.Verify(context.Background(), pfs.VerifyRequest{
+				Format:           pfs.FormatPGP,
+				Attached:         true,
+				PayloadReader:    bytes.NewReader(sBytes),
+				MaxAttachedBytes: 16,
+				TrustMaterial:    []byte(pgpFile.PublicKeyAsc),
+				Now:              pgpNow,
+			})
+			if err == nil || !pfs.IsSignatureError(err) {
+				t.Fatalf("expected PGP envelope_too_large for %s, got %v", c.Name, err)
+			}
+		}
 	}
 }

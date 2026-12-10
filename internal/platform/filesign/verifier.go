@@ -8,6 +8,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -21,6 +23,9 @@ const (
 	FormatFCSigV1 = "fcsig-v1"
 	FormatCMS     = "cms"
 	FormatPGP     = "pgp"
+
+	// DefaultMaxAttachedBytes caps attached .p7m, inline PGP, and reader-backed attached payloads (64 MiB).
+	DefaultMaxAttachedBytes int64 = 64 << 20
 )
 
 // VerifyRequest describes an inbound file/payload and its verification parameters.
@@ -36,7 +41,18 @@ type VerifyRequest struct {
 	Attached bool
 
 	// Payload is the raw file bytes (or the signed ZIP / attached .p7m / inline PGP bytes when Attached is true).
+	// Used as fallback when PayloadReader / PayloadReaderAt are nil.
 	Payload []byte
+	// PayloadReader optionally streams detached payloads (fcsig-v1, cms, pgp) without buffering the
+	// entire file in RAM, or provides a bounded-read stream for attached .p7m / inline PGP bundles.
+	PayloadReader io.Reader
+	// PayloadReaderAt and PayloadSize optionally provide random-access reading for attached fcsig-v1
+	// signed ZIPs without buffering the entire archive in RAM.
+	PayloadReaderAt io.ReaderAt
+	PayloadSize     int64
+	// MaxAttachedBytes bounds attached .p7m / inline PGP / streamed attached payloads (default DefaultMaxAttachedBytes, 64 MiB).
+	MaxAttachedBytes int64
+
 	// Signature is the detached signature (.fcsig.json, .p7s, or .asc/.sig) when Attached is false.
 	Signature []byte
 	// Filename is the expected manifest file path for detached fcsig-v1 verification (optional; defaults to single-file match when empty).
@@ -94,6 +110,45 @@ func Verify(ctx context.Context, req VerifyRequest) (*VerifyResult, error) {
 	}
 }
 
+func maxAttachedBytes(req VerifyRequest) int64 {
+	if req.MaxAttachedBytes > 0 {
+		return req.MaxAttachedBytes
+	}
+	return DefaultMaxAttachedBytes
+}
+
+func payloadReader(req VerifyRequest) io.Reader {
+	if req.PayloadReader != nil {
+		return req.PayloadReader
+	}
+	return bytes.NewReader(req.Payload)
+}
+
+func readAttachedBounded(req VerifyRequest, tooLarge func(limit int64) error) ([]byte, error) {
+	limit := maxAttachedBytes(req)
+	if req.PayloadReader != nil {
+		buf, err := io.ReadAll(io.LimitReader(req.PayloadReader, limit+1))
+		if err != nil {
+			return nil, fmt.Errorf("read attached payload: %w", err)
+		}
+		if int64(len(buf)) > limit {
+			return nil, tooLarge(limit)
+		}
+		return buf, nil
+	}
+	if int64(len(req.Payload)) > limit {
+		return nil, tooLarge(limit)
+	}
+	return req.Payload, nil
+}
+
+func clampInt(n int64) int {
+	if n > int64(math.MaxInt) {
+		return math.MaxInt
+	}
+	return int(n)
+}
+
 func verifyFCSig(ctx context.Context, req VerifyRequest) (*VerifyResult, error) {
 	policy, err := sdkfs.ParsePolicy(req.Policy)
 	if err != nil {
@@ -119,9 +174,28 @@ func verifyFCSig(ctx context.Context, req VerifyRequest) (*VerifyResult, error) 
 
 	var vm *sdkfs.VerifiedManifest
 	if req.Attached {
-		vm, err = sdkfs.VerifySignedZip(ctx, bytes.NewReader(req.Payload), int64(len(req.Payload)), ks, opts)
+		switch {
+		case req.PayloadReaderAt != nil:
+			if req.PayloadSize < 0 {
+				return nil, &sdkfs.VerificationError{Reason: sdkfs.ReasonMalformed, Detail: "negative PayloadSize for signed ZIP"}
+			}
+			vm, err = sdkfs.VerifySignedZip(ctx, req.PayloadReaderAt, req.PayloadSize, ks, opts)
+		case req.PayloadReader != nil:
+			zipBytes, readErr := readAttachedBounded(req, func(limit int64) error {
+				return &sdkfs.VerificationError{
+					Reason: sdkfs.ReasonEnvelopeTooLarge,
+					Detail: fmt.Sprintf("attached signed ZIP exceeds %d bytes", limit),
+				}
+			})
+			if readErr != nil {
+				return nil, readErr
+			}
+			vm, err = sdkfs.VerifySignedZip(ctx, bytes.NewReader(zipBytes), int64(len(zipBytes)), ks, opts)
+		default:
+			vm, err = sdkfs.VerifySignedZip(ctx, bytes.NewReader(req.Payload), int64(len(req.Payload)), ks, opts)
+		}
 	} else {
-		vm, err = sdkfs.VerifyFile(ctx, ks, req.Signature, req.Filename, bytes.NewReader(req.Payload), opts)
+		vm, err = sdkfs.VerifyFile(ctx, ks, req.Signature, req.Filename, payloadReader(req), opts)
 	}
 	if err != nil {
 		return nil, err
@@ -147,9 +221,11 @@ func verifyCMS(req VerifyRequest) (*VerifyResult, error) {
 	if err != nil {
 		return nil, &cms.VerificationError{Reason: cms.ReasonMalformed, Detail: err.Error()}
 	}
+	limit := maxAttachedBytes(req)
 	opts := cms.VerifyOptions{
-		VerifyTime:      req.Now,
-		AllowLegacySHA1: req.AllowLegacySHA1,
+		VerifyTime:       req.Now,
+		AllowLegacySHA1:  req.AllowLegacySHA1,
+		MaxAttachedBytes: clampInt(limit),
 	}
 	if req.PinFingerprint != "" {
 		opts.AllowedCertSHA256 = []string{req.PinFingerprint}
@@ -169,9 +245,18 @@ func verifyCMS(req VerifyRequest) (*VerifyResult, error) {
 		content []byte
 	)
 	if req.Attached {
-		res, content, err = cms.VerifyAttached(req.Payload, opts)
+		attachedBytes, readErr := readAttachedBounded(req, func(max int64) error {
+			return &cms.VerificationError{
+				Reason: cms.ReasonEnvelopeTooLarge,
+				Detail: fmt.Sprintf("attached CMS payload exceeds %d bytes", max),
+			}
+		})
+		if readErr != nil {
+			return nil, readErr
+		}
+		res, content, err = cms.VerifyAttached(attachedBytes, opts)
 	} else {
-		res, err = cms.VerifyDetached(req.Signature, bytes.NewReader(req.Payload), opts)
+		res, err = cms.VerifyDetached(req.Signature, payloadReader(req), opts)
 	}
 	if err != nil {
 		return nil, err
@@ -197,10 +282,12 @@ func verifyPGP(req VerifyRequest) (*VerifyResult, error) {
 	if err != nil {
 		return nil, &pgp.VerificationError{Reason: pgp.ReasonMalformed, Detail: err.Error()}
 	}
+	limit := maxAttachedBytes(req)
 	opts := pgp.VerifyOptions{
 		KeyRing:         kr,
 		VerifyTime:      req.Now,
 		AllowLegacySHA1: req.AllowLegacySHA1,
+		MaxInlineBytes:  clampInt(limit),
 	}
 	if req.PinFingerprint != "" {
 		opts.AllowedFingerprints = []string{req.PinFingerprint}
@@ -210,9 +297,18 @@ func verifyPGP(req VerifyRequest) (*VerifyResult, error) {
 		content []byte
 	)
 	if req.Attached {
-		res, content, err = pgp.VerifyInline(req.Payload, opts)
+		attachedBytes, readErr := readAttachedBounded(req, func(max int64) error {
+			return &pgp.VerificationError{
+				Reason: pgp.ReasonEnvelopeTooLarge,
+				Detail: fmt.Sprintf("inline PGP payload exceeds %d bytes", max),
+			}
+		})
+		if readErr != nil {
+			return nil, readErr
+		}
+		res, content, err = pgp.VerifyInline(attachedBytes, opts)
 	} else {
-		res, err = pgp.VerifyDetached(req.Signature, bytes.NewReader(req.Payload), opts)
+		res, err = pgp.VerifyDetached(req.Signature, payloadReader(req), opts)
 	}
 	if err != nil {
 		return nil, err
