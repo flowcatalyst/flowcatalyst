@@ -44,6 +44,10 @@ type EnvCfg struct {
 
 	DatabaseURL string
 	JWTIssuer   string
+	// SyntheticEmailDomain overrides the locked email domain used by the Users
+	// UI when creating synthetic test users (FC_SYNTHETIC_EMAIL_DOMAIN, e.g.
+	// "smoke.acme.example"). When unset, derived as "smoke.<anchor-domain>".
+	SyntheticEmailDomain string
 
 	// Subsystem toggles.
 	PlatformEnabled     bool
@@ -561,8 +565,9 @@ func LoadEnv() EnvCfg {
 		MetricsPort: envInt("FC_METRICS_PORT", 9090),
 		APIBind:     strings.TrimSpace(os.Getenv("FC_API_BIND")),
 
-		DatabaseURL: ResolveDatabaseURL(),
-		JWTIssuer:   envFirst("FC_JWT_ISSUER", "FC_EXTERNAL_BASE_URL", "EXTERNAL_BASE_URL", "http://localhost:8080"),
+		DatabaseURL:          ResolveDatabaseURL(),
+		JWTIssuer:            envFirst("FC_JWT_ISSUER", "FC_EXTERNAL_BASE_URL", "EXTERNAL_BASE_URL", "http://localhost:8080"),
+		SyntheticEmailDomain: strings.TrimSpace(os.Getenv("FC_SYNTHETIC_EMAIL_DOMAIN")),
 
 		PlatformEnabled:     envBoolAlias("FC_PLATFORM_ENABLED", "PLATFORM_ENABLED", true),
 		RouterEnabled:       envBoolAlias("FC_ROUTER_ENABLED", "MESSAGE_ROUTER_ENABLED", false),

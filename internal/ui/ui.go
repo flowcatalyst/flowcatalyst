@@ -189,6 +189,9 @@ type Config struct {
 	// ClientStore.
 	Users     pages.UserService
 	UserRoles pages.UserRoles
+	// UserSyntheticDomain resolves the locked email domain used when creating
+	// synthetic test users in the Users UI (e.g. "smoke.<anchor-domain>").
+	UserSyntheticDomain func(ctx context.Context) string
 
 	// The service accounts page reads the clients, applications and
 	// connections through ClientStore, ApplicationStore, Connections and
@@ -457,7 +460,7 @@ func Mount(r chi.Router, cfg Config) error {
 			(&pages.RolesPage{Store: cfg.Roles, Ops: cfg.RoleOps, Permissions: cfg.Permissions, Apps: cfg.Applications, Shell: sh}).Mount(r)
 			(&pages.PermissionsPage{Catalogue: cfg.Permissions, Apps: cfg.Applications, Shell: sh}).Mount(r)
 			(&pages.ServiceAccounts{Accounts: cfg.ServiceAccountStore, Ops: cfg.ServiceAccountOps, Principals: cfg.ServicePrincipals, OAuthClients: cfg.ServiceOAuthClients, Roles: cfg.ServiceAccountRoles, Clients: cfg.ClientStore, Apps: cfg.ApplicationStore, Connections: cfg.Connections, ConnectionOps: cfg.ConnectionOps, Publish: cfg.CredentialPublishing, Shell: sh}).Mount(r)
-			(&pages.Users{Users: cfg.Users, Roles: cfg.UserRoles, Clients: cfg.ClientStore, Shell: sh}).Mount(r)
+			(&pages.Users{Users: cfg.Users, Roles: cfg.UserRoles, Clients: cfg.ClientStore, SyntheticDomain: cfg.UserSyntheticDomain, Shell: sh}).Mount(r)
 			(&pages.Developer{Apps: cfg.DeveloperApps, Specs: cfg.DeveloperSpecs, EventTypes: cfg.DeveloperEventTypes, Processes: cfg.Processes, Shell: sh}).Mount(r)
 			(&pages.DeveloperUsers{Store: cfg.DeveloperUsers, Ops: cfg.DeveloperUserOps, Shell: sh}).Mount(r)
 			if cfg.IngestionEnabled {

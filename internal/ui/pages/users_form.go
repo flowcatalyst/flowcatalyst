@@ -2,6 +2,8 @@ package pages
 
 import (
 	"cmp"
+	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -29,6 +31,14 @@ const (
 
 // usrEmailPattern is the SPA's email check (UserCreateDrawer).
 var usrEmailPattern = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+
+// usrSyntheticLocalPattern validates the editable local part of a synthetic
+// user's email address (before the locked @smoke.<anchor-domain> suffix).
+var usrSyntheticLocalPattern = regexp.MustCompile(`^[a-zA-Z0-9._+-]+$`)
+
+// usrNonSlugPattern collapses non-alphanumeric runs when suggesting a
+// synthetic email local part from a display name.
+var usrNonSlugPattern = regexp.MustCompile(`[^a-z0-9]+`)
 
 // usrFieldCodes maps the use cases' validation codes to the form field that
 // caused them; anything else is a form-level error.
@@ -165,8 +175,12 @@ type usrCreateForm struct {
 	usrBase
 	ClientMode            bool
 	Name, Email, ClientID string
-	ShowLink              bool
-	Synthetic             bool
+	// EmailLocal and SyntheticDomain split the email when Synthetic is true:
+	// the user edits only EmailLocal while SyntheticDomain is locked server-side.
+	EmailLocal      string
+	SyntheticDomain string
+	ShowLink        bool
+	Synthetic       bool
 	// Check is the email domain's check (platform form); CheckErr why it
 	// could not be made.
 	Check    *principalapi.CheckEmailDomainResponse
@@ -190,15 +204,48 @@ func submittedUsrCreateForm(r *http.Request, clientMode bool) usrCreateForm {
 	f := newUsrCreateForm(clientMode)
 	f.Name = strings.TrimSpace(r.PostFormValue("name"))
 	f.Email = strings.TrimSpace(r.PostFormValue("email"))
+	f.EmailLocal = strings.TrimSpace(r.PostFormValue("emailLocal"))
 	f.ClientID = strings.TrimSpace(r.PostFormValue("clientId"))
 	f.ShowLink = r.PostFormValue("returnLink") != ""
 	f.Synthetic = r.PostFormValue("synthetic") != ""
 	return f
 }
 
+func (h *Users) syntheticDomain(ctx context.Context) string {
+	if h.SyntheticDomain != nil {
+		if d := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(h.SyntheticDomain(ctx))), "@"); d != "" {
+			return d
+		}
+	}
+	return "smoke.local.test"
+}
+
+// suggestSyntheticLocalPart turns a display name into a clean synthetic email
+// local part (e.g. "Integral QA Viewer" -> "smoke-integral-qa-viewer",
+// "Smoke Tester" -> "smoke-tester"), falling back to "smoke-tester".
+func suggestSyntheticLocalPart(name string) string {
+	slug := strings.Trim(usrNonSlugPattern.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-")
+	if slug == "" {
+		return "smoke-tester"
+	}
+	if strings.HasPrefix(slug, "smoke-") || slug == "smoke" {
+		return slug
+	}
+	return "smoke-" + slug
+}
+
+// localPartOfEmail strips any @domain suffix and lowercases the local part.
+func localPartOfEmail(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if before, _, ok := strings.Cut(s, "@"); ok {
+		s = before
+	}
+	return strings.TrimSpace(s)
+}
+
 // internal is whether the new user signs in with a platform password.
 func (f usrCreateForm) internal() bool {
-	return f.ClientMode || (f.Check != nil && f.Check.AuthProvider == "INTERNAL")
+	return f.ClientMode || f.Synthetic || (f.Check != nil && f.Check.AuthProvider == "INTERNAL")
 }
 
 // needsClient is whether the form asks for a client.
@@ -206,16 +253,10 @@ func (f usrCreateForm) needsClient() bool {
 	if f.ClientMode {
 		return len(f.Choices) > 1
 	}
-	return f.Check != nil && f.Check.RequiresClientID
-}
-
-// syntheticOffered is whether the synthetic/test-user switch is shown: for an
-// internal non-anchor user.
-func (f usrCreateForm) syntheticOffered() bool {
-	if f.ClientMode {
+	if f.Synthetic {
 		return true
 	}
-	return f.Check != nil && !f.Check.EmailExists && f.internal() && f.Check.DerivedScope != "ANCHOR"
+	return f.Check != nil && f.Check.RequiresClientID
 }
 
 // linkOffered is whether the sign-in link switch is shown: for a user who will
@@ -228,6 +269,47 @@ func (f usrCreateForm) linkOffered() bool {
 		return true
 	}
 	return f.Check != nil && !f.Check.EmailExists && f.internal()
+}
+
+// canSubmit reports whether the create dialog's submit button should be enabled.
+// Client administrators and synthetic users do not run an email-domain check;
+// platform administrators adding a regular user must wait until check-email has
+// succeeded for the current address and confirmed the email does not exist.
+func (f usrCreateForm) canSubmit() bool {
+	if f.ClientMode || f.Synthetic {
+		return true
+	}
+	return f.Check != nil && !f.Check.EmailExists && f.CheckErr == "" && f.fieldError("email") == ""
+}
+
+// checkedEmail returns the email address that has already been domain-checked
+// on the server, or "" when no check has completed for the current input.
+func (f usrCreateForm) checkedEmail() string {
+	if f.Check != nil && f.CheckErr == "" && f.fieldError("email") == "" {
+		return f.Email
+	}
+	return ""
+}
+
+// createSignalsExpr encodes the create dialog's initial Datastar signals safely
+// as JSON (so request text in f.Email can never break attribute quoting).
+func (f usrCreateForm) createSignalsExpr() string {
+	b, _ := json.Marshal(map[string]any{
+		"usrFormDirty":    false,
+		"usrFormBusy":     false,
+		"usrCreateReady":  f.canSubmit(),
+		"usrSynthetic":    f.Synthetic,
+		"usrEmailInput":   f.Email,
+		"usrCheckedEmail": f.checkedEmail(),
+	})
+	return string(b)
+}
+
+func (f usrCreateForm) submitDisabledExpr() string {
+	if f.ClientMode {
+		return "$usrFormBusy"
+	}
+	return "$usrFormBusy || !$usrCreateReady || (!$usrSynthetic && $usrEmailInput !== $usrCheckedEmail)"
 }
 
 func (f usrCreateForm) dialogProps() kit.FormDialogProps {
@@ -311,22 +393,75 @@ func (f usrCreateForm) clientAllowed() bool { return f.ClientID == "" || f.hasCh
 
 // createForm opens the create dialog (the SPA's Add User).
 func (h *Users) createForm(w http.ResponseWriter, r *http.Request) {
-	ac := auth.FromContext(r.Context())
+	ctx := r.Context()
+	ac := auth.FromContext(ctx)
 	// POST /api/principals's check.
 	if err := auth.CanCreatePrincipals(ac); err != nil {
 		h.Shell.Fail(w, r, err)
 		return
 	}
 	f := newUsrCreateForm(!ac.IsAnchor())
+	f.SyntheticDomain = h.syntheticDomain(ctx)
 	f.Open = true
 	h.withChoices(r, ac, &f)
 	h.showDialog(w, r, ac, "", f, http.StatusOK)
 }
 
-// checkEmail answers the create form's email check (the SPA's check on blur):
-// the domain region patched with what the email's domain says (GET
-// /api/principals/check-email-domain, read permission), and the email field
-// with its error.
+// syntheticToggle answers toggling the "Mark as synthetic test user" switch on
+// the Add User dialog (for both platform and client administrators). When
+// enabled, it locks the email domain to @smoke.<anchor-domain>, suggests a
+// local part from the name (or existing email), and reveals the client picker.
+func (h *Users) syntheticToggle(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ac := auth.FromContext(ctx)
+	if err := auth.CanCreatePrincipals(ac); err != nil {
+		h.Shell.Fail(w, r, err)
+		return
+	}
+	q := r.URL.Query()
+	f := newUsrCreateForm(!ac.IsAnchor())
+	f.Open = true
+	f.Name = strings.TrimSpace(q.Get("name"))
+	f.Email = strings.TrimSpace(q.Get("email"))
+	f.EmailLocal = strings.TrimSpace(q.Get("emailLocal"))
+	f.ClientID = strings.TrimSpace(q.Get("clientId"))
+	f.ShowLink = q.Get("returnLink") != ""
+	f.Synthetic = q.Get("synthetic") != ""
+	f.SyntheticDomain = h.syntheticDomain(ctx)
+	if f.Synthetic {
+		if f.EmailLocal == "" {
+			if lp := localPartOfEmail(f.Email); lp != "" && usrSyntheticLocalPattern.MatchString(lp) {
+				f.EmailLocal = lp
+			} else {
+				f.EmailLocal = suggestSyntheticLocalPart(f.Name)
+			}
+		}
+		f.Email = f.EmailLocal + "@" + f.SyntheticDomain
+	} else if f.Email == "" && f.EmailLocal != "" {
+		// Turning synthetic off clears the auto-suggested smoke local part so
+		// the admin starts with a clean regular email box.
+		f.EmailLocal = ""
+	}
+	h.withChoices(r, ac, &f)
+	sse := ds.NewSSE(w, r)
+	if err := errors.Join(
+		sse.Patch(usrField(f, "email")),
+		sse.Patch(usrDomainRegion(f)),
+		sse.PatchSignals(map[string]any{
+			"usrSynthetic":    f.Synthetic,
+			"usrCreateReady":  f.canSubmit(),
+			"usrEmailInput":   f.Email,
+			"usrCheckedEmail": f.checkedEmail(),
+		}),
+	); err != nil {
+		slog.DebugContext(ctx, "ui: synthetic toggle patch not delivered", "err", err)
+	}
+}
+
+// checkEmail answers the create form's email check (debounced as the user types
+// and on blur): the domain region patched with what the email's domain says
+// (GET /api/principals/check-email-domain, read permission), and signals updated
+// so the Create User button enables only once the current email has been checked.
 func (h *Users) checkEmail(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ac := auth.FromContext(ctx)
@@ -336,6 +471,7 @@ func (h *Users) checkEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	f := newUsrCreateForm(false)
+	f.SyntheticDomain = h.syntheticDomain(ctx)
 	f.Open = true
 	f.Name, f.Email = strings.TrimSpace(q.Get("name")), strings.TrimSpace(q.Get("email"))
 	f.ClientID, f.ShowLink, f.Synthetic, f.DropStale = strings.TrimSpace(q.Get("clientId")), q.Get("returnLink") != "", q.Get("synthetic") != "", true
@@ -355,7 +491,22 @@ func (h *Users) checkEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	h.withChoices(r, ac, &f)
 	sse := ds.NewSSE(w, r)
-	if err := errors.Join(sse.Patch(usrField(f, "email")), sse.Patch(usrDomainRegion(f))); err != nil {
+	var fieldErr error
+	if f.fieldError("email") != "" {
+		fieldErr = sse.Patch(usrField(f, "email"))
+	} else {
+		// Clear any prior validation error without morphing the active email
+		// input while the user may still be typing.
+		fieldErr = sse.Remove("#" + f.id("email") + "-err")
+	}
+	if err := errors.Join(
+		fieldErr,
+		sse.Patch(usrDomainRegion(f)),
+		sse.PatchSignals(map[string]any{
+			"usrCreateReady":  f.canSubmit(),
+			"usrCheckedEmail": f.checkedEmail(),
+		}),
+	); err != nil {
 		slog.DebugContext(ctx, "ui: email check patch not delivered", "err", err)
 	}
 }
@@ -370,6 +521,7 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 	w = noStore{w}
 	clientMode := !ac.IsAnchor()
 	f := submittedUsrCreateForm(r, clientMode)
+	f.SyntheticDomain = h.syntheticDomain(ctx)
 	password := r.PostFormValue("password")
 	fail := func() {
 		h.withChoices(r, ac, &f)
@@ -385,11 +537,30 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 	if f.Name == "" {
 		f.Errs.field("name", "Name is required.")
 	}
-	switch {
-	case f.Email == "":
-		f.Errs.field("email", "Email is required.")
-	case !usrEmailPattern.MatchString(f.Email):
-		f.Errs.field("email", "Please enter a valid email address.")
+	if f.Synthetic {
+		// Server-enforced locked domain: ignore any domain part and build
+		// <local>@<SyntheticDomain> unconditionally.
+		local := f.EmailLocal
+		if local == "" {
+			local = localPartOfEmail(f.Email)
+		}
+		local = strings.ToLower(strings.TrimSpace(local))
+		f.EmailLocal = local
+		switch {
+		case local == "":
+			f.Errs.field("email", "Username before @"+f.SyntheticDomain+" is required.")
+		case !usrSyntheticLocalPattern.MatchString(local):
+			f.Errs.field("email", "Use only letters, digits, '.', '_', '+' or '-' before @"+f.SyntheticDomain+".")
+		default:
+			f.Email = local + "@" + f.SyntheticDomain
+		}
+	} else {
+		switch {
+		case f.Email == "":
+			f.Errs.field("email", "Email is required.")
+		case !usrEmailPattern.MatchString(f.Email):
+			f.Errs.field("email", "Please enter a valid email address.")
+		}
 	}
 	var created createdUser
 	if clientMode {
@@ -437,19 +608,29 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 			fail()
 			return
 		}
-		check, err := h.Users.CheckEmailDomain(ctx, f.Email)
-		if err != nil {
-			f.Errs.apply(r, err, nil)
-			fail()
-			return
-		}
-		f.Check = &check
-		if check.EmailExists {
-			f.Errs.field("email", cmp.Or(deref(check.Warning), "A user with this email address already exists."))
-		}
-		h.withChoices(r, ac, &f)
-		if check.RequiresClientID && (f.ClientID == "" || (f.CanPickClient && !f.clientAllowed())) {
-			f.Errs.field("clientId", "Select a client.")
+		var scope string
+		if f.Synthetic {
+			scope = "CLIENT"
+			h.withChoices(r, ac, &f)
+			if f.ClientID == "" || (f.CanPickClient && !f.clientAllowed()) {
+				f.Errs.field("clientId", "Select a client.")
+			}
+		} else {
+			check, err := h.Users.CheckEmailDomain(ctx, f.Email)
+			if err != nil {
+				f.Errs.apply(r, err, nil)
+				fail()
+				return
+			}
+			f.Check = &check
+			if check.EmailExists {
+				f.Errs.field("email", cmp.Or(deref(check.Warning), "A user with this email address already exists."))
+			}
+			h.withChoices(r, ac, &f)
+			if check.RequiresClientID && (f.ClientID == "" || (f.CanPickClient && !f.clientAllowed())) {
+				f.Errs.field("clientId", "Select a client.")
+			}
+			scope = check.DerivedScope
 		}
 		if f.Errs.any() {
 			fail()
@@ -457,9 +638,9 @@ func (h *Users) create(w http.ResponseWriter, r *http.Request) {
 		}
 		// The backend defaults to CLIENT and never promotes the scope from the
 		// email domain on its own: the form echoes the scope the domain check
-		// derived, so what was previewed is what is created.
-		body := principalapi.CreateUserRequest{Email: f.Email, Name: f.Name, Scope: &check.DerivedScope}
-		if check.RequiresClientID {
+		// derived (or CLIENT for synthetic users).
+		body := principalapi.CreateUserRequest{Email: f.Email, Name: f.Name, Scope: &scope}
+		if f.Synthetic || (f.Check != nil && f.Check.RequiresClientID) {
 			body.ClientID = &f.ClientID
 		}
 		if f.Synthetic {

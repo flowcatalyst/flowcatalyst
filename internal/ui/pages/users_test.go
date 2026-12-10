@@ -79,6 +79,9 @@ type fakeUsers struct {
 	matchBody      principalapi.MatchEmailsRequest
 	// link is the sign-in link a create returns when asked for one.
 	link string
+	// genPassword is the one-time generated password returned when synthetic
+	// or generatePassword is requested.
+	genPassword string
 }
 
 func (f *fakeUsers) rec(call string) { f.calls = append(f.calls, call) }
@@ -168,10 +171,13 @@ func (f *fakeUsers) CreateDomainUser(_ context.Context, body principalapi.Create
 	if f.err != nil {
 		return principalapi.PrincipalResponse{}, f.err
 	}
-	u := principalapi.PrincipalResponse{ID: "prn_new", Name: body.Name, Email: &body.Email, Scope: deref(body.Scope), Active: true, IdpType: new("INTERNAL"), Roles: []string{}, GrantedClientIDs: []string{}, CreatedAt: jsontime.New(time.Now())}
+	u := principalapi.PrincipalResponse{ID: "prn_new", Name: body.Name, Email: &body.Email, Scope: deref(body.Scope), Active: true, Synthetic: body.Synthetic != nil && *body.Synthetic, IdpType: new("INTERNAL"), Roles: []string{}, GrantedClientIDs: []string{}, CreatedAt: jsontime.New(time.Now())}
 	f.users = append(f.users, u)
 	if body.ReturnInviteLink != nil && *body.ReturnInviteLink {
 		u.InviteLink = &f.link
+	}
+	if f.genPassword != "" && ((body.Synthetic != nil && *body.Synthetic) || (body.GeneratePassword != nil && *body.GeneratePassword)) {
+		u.GeneratedPassword = &f.genPassword
 	}
 	return u, nil
 }
@@ -377,7 +383,8 @@ func usrRoleFixture() fakeUsrRoles {
 }
 
 type usrHarness struct {
-	users *fakeUsers
+	users           *fakeUsers
+	syntheticDomain func(context.Context) string
 }
 
 func newUsrHarness() *usrHarness { return &usrHarness{users: usrFixture()} }
@@ -390,7 +397,8 @@ func (h *usrHarness) page() *Users {
 			{ID: "clt_globex", Name: "Globex <Inc>", Identifier: "globex", Status: client.StatusActive},
 			{ID: "clt_old", Name: "Old Co", Identifier: "old", Status: client.StatusInactive},
 		}},
-		Shell: shellForTest(),
+		SyntheticDomain: h.syntheticDomain,
+		Shell:           shellForTest(),
 	}
 }
 

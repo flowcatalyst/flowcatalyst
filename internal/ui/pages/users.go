@@ -76,7 +76,11 @@ type Users struct {
 	// not offered.
 	Roles   UserRoles
 	Clients ClientStore
-	Shell   *shell.Shell
+	// SyntheticDomain resolves the locked email domain for synthetic test
+	// users created in the UI (e.g. "smoke.<anchor-domain>"). Optional: nil
+	// falls back to "smoke.local.test".
+	SyntheticDomain func(ctx context.Context) string
+	Shell           *shell.Shell
 }
 
 const (
@@ -119,6 +123,7 @@ func (h *Users) Mount(r chi.Router) {
 	r.Get("/users", h.list)
 	r.Get("/users/new", h.createForm)
 	r.Get("/users/check-email", h.checkEmail)
+	r.Get("/users/synthetic-toggle", h.syntheticToggle)
 	r.Get("/users/match-emails", h.matchForm)
 	r.Get("/users/import", h.importForm)
 	r.Get("/users/import/template.csv", h.importTemplate)

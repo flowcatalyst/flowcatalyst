@@ -199,8 +199,9 @@ func registerUI(r chi.Router, humaAPI huma.API, cfg EnvCfg, pool *pgxpool.Pool, 
 		IngestionTests:      ingestionRepo,
 		IngestionResolver:   ingestionResolver,
 
-		Users:     principalAPIState(cfg, repos, svcs, uow),
-		UserRoles: repos.roleRepo,
+		Users:               principalAPIState(cfg, repos, svcs, uow),
+		UserRoles:           repos.roleRepo,
+		UserSyntheticDomain: syntheticDomainResolver(cfg.SyntheticEmailDomain, cfg.JWTIssuer, repos.authRepo.AnchorDomains),
 
 		ServiceAccountStore: repos.serviceAccountRepo,
 		ServiceAccountOps: pages.ServiceAccountOps{

@@ -7,69 +7,142 @@ import (
 	"github.com/flowcatalyst/framework/go/ui/kit"
 )
 
-// usrCheckGet asks for the email's domain check with the form's fields.
-const usrCheckGet = "@get('/ui/users/check-email', {contentType: 'form'})"
+// usrCheckAutoGet checks the email domain automatically as soon as the user
+// pauses typing a syntactically complete email address (no blur required).
+const usrCheckAutoGet = "if (/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(el.value.trim())) { @get('/ui/users/check-email', {contentType: 'form'}) }"
+
+// usrCheckBlurGet checks the email domain on blur/change only if the address
+// has not already been checked by the debounced input handler (preventing a
+// redundant request or flicker when clicking Create User directly).
+const usrCheckBlurGet = "if (el.value.trim() !== $usrCheckedEmail) { $usrEmailInput = el.value.trim(); $usrCreateReady = false; @get('/ui/users/check-email', {contentType: 'form'}) }"
+
+// usrSyntheticToggleGet switches the create form between normal and synthetic
+// mode (locking the email domain and suggesting a local part).
+const usrSyntheticToggleGet = "@get('/ui/users/synthetic-toggle', {contentType: 'form'})"
+
+const (
+	usrCreateSnapshot = "new URLSearchParams(new FormData(el)).toString()"
+	usrCreateDismiss  = "$usrFormDirty ? document.getElementById('usr-form-discard').showModal() : document.getElementById('usr-form').close()"
+)
 
 // ── create ─────────────────────────────────────────────────────────────
 
-// usrCreateDialogC is the create dialog (kit form-dialog.md).
+// usrCreateDialogC is the create dialog. It mirrors kit.FormDialog (same IDs,
+// dirty-state tracking, discard confirmation, and form-level error region) and
+// disables the submit button for platform admins until the email domain check
+// completes for the current address (or synthetic mode is toggled on).
 templ usrCreateDialogC(f usrCreateForm) {
-	@kit.FormDialog(f.dialogProps()) {
-		@usrField(f, "name")
-		@usrField(f, "email")
-		if f.ClientMode {
-			@usrField(f, "password")
-		}
-		@usrDomainRegion(f)
+	@kit.Dialog(kit.DialogProps{
+		ID:          usrFormDialog,
+		Title:       f.dialogProps().Title,
+		Description: f.dialogProps().Description,
+		Persistent:  true,
+		Attrs:       usrCreateDialogAttrs(f.Open),
+		Footer:      usrCreateFooter(f),
+	}) {
+		<form
+			id={ kit.FormDialogFormID(usrFormDialog) }
+			method="post"
+			action={ usersPath + "/new" }
+			class="flex flex-col gap-4"
+			data-signals={ f.createSignalsExpr() }
+			data-indicator="usrFormBusy"
+			data-init={ "el.dataset.snapshot = " + usrCreateSnapshot }
+			data-on:input={ "$usrFormDirty = " + usrCreateSnapshot + " !== el.dataset.snapshot" }
+			data-on:submit={ kit.SubmitForm }
+			data-attr:aria-busy="$usrFormBusy ? 'true' : 'false'"
+		>
+			@kit.FormDialogError(usrFormDialog, f.Errs.Form)
+			for _, h := range usrHidden() {
+				<input type="hidden" name={ h.Name } value={ h.Value } { h.Attrs... }/>
+			}
+			@usrSyntheticSwitch(f)
+			@usrField(f, "name")
+			@usrField(f, "email")
+			if f.ClientMode {
+				@usrField(f, "password")
+			}
+			@usrDomainRegion(f)
+		</form>
+		<dialog id={ usrFormDialog + "-discard" } role="alertdialog" class="fc-dialog w-[28rem] max-w-[calc(100vw-2rem)]" aria-labelledby={ usrFormDialog + "-discard-title" } aria-describedby={ usrFormDialog + "-discard-desc" } data-on:click={ kit.LightDismiss }>
+			<div class="fc-dialog-header"><span id={ usrFormDialog + "-discard-title" }>Discard changes?</span></div>
+			<div class="fc-dialog-body flex items-start gap-3 text-subtle-foreground">
+				@kit.Icon(kit.IconProps{Name: "triangle-alert", Class: "size-6 mt-0.5 shrink-0 text-red-600"})
+				<p id={ usrFormDialog + "-discard-desc" }>You have unsaved changes. Are you sure you want to close?</p>
+			</div>
+			<div class="fc-dialog-footer">
+				<button type="button" class="fc-btn fc-btn-text" autofocus data-on:click={ kit.CloseDialog }>Keep editing</button>
+				<button type="button" class="fc-btn fc-btn-danger" data-on:click="el.closest('dialog').close(); document.getElementById('usr-form').close()">Discard</button>
+			</div>
+		</dialog>
 	}
 }
 
-// usrDomainRegion is what depends on the email: the domain's note, the client
-// the domain needs, what the user will receive and the sign-in link switch. A
-// check on the email patches it by id.
+func usrCreateDialogAttrs(open bool) templ.Attributes {
+	a := templ.Attributes{
+		"data-on:click":  "evt.target === el && (" + usrCreateDismiss + ")",
+		"data-on:cancel": "$usrFormDirty && (evt.preventDefault(), document.getElementById('usr-form-discard').showModal())",
+	}
+	if open {
+		a["open"] = true
+		a["data-init"] = "el.removeAttribute('open'); el.showModal()"
+	}
+	return a
+}
+
+templ usrCreateFooter(f usrCreateForm) {
+	<button type="button" class={ kit.ButtonClasses(kit.ButtonGhost, kit.ButtonMd) } data-attr:disabled="$usrFormBusy" data-on:click={ usrCreateDismiss }>Cancel</button>
+	<button
+		type="submit"
+		form={ kit.FormDialogFormID(usrFormDialog) }
+		class={ kit.ButtonClasses(kit.ButtonPrimary, kit.ButtonMd) }
+		disabled?={ !f.canSubmit() }
+		data-attr:disabled={ f.submitDisabledExpr() }
+	>{ f.dialogProps().SubmitLabel }</button>
+}
+
+// usrDomainRegion is what depends on the email or synthetic mode: the domain's
+// note, the client picker, what the user will receive and the sign-in link
+// switch. Both check-email and synthetic-toggle patch it by id.
 templ usrDomainRegion(f usrCreateForm) {
 	<div id="usr-form-domain" class="flex flex-col gap-4">
-		if f.CheckErr != "" {
-			@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Title: f.CheckErr})
-		}
-		if f.Check != nil && f.Check.Warning != nil {
-			<p class="text-sm text-amber-600">{ *f.Check.Warning }</p>
-		} else if f.Check != nil && f.Check.Info != nil {
-			<p class="text-sm text-muted-foreground">{ *f.Check.Info }</p>
-		}
-		if f.needsClient() {
-			@usrField(f, "clientId")
-		}
-		if f.Check != nil && !f.Check.EmailExists {
-			if f.Synthetic {
-				@kit.Alert(kit.AlertProps{Icon: "info", Title: "Synthetic test user — no email will be sent.", Description: "A strong 32-character password will be generated and shown once. Synthetic users cannot hold Anchor scope, platform roles, or all-applications access."})
-			} else if f.internal() {
-				@kit.Alert(kit.AlertProps{Icon: "mail", Title: "The user will be emailed a one-time sign-in link to set their own password.", Description: "We never see or store an admin-set password. Scope: " + f.Check.DerivedScope + "."})
-			} else {
-				@kit.Alert(kit.AlertProps{Icon: "info", Title: "This user will authenticate via their organization's identity provider (" + f.Check.AuthProvider + ").", Description: "There is no password to set. Scope: " + f.Check.DerivedScope + "."})
+		if f.Synthetic {
+			if f.needsClient() {
+				@usrField(f, "clientId")
 			}
-		}
-		if f.syntheticOffered() {
-			@usrSyntheticSwitch(f)
-		}
-		if f.linkOffered() {
-			@usrLinkSwitch(f)
+			@kit.Alert(kit.AlertProps{Icon: "info", Title: "Synthetic test user — domain locked to @" + f.SyntheticDomain + ", no email will be sent.", Description: "A strong 32-character password will be generated and shown once (unless you set one). Synthetic users cannot hold Anchor scope, platform roles, or all-applications access."})
+		} else {
+			if f.CheckErr != "" {
+				@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Title: f.CheckErr})
+			}
+			if f.Check != nil && f.Check.Warning != nil {
+				<p class="text-sm text-amber-600">{ *f.Check.Warning }</p>
+			} else if f.Check != nil && f.Check.Info != nil {
+				<p class="text-sm text-muted-foreground">{ *f.Check.Info }</p>
+			}
+			if f.needsClient() {
+				@usrField(f, "clientId")
+			}
+			if f.Check != nil && !f.Check.EmailExists {
+				if f.internal() {
+					@kit.Alert(kit.AlertProps{Icon: "mail", Title: "The user will be emailed a one-time sign-in link to set their own password.", Description: "We never see or store an admin-set password. Scope: " + f.Check.DerivedScope + "."})
+				} else {
+					@kit.Alert(kit.AlertProps{Icon: "info", Title: "This user will authenticate via their organization's identity provider (" + f.Check.AuthProvider + ").", Description: "There is no password to set. Scope: " + f.Check.DerivedScope + "."})
+				}
+			}
+			if f.linkOffered() {
+				@usrLinkSwitch(f)
+			}
 		}
 	</div>
 }
 
-// usrSyntheticSwitch marks a non-human test / smoke-test user.
+// usrSyntheticSwitch marks a non-human test / smoke-test user. Always shown at
+// the top of Add User so operators can toggle it before entering an email.
 templ usrSyntheticSwitch(f usrCreateForm) {
-	@kit.Field(kit.FieldProps{Label: "Synthetic (test) user", Description: "Non-human account for smoke/QA tests: never emailed, cannot hold Anchor scope or platform roles, and generates a strong password shown once if left blank.", Attrs: templ.Attributes{"id": "usr-form-synthetic-field"}}) {
-		@kit.Switch(kit.SwitchProps{ID: f.id("synthetic"), Name: "synthetic", Value: "1", Checked: f.Synthetic, Label: "Mark as synthetic test user", Attrs: usrSyntheticAttrs(f)})
+	@kit.Field(kit.FieldProps{Label: "Synthetic (test) user", Description: "Locks email to @" + f.SyntheticDomain + ", sends no email, and generates a strong one-time password.", Attrs: templ.Attributes{"id": "usr-form-synthetic-field"}}) {
+		@kit.Switch(kit.SwitchProps{ID: f.id("synthetic"), Name: "synthetic", Value: "1", Checked: f.Synthetic, Label: "Mark as synthetic test user", Attrs: templ.Attributes{"data-on:change": usrSyntheticToggleGet}})
 	}
-}
-
-func usrSyntheticAttrs(f usrCreateForm) templ.Attributes {
-	if !f.ClientMode {
-		return templ.Attributes{"data-on:change": usrCheckGet}
-	}
-	return nil
 }
 
 // usrLinkSwitch asks for the sign-in link: off by default, so nothing is shown
@@ -96,8 +169,28 @@ templ usrField(f usrCreateForm, key string) {
 				@kit.Input(f.inputProps(key, f.Name, kit.InputProps{Placeholder: "e.g., John Smith", Required: true, Attrs: templ.Attributes{"maxlength": "255", "autocomplete": "off", "autofocus": true}}))
 			}
 		case "email":
-			@kit.Field(f.fieldProps(key, "Email Address", "", true)) {
-				@kit.Input(f.inputProps(key, f.Email, kit.InputProps{Type: "email", Placeholder: "e.g., john.smith@example.com", Required: true, Attrs: usrEmailAttrs(f)}))
+			if f.Synthetic {
+				@kit.Field(f.fieldProps(key, "Email Address", "Suggested naming: smoke-<app>-<role> (e.g., smoke-portal-viewer, smoke-orders-readonly) or tester. Domain @"+f.SyntheticDomain+" is locked.", true)) {
+					<div class="flex items-stretch gap-0">
+						@kit.Input(kit.InputProps{
+							ID:          f.id(key),
+							Name:        "emailLocal",
+							Type:        "text",
+							Value:       f.EmailLocal,
+							Placeholder: "e.g., smoke-portal-viewer",
+							Required:    true,
+							Invalid:     f.fieldError(key) != "",
+							DescribedBy: f.describedBy(key),
+							Class:       "rounded-r-none",
+							Attrs:       templ.Attributes{"autocomplete": "off", "spellcheck": "false", "pattern": "[a-zA-Z0-9._+-]+"},
+						})
+						<span class="inline-flex shrink-0 items-center whitespace-nowrap rounded-r-md border border-l-0 border-input bg-muted px-3 font-mono text-xs text-muted-foreground select-none">{ "@" + f.SyntheticDomain }</span>
+					</div>
+				}
+			} else {
+				@kit.Field(f.fieldProps(key, "Email Address", usrEmailHelp(f), true)) {
+					@kit.Input(f.inputProps(key, f.Email, kit.InputProps{Type: "email", Placeholder: "e.g., john.smith@example.com", Required: true, Attrs: usrEmailAttrs(f)}))
+				}
 			}
 		case "password":
 			@kit.Field(f.fieldProps(key, "Password", "Leave blank to require the user to set it via a reset email.", false)) {
@@ -110,12 +203,22 @@ templ usrField(f usrCreateForm, key string) {
 	}
 }
 
-// usrEmailAttrs: the platform form checks the email's domain when the field
-// is left (the SPA's check on blur); the client form has no check.
+func usrEmailHelp(f usrCreateForm) string {
+	if f.ClientMode {
+		return ""
+	}
+	return "Domain is checked automatically before enabling Create User."
+}
+
+// usrEmailAttrs: the platform form checks the email's domain automatically
+// after a short pause while typing (and on blur as a fallback), keeping Create
+// User disabled until the current email is verified. The client form has no check.
 func usrEmailAttrs(f usrCreateForm) templ.Attributes {
 	a := templ.Attributes{"autocomplete": "off", "spellcheck": "false"}
 	if !f.ClientMode {
-		a["data-on:change"] = usrCheckGet
+		a["data-on:input"] = "$usrEmailInput = el.value.trim(); $usrCreateReady = false; el.removeAttribute('aria-invalid')"
+		a["data-on:input__debounce.350ms"] = usrCheckAutoGet
+		a["data-on:change"] = usrCheckBlurGet
 	}
 	return a
 }

@@ -83,9 +83,12 @@ On production profiles (`--env prod`), `fcdev` enforces interactive `"prod"` con
 ### 2. Platform Admin UI (`/ui/users`)
 
 1. Open **Users → Add User**.
-2. Enter the name and synthetic email (e.g. `tester@smoke.acme.example`) and select the dedicated TEST/QA client.
-3. Toggle **Mark as synthetic test user** on — the platform suppresses email and automatically generates a strong 32-character password.
-4. Click **Create User**. A **Generated password** dialog appears **once** (no-store, copy button, removed on close). Copy it directly into your secrets manager (e.g. AWS SSM Parameter Store `SecureString`).
+2. Toggle **Mark as synthetic test user** on right at the top of the dialog:
+   - The email domain locks automatically to `@smoke.<anchor-domain>` (e.g. `@smoke.acme.example`, or the explicit `FC_SYNTHETIC_EMAIL_DOMAIN` override) and cannot be changed — enforced both in the UI and server-side.
+   - A local-part name is suggested automatically (e.g. `smoke-<name-slug>` or `smoke-tester`), with naming guidance (`smoke-<app>-<role>` or `tester`).
+   - The **Client** picker appears immediately and email invites/sign-in links are suppressed.
+3. Enter the display name, adjust the username before `@smoke.<anchor-domain>`, select the dedicated TEST/QA client, and click **Create User**.
+4. A **Generated password** dialog appears **once** (`no-store`, copy button, removed on close). Copy it directly into your secrets manager (e.g. AWS SSM Parameter Store `SecureString`).
 5. Assign least-privilege application roles and specific application access in the user's drawer.
 6. To rotate later, open the user's drawer → **Reset Password** → toggle **Generate a strong password (shown once)**.
 
