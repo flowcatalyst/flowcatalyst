@@ -310,7 +310,11 @@ type authenticateCompleteInput struct {
 	// Telemetry-only header (hidden from the OpenAPI doc — not part of the
 	// wire contract): recorded on the sign-in attempt.
 	UserAgent string `header:"User-Agent" hidden:"true"`
-	Body      AuthenticateCompleteRequest
+	// Incoming Cookie header (hidden from the OpenAPI doc — not part of the
+	// wire contract): used to end any prior browser session before minting a
+	// replacement.
+	Cookie string `header:"Cookie" hidden:"true"`
+	Body   AuthenticateCompleteRequest
 }
 
 // recordPasskeyAttempt writes a USER_LOGIN attempt for a passkey sign-in so
@@ -413,6 +417,9 @@ func (s *State) authenticateComplete(ctx context.Context, in *authenticateComple
 	if ttl <= 0 {
 		ttl = 24 * time.Hour
 	}
+	// Rotation: end any prior browser session carried on the request before
+	// minting its replacement.
+	endPriorSessions(ctx, in.Cookie, s.Provider)
 	token, err := s.Provider.MintSessionToken(ctx, string(p.ID), ttl)
 	if err != nil {
 		return nil, usecase.Internal("MINT_FAILED", "failed to mint session token", err)
@@ -518,6 +525,16 @@ func (s *State) deleteCredential(ctx context.Context, in *deleteCredInput) (*emp
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────
+
+// endPriorSessions revokes any server-side browser session carried on the
+// incoming Cookie header before a passkey sign-in mints its replacement.
+func endPriorSessions(ctx context.Context, cookieHeader string, ender platformmw.SessionEnder) {
+	if cookieHeader == "" || ender == nil {
+		return
+	}
+	req := (&http.Request{Header: http.Header{"Cookie": {cookieHeader}}}).WithContext(ctx)
+	platformmw.EndRequestSessions(req, ender)
+}
 
 func invalidCredentialsErr() error {
 	return usecase.Authorization("INVALID_CREDENTIALS", "Invalid credentials.")

@@ -362,20 +362,49 @@ impl TokenValidator {
         }
     }
 
-    /// `exp` against the clock, with the configured leeway.
+    /// `exp` against the clock, with the configured leeway (RFC 7519 §4.1.4:
+    /// a token is expired once `now - leeway >= exp`).
     fn check_exp(&self, exp: i64) -> Result<(), AuthError> {
         let leeway = i64::try_from(self.config.clock_skew_secs).unwrap_or(i64::MAX);
-        if (self.clock)().saturating_sub(leeway) > exp {
+        if (self.clock)().saturating_sub(leeway) >= exp {
             return Err(AuthError::TokenExpired);
         }
         Ok(())
+    }
+
+    /// `nbf` against the clock, with the configured leeway (RFC 7519 §4.1.5:
+    /// a token is not yet valid when `nbf > now + leeway`). `0` means omitted.
+    fn check_nbf(&self, nbf: i64) -> Result<(), AuthError> {
+        if nbf != 0 {
+            let leeway = i64::try_from(self.config.clock_skew_secs).unwrap_or(i64::MAX);
+            if nbf > (self.clock)().saturating_add(leeway) {
+                return Err(AuthError::InvalidToken(
+                    "token is not yet valid (nbf)".to_string(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Enforce the access-token `token_use` allowlist matching Go/TS/Laravel:
+    /// absent, `"api"`, or `"identity"` only (rejects `"field"`,
+    /// `"client_assertion"`, etc.).
+    fn check_token_use(token_use: Option<&str>) -> Result<(), AuthError> {
+        match token_use {
+            None | Some("api") | Some("identity") => Ok(()),
+            Some(other) => Err(AuthError::InvalidToken(format!(
+                "token_use {other:?} is not an accepted access token class"
+            ))),
+        }
     }
 
     /// Fetch the JWKS and find the key for `kid`, refetching once (rate
     /// limited) when the `kid` is unknown (a rotation the cache has not seen).
     async fn key_for(&self, kid: Option<&str>) -> Result<JwkKey, AuthError> {
         let mut jwks = self.jwks_cache.get_jwks(&self.config.issuer_url).await?;
-        if self.find_key(&jwks, kid).is_err() && kid.is_some() {
+        if let Some(wanted) = kid
+            && !jwks.keys.iter().any(|k| k.kid.as_deref() == Some(wanted))
+        {
             jwks = self
                 .jwks_cache
                 .get_jwks_for_unknown_kid(&self.config.issuer_url)
@@ -395,6 +424,11 @@ impl TokenValidator {
         };
         let header: serde_json::Value = serde_json::from_slice(&decode_segment(h)?)
             .map_err(|_| bad("token header is not JSON"))?;
+        // RFC 7515 §4.1.11: this verifier understands no critical header
+        // extensions, and an empty or non-array "crit" is also invalid.
+        if header.get("crit").is_some() {
+            return Err(bad("unsupported critical JWS header parameter (crit)"));
+        }
         // A kid is required: ML-DSA keys are named, never guessed.
         let kid = header
             .get("kid")
@@ -456,6 +490,8 @@ impl TokenValidator {
         let claims: AccessTokenClaims = serde_json::from_value(raw_claims)
             .map_err(|e| AuthError::InvalidToken(format!("invalid claims: {e}")))?;
         self.check_exp(claims.exp)?;
+        self.check_nbf(claims.nbf)?;
+        Self::check_token_use(claims.token_use.as_deref())?;
         Ok(AuthContext::new(claims, token.to_string()))
     }
 
@@ -492,9 +528,10 @@ impl TokenValidator {
         validation.set_issuer(&[&self.config.issuer_url]);
         validation.set_audience(&[&self.config.audience]);
         validation.leeway = self.config.clock_skew_secs;
-        // `exp` must be present (required claim) but is checked below against
-        // the validator's clock, the same way as for ML-DSA-65.
+        // `exp` and `nbf` are checked below against the validator's clock,
+        // matching `validate_ml_dsa_65` (with RFC 7519 `>=` expiry boundary).
         validation.validate_exp = false;
+        validation.validate_nbf = false;
 
         let token_data =
             decode::<AccessTokenClaims>(token, &decoding_key, &validation).map_err(|e| match e
@@ -511,6 +548,8 @@ impl TokenValidator {
             })?;
 
         self.check_exp(token_data.claims.exp)?;
+        self.check_nbf(token_data.claims.nbf)?;
+        Self::check_token_use(token_data.claims.token_use.as_deref())?;
         Ok(AuthContext::new(token_data.claims, token.to_string()))
     }
 
@@ -524,11 +563,18 @@ impl TokenValidator {
     }
 
     /// The key named by `kid` (no fallback to another key), or, for a token
-    /// without a `kid`, the first RSA signing key.
+    /// without a `kid`, the first RSA signing key. Rejects any JWK whose `use`
+    /// is present and not `"sig"` (e.g. `"enc"`).
     fn find_key<'a>(&self, jwks: &'a Jwks, kid: Option<&str>) -> Result<&'a JwkKey, AuthError> {
         // If kid is specified, find exact match
         if let Some(kid) = kid {
             if let Some(key) = jwks.keys.iter().find(|k| k.kid.as_deref() == Some(kid)) {
+                if !key_use_allows_signing(key) {
+                    return Err(AuthError::InvalidToken(format!(
+                        "JWK with kid {kid:?} is not a signing key (use={:?})",
+                        key.key_use.as_deref().unwrap_or("")
+                    )));
+                }
                 return Ok(key);
             }
             return Err(AuthError::InvalidToken(format!(
@@ -540,10 +586,7 @@ impl TokenValidator {
         jwks.keys
             .iter()
             .find(|k| {
-                k.kty == "RSA"
-                    && k.key_use.as_deref() != Some("enc") // not encryption-only
-                    && k.n.is_some()
-                    && k.e.is_some()
+                k.kty == "RSA" && key_use_allows_signing(k) && k.n.is_some() && k.e.is_some()
             })
             .ok_or_else(|| AuthError::InvalidToken("No suitable RSA key found in JWKS".to_string()))
     }
@@ -552,6 +595,11 @@ impl TokenValidator {
     pub async fn refresh_jwks(&self) {
         self.jwks_cache.invalidate(&self.config.issuer_url).await;
     }
+}
+
+/// A JWK may verify signatures only when `use` is omitted or `"sig"` (RFC 7517 §4.2).
+fn key_use_allows_signing(key: &JwkKey) -> bool {
+    matches!(key.key_use.as_deref(), None | Some("sig"))
 }
 
 /// The `alg` of a compact JWS's protected header, read before any key is looked up.
@@ -1207,6 +1255,360 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("not an ML-DSA-65 key"), "{err}");
+    }
+
+    // ─── M2: nbf, token_use, key use, crit, exp boundary ────────────────
+
+    /// Public, test-only RSA-2048 fixture key (matches tests/token_spelling.rs).
+    const TEST_RSA_KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCwjyq4QciYbnQD
+QZOSsL6iwzyTMwAANR/QLqrW1IQb2cRNEN/J+W45cy5I8KkqA/d3IYSvU77VRLwK
+wiswzbu5YXI927bMAzuyztDoSL+rP5+O1OXgoTmdTju6ayOD3ka+RVfSVL/J6k77
+WITqnT18cVbIJq8hqJjbWXcQR+Uv57IW8fcFGiPveJqHUDn8e5L5yEKObCy7w7Cp
++ZU7TepPHl3lbhfncA5nx0x2YCrtUhGyooCISecb49zaujoC778Lgd94yWt2IJzH
+6KcSfRlG3EWGHt6vIXkosQcpjHjxE7CEehDwKspnMz2rYnEQQf82ldFXF9Y/blqZ
+N1YMFOSvAgMBAAECggEAFNjtcruUblM/GudSVSl4yQqD4N75FWKFyB91MqVTQrVF
+lX1JlLVWti0104z/HHlCw2v6GSL/+c9XjhmmiekGTSRcHeu55ir3kJcVBGhv9qOD
+jpTwM8Q1uQT0zn/kvfxanrrcsiF+/TN6cfkzcJRydHrZhAv1So8ixWZcmwKHkE6j
+1flDhPpRzVdf7/4LAg6xn5mnCD25iMoHlO/3QcrefEOYgg2oD6NqHOLxy5Ky2C9i
+ZqzBAONs0TOVt+AcLuAlYmOHkCY+rzqwAJjl1t/JLUJp5PlCq6Ah1663Scic7pQB
+XASrrMOLD0uc2uHoOERCr9SX1hm2x1KIszIdMYpGwQKBgQDtzIAs/igTct5kQWHs
+uuDBN6Evw8mAMTMO8Nf9oAZqtPmUqq/apVsRYw9H9M3FWHxYaSjEeNIOq0kG3XBm
+gKv5P315NhXv9SuKkeOmagCyAXozRRncFCgWSnbfakDCHo/IxrCGXEDT+OPo4wkQ
+UJpFTxLXLAn08d/FJBXiXVfFIQKBgQC+ErhQmNIad3gEmteV3jmfsg357aqWiSVV
+l2cJOrg4zVdMgrw6gKhSb/gNjbJXGze3KvUspodZQG9hN3D4q+d3EOWaBcUypwLs
+w4PKqiysiEcMmFyzT7rjxd8PLDz9syfRYIn6kXg7en6zIJY8CGimuYpVHCCFM4h5
+Ux4QjA2fzwKBgANMW9bD67BhXn5Lfd03tlhXui+capYRmKCzbHuDFbOzMOcD+w5w
+TrQOCK850QTUtlzPkJYxCtDTRV8IAUAatsftPoNI4cMDRohUf7DWNY5CgPxnD/XC
+fc/ZVo7AvYczv1DMmLQ0YV3PTPH0/DIyvAEMGLnNTZINLMpiNr9+BfKhAoGABVed
+WpaRATFubCK2AH5YfEaS4f1uGAEOzZMN0FKYLvCGjZ33EGXhVT/UZv0ekBgxvrI0
+ZebgUv/eoYrfX/3k6ZHOAkA7RKsxB9qO77lMvCSwaog1wsxw4koDdPe3VyIb8mSW
+PDaufG169inqTxGlb1ozqyS5PUUvhslxROHK2D0CgYEA2IDwFBAhO41i+LCiQmBu
+uCH7s8GgHkWJsC6ys2c4kKkGolMubozsdeYe5i0ce6/iMEcGR9nXHm9MApdM8gbl
+tPxoa5Ze6qll9lNONCbe5wDwNVLS+Pf4v1qmBTM1uwsXHpzhQ1eBDlYxI6kymp/Y
+cdH5S85GpJToxgXdNYF7Jy8=
+-----END PRIVATE KEY-----
+";
+    const TEST_RSA_N: &str = "sI8quEHImG50A0GTkrC-osM8kzMAADUf0C6q1tSEG9nETRDfyfluOXMuSPCpKgP3dyGEr1O-1US8CsIrMM27uWFyPdu2zAM7ss7Q6Ei_qz-fjtTl4KE5nU47umsjg95GvkVX0lS_yepO-1iE6p09fHFWyCavIaiY21l3EEflL-eyFvH3BRoj73iah1A5_HuS-chCjmwsu8OwqfmVO03qTx5d5W4X53AOZ8dMdmAq7VIRsqKAiEnnG-Pc2ro6Au-_C4HfeMlrdiCcx-inEn0ZRtxFhh7eryF5KLEHKYx48ROwhHoQ8CrKZzM9q2JxEEH_NpXRVxfWP25amTdWDBTkrw";
+    const TEST_RSA_E: &str = "AQAB";
+    const TEST_ISS: &str = "https://auth.example.test";
+    const TEST_AUD: &str = "test-aud";
+
+    fn test_mldsa_keypair() -> (ml_dsa::SigningKey<MlDsa65>, JwkKey) {
+        use ml_dsa::Keypair as _;
+        let seed = ml_dsa::Seed::from([42u8; 32]);
+        let sk = ml_dsa::SigningKey::<MlDsa65>::from_seed(&seed);
+        let pub_b64 = URL_SAFE_NO_PAD.encode(sk.verifying_key().encode());
+        let jwk = JwkKey {
+            kty: "AKP".to_string(),
+            key_use: Some("sig".to_string()),
+            kid: Some("test-mldsa".to_string()),
+            alg: Some(ML_DSA_65.to_string()),
+            n: None,
+            e: None,
+            public_key: Some(pub_b64),
+            private_key: None,
+        };
+        (sk, jwk)
+    }
+
+    fn test_rsa_jwk(key_use: Option<&str>) -> JwkKey {
+        JwkKey {
+            kty: "RSA".to_string(),
+            key_use: key_use.map(str::to_string),
+            kid: Some("test-rsa".to_string()),
+            alg: Some("RS256".to_string()),
+            n: Some(TEST_RSA_N.to_string()),
+            e: Some(TEST_RSA_E.to_string()),
+            public_key: None,
+            private_key: None,
+        }
+    }
+
+    async fn seeded_validator(jwks: Jwks, now: i64, clock_skew_secs: u64) -> TokenValidator {
+        let validator = TokenValidator::new(TokenValidatorConfig {
+            issuer_url: TEST_ISS.to_string(),
+            audience: TEST_AUD.to_string(),
+            clock_skew_secs,
+            ..Default::default()
+        })
+        .with_clock(move || now);
+        validator.jwks_cache.cache.write().await.insert(
+            TEST_ISS.to_string(),
+            CachedJwks {
+                jwks,
+                fetched_at: Utc::now(),
+            },
+        );
+        validator
+    }
+
+    fn sign_mldsa_token(
+        sk: &ml_dsa::SigningKey<MlDsa65>,
+        header: &serde_json::Value,
+        claims: &serde_json::Value,
+    ) -> String {
+        use ml_dsa::signature::Signer as _;
+        let h = URL_SAFE_NO_PAD.encode(serde_json::to_vec(header).unwrap());
+        let p = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).unwrap());
+        let signing_input = format!("{h}.{p}");
+        let sig = sk.sign(signing_input.as_bytes());
+        let s = URL_SAFE_NO_PAD.encode(sig.encode());
+        format!("{h}.{p}.{s}")
+    }
+
+    fn sign_rs256_token(claims: &serde_json::Value) -> String {
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some("test-rsa".to_string());
+        let key = EncodingKey::from_rsa_pem(TEST_RSA_KEY.as_bytes()).unwrap();
+        encode(&header, claims, &key).unwrap()
+    }
+
+    fn base_claims(now: i64) -> serde_json::Value {
+        serde_json::json!({
+            "sub": "prn_1",
+            "iss": TEST_ISS,
+            "aud": TEST_AUD,
+            "iat": now,
+            "nbf": now,
+            "exp": now + 3600,
+            "type": "USER",
+            "tier": "CLIENT",
+            "name": "Test",
+            "clients": [],
+            "roles": [],
+            "applications": [],
+            "all_applications": false,
+            "token_use": "api"
+        })
+    }
+
+    #[test]
+    fn find_key_rejects_non_sig_key_use_by_kid_and_fallback() {
+        let validator = make_validator();
+
+        for bad_use in ["enc", "other", ""] {
+            let mut key = make_rsa_key("k-bad");
+            key.key_use = Some(bad_use.to_string());
+            let jwks = Jwks {
+                keys: vec![key.clone()],
+            };
+            let err = validator.find_key(&jwks, Some("k-bad")).unwrap_err();
+            assert!(matches!(err, AuthError::InvalidToken(_)), "{bad_use}: {err}");
+            let err = validator.find_key(&jwks, None).unwrap_err();
+            assert!(matches!(err, AuthError::InvalidToken(_)), "{bad_use}: {err}");
+        }
+
+        // Omitted `use` or `use: "sig"` are accepted.
+        let mut no_use = make_rsa_key("k-none");
+        no_use.key_use = None;
+        let jwks = Jwks {
+            keys: vec![no_use, make_rsa_key("k-sig")],
+        };
+        assert_eq!(
+            validator.find_key(&jwks, Some("k-none")).unwrap().kid.as_deref(),
+            Some("k-none")
+        );
+        assert_eq!(
+            validator.find_key(&jwks, Some("k-sig")).unwrap().kid.as_deref(),
+            Some("k-sig")
+        );
+    }
+
+    #[tokio::test]
+    async fn nbf_in_future_is_rejected_for_rs256_and_mldsa65() {
+        let now = 1_800_000_000i64;
+        let (kp, mldsa_jwk) = test_mldsa_keypair();
+        let jwks = Jwks {
+            keys: vec![test_rsa_jwk(Some("sig")), mldsa_jwk],
+        };
+        let validator = seeded_validator(jwks, now, 60).await;
+        let mldsa_hdr = serde_json::json!({"alg": ML_DSA_65, "typ": "JWT", "kid": "test-mldsa"});
+
+        // nbf beyond now + leeway (61s in future) -> rejected.
+        let mut future_claims = base_claims(now);
+        future_claims["nbf"] = serde_json::json!(now + 61);
+
+        let err = validator
+            .validate(&sign_mldsa_token(&kp, &mldsa_hdr, &future_claims))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AuthError::InvalidToken(_)), "mldsa: {err}");
+        assert!(err.to_string().contains("nbf"), "mldsa: {err}");
+
+        let err = validator
+            .validate(&sign_rs256_token(&future_claims))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AuthError::InvalidToken(_)), "rs256: {err}");
+        assert!(err.to_string().contains("nbf"), "rs256: {err}");
+
+        // nbf == now + leeway (60s in future) -> accepted.
+        let mut edge_claims = base_claims(now);
+        edge_claims["nbf"] = serde_json::json!(now + 60);
+        assert!(
+            validator
+                .validate(&sign_mldsa_token(&kp, &mldsa_hdr, &edge_claims))
+                .await
+                .is_ok()
+        );
+        assert!(validator.validate(&sign_rs256_token(&edge_claims)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn token_use_allowlist_enforced_for_rs256_and_mldsa65() {
+        let now = 1_800_000_000i64;
+        let (kp, mldsa_jwk) = test_mldsa_keypair();
+        let jwks = Jwks {
+            keys: vec![test_rsa_jwk(Some("sig")), mldsa_jwk],
+        };
+        let validator = seeded_validator(jwks, now, 60).await;
+        let mldsa_hdr = serde_json::json!({"alg": ML_DSA_65, "typ": "JWT", "kid": "test-mldsa"});
+
+        for disallowed in ["field", "client_assertion", "portal", ""] {
+            let mut claims = base_claims(now);
+            claims["token_use"] = serde_json::json!(disallowed);
+
+            let err = validator
+                .validate(&sign_mldsa_token(&kp, &mldsa_hdr, &claims))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, AuthError::InvalidToken(_)),
+                "mldsa {disallowed:?}: {err}"
+            );
+
+            let err = validator
+                .validate(&sign_rs256_token(&claims))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, AuthError::InvalidToken(_)),
+                "rs256 {disallowed:?}: {err}"
+            );
+        }
+
+        // Absent, "api", and "identity" are all accepted.
+        for allowed in [None, Some("api"), Some("identity")] {
+            let mut claims = base_claims(now);
+            match allowed {
+                Some(v) => claims["token_use"] = serde_json::json!(v),
+                None => {
+                    claims.as_object_mut().unwrap().remove("token_use");
+                }
+            }
+            assert!(
+                validator
+                    .validate(&sign_mldsa_token(&kp, &mldsa_hdr, &claims))
+                    .await
+                    .is_ok(),
+                "mldsa {allowed:?}"
+            );
+            assert!(
+                validator.validate(&sign_rs256_token(&claims)).await.is_ok(),
+                "rs256 {allowed:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn enc_use_jwk_rejected_in_rs256_and_mldsa65_validation() {
+        let now = 1_800_000_000i64;
+        let (kp, mut mldsa_jwk) = test_mldsa_keypair();
+        mldsa_jwk.key_use = Some("enc".to_string());
+        let jwks = Jwks {
+            keys: vec![test_rsa_jwk(Some("enc")), mldsa_jwk],
+        };
+        let validator = seeded_validator(jwks, now, 60).await;
+        let claims = base_claims(now);
+        let mldsa_hdr = serde_json::json!({"alg": ML_DSA_65, "typ": "JWT", "kid": "test-mldsa"});
+
+        let err = validator
+            .validate(&sign_mldsa_token(&kp, &mldsa_hdr, &claims))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AuthError::InvalidToken(_)), "mldsa: {err}");
+
+        let err = validator
+            .validate(&sign_rs256_token(&claims))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AuthError::InvalidToken(_)), "rs256: {err}");
+    }
+
+    #[tokio::test]
+    async fn crit_header_rejected_in_mldsa65() {
+        let now = 1_800_000_000i64;
+        let (kp, mldsa_jwk) = test_mldsa_keypair();
+        let jwks = Jwks {
+            keys: vec![mldsa_jwk],
+        };
+        let validator = seeded_validator(jwks, now, 60).await;
+        let claims = base_claims(now);
+
+        for crit in [serde_json::json!(["b64"]), serde_json::json!([])] {
+            let hdr = serde_json::json!({
+                "alg": ML_DSA_65,
+                "typ": "JWT",
+                "kid": "test-mldsa",
+                "crit": crit
+            });
+            let tok = sign_mldsa_token(&kp, &hdr, &claims);
+            let err = validator.validate(&tok).await.unwrap_err();
+            assert!(matches!(err, AuthError::InvalidToken(_)), "{err}");
+            assert!(err.to_string().contains("crit"), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn exact_now_eq_exp_is_expired() {
+        let now = 1_800_000_000i64;
+        let (kp, mldsa_jwk) = test_mldsa_keypair();
+        let jwks = Jwks {
+            keys: vec![test_rsa_jwk(Some("sig")), mldsa_jwk],
+        };
+        let validator = seeded_validator(jwks, now, 0).await;
+        let mldsa_hdr = serde_json::json!({"alg": ML_DSA_65, "typ": "JWT", "kid": "test-mldsa"});
+
+        // Exact boundary: now == exp (leeway 0) -> TokenExpired (RFC 7519 §4.1.4).
+        let mut at_exp = base_claims(now);
+        at_exp["exp"] = serde_json::json!(now);
+        assert!(matches!(
+            validator
+                .validate(&sign_mldsa_token(&kp, &mldsa_hdr, &at_exp))
+                .await,
+            Err(AuthError::TokenExpired)
+        ));
+        assert!(matches!(
+            validator.validate(&sign_rs256_token(&at_exp)).await,
+            Err(AuthError::TokenExpired)
+        ));
+
+        // 1 second before exp -> valid.
+        let mut before_exp = base_claims(now);
+        before_exp["exp"] = serde_json::json!(now + 1);
+        assert!(
+            validator
+                .validate(&sign_mldsa_token(&kp, &mldsa_hdr, &before_exp))
+                .await
+                .is_ok()
+        );
+        assert!(validator.validate(&sign_rs256_token(&before_exp)).await.is_ok());
+
+        // With leeway=60: now - 60 == exp -> TokenExpired; now - 59 == exp -> valid.
+        let validator_skew = seeded_validator(
+            Jwks {
+                keys: vec![test_rsa_jwk(Some("sig")), test_mldsa_keypair().1],
+            },
+            now,
+            60,
+        )
+        .await;
+        assert!(matches!(
+            validator_skew.check_exp(now - 60),
+            Err(AuthError::TokenExpired)
+        ));
+        assert!(validator_skew.check_exp(now - 59).is_ok());
     }
 
     // ─── HmacTokenValidator ─────────────────────────────────────────────

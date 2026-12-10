@@ -21,6 +21,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/emaildomainmapping"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mfa"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
+	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 )
 
 // The /auth/2fa/* JSON endpoints over the shared flow with fakes of the
@@ -116,11 +117,21 @@ func (f flowPrincipals) FindByID(_ context.Context, id ids.PrincipalID) (*princi
 	return f[string(id)], nil
 }
 
-type flowSessions struct{ minted int }
+type flowSessions struct {
+	minted int
+	ended  []string
+	order  []string
+}
 
 func (s *flowSessions) MintSessionToken(context.Context, string, time.Duration) (string, error) {
 	s.minted++
+	s.order = append(s.order, "mint")
 	return "JWT", nil
+}
+
+func (s *flowSessions) EndSession(_ context.Context, token string) {
+	s.ended = append(s.ended, token)
+	s.order = append(s.order, "end:"+token)
 }
 
 type flowRig struct {
@@ -234,4 +245,64 @@ func TestVerifyEnforcesTheAllowedMethods(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 	assert.Equal(t, "30", rec.Header().Get("Retry-After"))
 	assert.Contains(t, rec.Body.String(), "CODE_RECENTLY_SENT")
+}
+
+// Re-login ends any prior browser session cookies carried on the request before
+// minting the replacement, and works cleanly when there is no prior session.
+func TestIssueSessionEndsPriorSessionsBeforeMinting(t *testing.T) {
+	p := &principal.Principal{
+		ID:           "prn_ann",
+		Type:         principal.TypeUser,
+		Active:       true,
+		UserIdentity: principal.NewUserIdentity("ann@x.test"),
+	}
+
+	t.Run("with prior session cookies", func(t *testing.T) {
+		sessions := &flowSessions{}
+		req := httptest.NewRequest(http.MethodPost, "/auth/login", nil)
+		req.AddCookie(&http.Cookie{Name: platformmw.HostSessionCookieName, Value: "old-host"})
+		req.AddCookie(&http.Cookie{Name: platformmw.SessionCookieName, Value: "old-plain"})
+		rec := httptest.NewRecorder()
+
+		require.NoError(t, issueSession(rec, req, sessions, nil, false, time.Hour, p))
+		assert.Equal(t, 1, sessions.minted)
+		assert.Equal(t, []string{"old-host", "old-plain"}, sessions.ended)
+		assert.Equal(t, []string{"end:old-host", "end:old-plain", "mint"}, sessions.order)
+		require.Len(t, rec.Result().Cookies(), 1)
+		assert.Equal(t, "JWT", rec.Result().Cookies()[0].Value)
+	})
+
+	t.Run("without prior session cookie", func(t *testing.T) {
+		sessions := &flowSessions{}
+		req := httptest.NewRequest(http.MethodPost, "/auth/login", nil)
+		rec := httptest.NewRecorder()
+
+		require.NoError(t, issueSession(rec, req, sessions, nil, false, time.Hour, p))
+		assert.Equal(t, 1, sessions.minted)
+		assert.Empty(t, sessions.ended)
+		assert.Equal(t, []string{"mint"}, sessions.order)
+	})
+
+	t.Run("2FA verify ends prior session", func(t *testing.T) {
+		rig := newFlowRig(t, "TOTP")
+		pending := rig.token(t, mfatoken.PurposePending)
+		rig.mfa.confirmed["prn_ann"] = []mfa.MethodType{mfa.MethodTOTP}
+		tf := &TwoFactor{
+			MFA: rig.mfa, Tokens: rig.issuer, Sessions: rig.sessions,
+			Policy: flowPolicy{ev: twofa.Eval{Internal: true, Mapping: &emaildomainmapping.EmailDomainMapping{Require2FA: true, Allowed2FAMethods: []string{"TOTP"}}}},
+			Principals: flowPrincipals{"prn_ann": {
+				ID: "prn_ann", Type: principal.TypeUser, Active: true, UserIdentity: principal.NewUserIdentity("ann@x.test"),
+			}},
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/auth/2fa/verify", nil)
+		req.AddCookie(&http.Cookie{Name: platformmw.SessionCookieName, Value: "prior-2fa-session"})
+		rec := httptest.NewRecorder()
+		got, err := tf.Verify(rec, req, pending, string(mfa.MethodTOTP), "123456", false)
+
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, []string{"prior-2fa-session"}, rig.sessions.ended)
+		assert.Equal(t, []string{"end:prior-2fa-session", "mint"}, rig.sessions.order)
+	})
 }

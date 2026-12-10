@@ -978,7 +978,7 @@ func (s *State) confirmReset(w http.ResponseWriter, r *http.Request) {
 	// principal's domain requires 2FA — minting here would bypass that
 	// challenge entirely.
 	if shouldAttemptSessionMint(t.Purpose, resp.Status, s.Sessions != nil) {
-		s.maybeEstablishSession(w, r.Context(), t.PrincipalID, &resp)
+		s.maybeEstablishSession(w, r, t.PrincipalID, &resp)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
@@ -1001,7 +1001,8 @@ func shouldAttemptSessionMint(purpose passwordreset.Purpose, status string, sess
 // (see State.Sessions' doc comment for the full gating rule, enforced by the
 // caller). Best-effort: a lookup or mint failure just leaves the user to sign
 // in normally — the password write already succeeded.
-func (s *State) maybeEstablishSession(w http.ResponseWriter, ctx context.Context, principalID string, resp *confirmResponse) {
+func (s *State) maybeEstablishSession(w http.ResponseWriter, r *http.Request, principalID string, resp *confirmResponse) {
+	ctx := r.Context()
 	p, err := s.Principals.FindByID(ctx, ids.PrincipalID(principalID))
 	if err != nil || p == nil {
 		return
@@ -1013,12 +1014,21 @@ func (s *State) maybeEstablishSession(w http.ResponseWriter, ctx context.Context
 	if s.Policy.Mappings != nil && s.Policy.Evaluate(ctx, emailAddr).Requires2FA() {
 		return
 	}
-	token, err := s.Sessions.MintSessionToken(ctx, string(p.ID), login.SessionTTL)
+	establishSession(w, r, s.Sessions, s.CookieSecure, string(p.ID), resp)
+}
+
+func establishSession(w http.ResponseWriter, r *http.Request, sessions SessionMinter, secure bool, principalID string, resp *confirmResponse) {
+	// Rotation: end any prior browser session carried on the request before
+	// minting its replacement.
+	if ender, ok := sessions.(platformmw.SessionEnder); ok {
+		platformmw.EndRequestSessions(r, ender)
+	}
+	token, err := sessions.MintSessionToken(r.Context(), principalID, login.SessionTTL)
 	if err != nil {
-		slog.Warn("post-invite session mint failed", "principal", p.ID, "err", err)
+		slog.Warn("post-invite session mint failed", "principal", principalID, "err", err)
 		return
 	}
-	http.SetCookie(w, platformmw.SessionCookie(token, s.CookieSecure, login.SessionTTL, true))
+	http.SetCookie(w, platformmw.SessionCookie(token, secure, login.SessionTTL, true))
 	resp.SessionEstablished = true
 }
 

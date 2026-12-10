@@ -1,10 +1,18 @@
 package api
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/passwordreset"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal"
+	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 )
 
 func TestPasswordSetupEligible(t *testing.T) {
@@ -124,4 +132,67 @@ func TestShouldAttemptSessionMint(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fakeSessionMinterEnder struct {
+	ended []string
+	order []string
+}
+
+func (f *fakeSessionMinterEnder) MintSessionToken(context.Context, string, time.Duration) (string, error) {
+	f.order = append(f.order, "mint")
+	return "new-session-token", nil
+}
+
+func (f *fakeSessionMinterEnder) EndSession(_ context.Context, token string) {
+	f.ended = append(f.ended, token)
+	f.order = append(f.order, "end:"+token)
+}
+
+type fakeSessionMinterOnly struct{}
+
+func (fakeSessionMinterOnly) MintSessionToken(context.Context, string, time.Duration) (string, error) {
+	return "new-session-token", nil
+}
+
+func TestEstablishSessionEndsPriorSessionsBeforeMinting(t *testing.T) {
+	t.Run("with prior session cookies", func(t *testing.T) {
+		sessions := &fakeSessionMinterEnder{}
+		req := httptest.NewRequest(http.MethodPost, "/auth/password-reset/confirm", nil)
+		req.AddCookie(&http.Cookie{Name: platformmw.HostSessionCookieName, Value: "old-host"})
+		req.AddCookie(&http.Cookie{Name: platformmw.SessionCookieName, Value: "old-plain"})
+		rec := httptest.NewRecorder()
+		resp := &confirmResponse{Status: "ok"}
+
+		establishSession(rec, req, sessions, false, "prn_1", resp)
+		assert.True(t, resp.SessionEstablished)
+		assert.Equal(t, []string{"old-host", "old-plain"}, sessions.ended)
+		assert.Equal(t, []string{"end:old-host", "end:old-plain", "mint"}, sessions.order)
+		require.Len(t, rec.Result().Cookies(), 1)
+		assert.Equal(t, "new-session-token", rec.Result().Cookies()[0].Value)
+	})
+
+	t.Run("without prior session cookie", func(t *testing.T) {
+		sessions := &fakeSessionMinterEnder{}
+		req := httptest.NewRequest(http.MethodPost, "/auth/password-reset/confirm", nil)
+		rec := httptest.NewRecorder()
+		resp := &confirmResponse{Status: "ok"}
+
+		establishSession(rec, req, sessions, false, "prn_1", resp)
+		assert.True(t, resp.SessionEstablished)
+		assert.Empty(t, sessions.ended)
+		assert.Equal(t, []string{"mint"}, sessions.order)
+	})
+
+	t.Run("minter without SessionEnder still works", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/auth/password-reset/confirm", nil)
+		req.AddCookie(&http.Cookie{Name: platformmw.SessionCookieName, Value: "old"})
+		rec := httptest.NewRecorder()
+		resp := &confirmResponse{Status: "ok"}
+
+		establishSession(rec, req, fakeSessionMinterOnly{}, false, "prn_1", resp)
+		assert.True(t, resp.SessionEstablished)
+		require.Len(t, rec.Result().Cookies(), 1)
+		assert.Equal(t, "new-session-token", rec.Result().Cookies()[0].Value)
+	})
 }

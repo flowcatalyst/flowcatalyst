@@ -334,6 +334,9 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 		// backoff-feeding table.
 		bridgeLoginEP.LoginAttempts = repos.loginAttemptRepo
 		bridgeLoginEP.SessionWriter = func(w http.ResponseWriter, r *http.Request, principalID, returnURL string) {
+			// Rotation: end any prior browser session carried on the request
+			// before minting its replacement.
+			platformmw.EndRequestSessions(r, svcs.authProvider)
 			token, err := svcs.authProvider.MintSessionToken(r.Context(), principalID, login.SessionTTL)
 			if err != nil {
 				http.Error(w, "session mint failed: "+err.Error(), http.StatusInternalServerError)

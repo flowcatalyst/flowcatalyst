@@ -267,3 +267,59 @@ func TestCheckAccessTokenAlg(t *testing.T) {
 		t.Errorf("access token alg with AccessTokenAlg=HS256: %v, want RS256", hdr(t, tok)["alg"])
 	}
 }
+
+// Per-client access_token_signed_response_alg only allows RS256 and ML-DSA-65:
+// HS256 (session-cookie key), EdDSA, and any other alg are rejected even when
+// signing keys for them are loaded in the keystore. Missing signing keys always
+// return ErrSigningAlgUnavailable (even for the service's defaultAlg).
+func TestAccessAlgForRejectsDisallowedAlgsAndMissingDefaultKey(t *testing.T) {
+	_, keys := newMultiAlg(t)
+	hs := mustGen(t, jwtkeys.HS256)
+	set := jwtkeys.NewStatic([]jwtkeys.Key{
+		keys[jwtkeys.RS256],
+		keys[jwtkeys.EdDSA],
+		keys[jwtkeys.MLDSA65],
+		hs,
+	}, nil)
+	for _, alg := range []string{jwtkeys.RS256, jwtkeys.EdDSA, jwtkeys.MLDSA65, jwtkeys.HS256} {
+		if _, ok := set.Signing(alg); !ok {
+			t.Fatalf("test keystore missing %s signing key", alg)
+		}
+	}
+
+	svc := NewWithKeys(DefaultConfig(), set, jwtkeys.RS256)
+	p := anchorUser()
+
+	for _, disallowed := range []string{jwtkeys.HS256, jwtkeys.EdDSA, "ES256", "none", "ML-DSA-87"} {
+		tok, err := svc.GenerateAccessTokenWithScopeFor(p, nil, "clt_x", disallowed)
+		if !errors.Is(err, ErrSigningAlgUnavailable) || tok != "" {
+			t.Errorf("clientAlg=%q: tok=%q err=%v, want ErrSigningAlgUnavailable and no token", disallowed, tok, err)
+		}
+	}
+
+	for _, allowed := range []string{jwtkeys.RS256, jwtkeys.MLDSA65} {
+		tok, err := svc.GenerateAccessTokenWithScopeFor(p, nil, "clt_x", allowed)
+		if err != nil {
+			t.Fatalf("clientAlg=%q: unexpected error: %v", allowed, err)
+		}
+		if got := hdr(t, tok)["alg"]; got != allowed {
+			t.Errorf("clientAlg=%q: alg=%v, want %s", allowed, got, allowed)
+		}
+	}
+
+	// Secret-only (HS256) service also rejects explicit HS256 clientAlg.
+	hsSvc := NewWithKeys(DefaultConfig(), jwtkeys.NewStatic([]jwtkeys.Key{hs}, nil), jwtkeys.HS256)
+	if tok, err := hsSvc.GenerateAccessTokenWithScopeFor(p, nil, "clt_x", jwtkeys.HS256); !errors.Is(err, ErrSigningAlgUnavailable) || tok != "" {
+		t.Errorf("HS256 service with clientAlg=HS256: tok=%q err=%v, want ErrSigningAlgUnavailable", tok, err)
+	}
+
+	// Empty keystore with defaultAlg=RS256 must return ErrSigningAlgUnavailable
+	// (not jwtkeys.ErrNoSigningKey) when clientAlg == s.defaultAlg.
+	emptySvc := NewWithKeys(DefaultConfig(), jwtkeys.NewStatic(nil, nil), jwtkeys.RS256)
+	for _, clientAlg := range []string{"", jwtkeys.RS256} {
+		tok, err := emptySvc.GenerateAccessTokenWithScopeFor(p, nil, "clt_x", clientAlg)
+		if !errors.Is(err, ErrSigningAlgUnavailable) || tok != "" {
+			t.Errorf("empty keystore clientAlg=%q: tok=%q err=%v, want ErrSigningAlgUnavailable", clientAlg, tok, err)
+		}
+	}
+}

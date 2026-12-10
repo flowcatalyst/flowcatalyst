@@ -454,10 +454,12 @@ func (s *AuthService) BearerAlgs() []string { return slices.Clone(s.bearerAlgs) 
 
 // accessAlgFor is the algorithm an access token is signed with. clientAlg is
 // the OAuth client's access_token_signed_response_alg: "" (also: no client in
-// hand) follows the platform default (accessAlg); a set value is used as
-// chosen. Either way it fails closed with ErrSigningAlgUnavailable when this
-// service holds no active signing key for the algorithm, never falling back to
-// another one.
+// hand) follows the platform default (accessAlg); a set value must be one of
+// the explicitly allowed per-client algorithms (RS256 or ML-DSA-65) on an
+// RS256 service. Either way it fails closed with ErrSigningAlgUnavailable when
+// the algorithm is disallowed or this service holds no active signing key for
+// it, never falling back to another one or signing an access token with the
+// session-cookie HS256 key.
 func (s *AuthService) accessAlgFor(clientAlg string) (string, error) {
 	if clientAlg == "" {
 		a := s.accessAlg()
@@ -466,12 +468,12 @@ func (s *AuthService) accessAlgFor(clientAlg string) (string, error) {
 		}
 		return a, nil
 	}
-	if clientAlg == s.defaultAlg {
-		return clientAlg, nil
-	}
 	if s.defaultAlg == jwtkeys.RS256 {
-		if _, ok := s.keys.Signing(clientAlg); ok {
-			return clientAlg, nil
+		switch clientAlg {
+		case jwtkeys.RS256, jwtkeys.MLDSA65:
+			if _, ok := s.keys.Signing(clientAlg); ok {
+				return clientAlg, nil
+			}
 		}
 	}
 	return "", fmt.Errorf("%w: %q", ErrSigningAlgUnavailable, clientAlg)

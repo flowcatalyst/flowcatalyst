@@ -426,6 +426,11 @@ func (t *TwoFactor) issueSession(w http.ResponseWriter, r *http.Request, p *prin
 // issueSession mints p's session JWT, sets it as the session cookie and
 // records the successful USER_LOGIN attempt: the end of every password sign-in.
 func issueSession(w http.ResponseWriter, r *http.Request, minter SessionMinter, attempts *loginattempt.Repository, secure bool, ttl time.Duration, p *principal.Principal) error {
+	// Rotation: end any prior browser session carried on the request before
+	// minting its replacement (mirrors handleChangePassword).
+	if ender, ok := minter.(platformmw.SessionEnder); ok {
+		platformmw.EndRequestSessions(r, ender)
+	}
 	token, err := minter.MintSessionToken(r.Context(), string(p.ID), ttl)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSessionNotIssued, err)
