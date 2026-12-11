@@ -359,7 +359,13 @@ func TestLeadershipRecoversADeadLeadersClaims(t *testing.T) {
 	waitLeader(t, 5*time.Second, a)
 	rec.set(0, true)
 	insertGroups(t, d, "s", 2, 5)
-	eventually(t, 5*time.Second, "a's requests in flight", func() bool { return len(rec.all()) >= 2 })
+	// Both groups' heads in flight. Not "two requests": the heads of distinct groups share a
+	// request (the grouped wave), and a second request would come only after the first is
+	// abandoned and one group's head retried, with the other group back in pending.
+	eventually(t, 5*time.Second, "a's requests in flight", func() bool {
+		s := rec.senders()
+		return len(s["s0-000"]) > 0 && len(s["s1-000"]) > 0
+	})
 	a.cancel()
 	<-a.stopped
 	require.NoError(t, <-a.elected)

@@ -130,7 +130,9 @@ func TestPGLogRecent(t *testing.T) {
 		var err error
 		all, err = log.Recent(t.Context(), LogQuery{Application: "alpha"})
 		require.NoError(t, err)
-		return len(all) == 3
+		betaRows, err := log.Recent(t.Context(), LogQuery{Application: "beta"})
+		require.NoError(t, err)
+		return len(all) == 3 && len(betaRows) == 1
 	})
 	assert.Equal(t, []string{"news.posted", "order.created", "order.updated"}, []string{all[0].Type, all[1].Type, all[2].Type}, "newest first")
 	assert.Equal(t, "", all[0].Client, "the platform client is empty")

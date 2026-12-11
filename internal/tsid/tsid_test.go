@@ -117,14 +117,26 @@ func TestSortabilityWithinAMillisecond(t *testing.T) {
 // elsewhere.
 func TestLayoutPutsSequenceAboveRandom(t *testing.T) {
 	// Two ids from the same burst: same millisecond, consecutive sequence.
-	a, aok := tsid.ToLong(tsid.GenerateUntyped())
-	b, bok := tsid.ToLong(tsid.GenerateUntyped())
-	require.True(t, aok && bok)
+	// Retry if the millisecond clock ticks (or the 12-bit sequence rolls over)
+	// between the two calls.
+	var a, b int64
+	var seqA uint64
+	found := false
+	for range 100 {
+		var aok, bok bool
+		a, aok = tsid.ToLong(tsid.GenerateUntyped())
+		b, bok = tsid.ToLong(tsid.GenerateUntyped())
+		require.True(t, aok && bok)
+		msA, msB := uint64(a)>>22, uint64(b)>>22
+		seqA = (uint64(a) >> 10) & 0xFFF
+		if msA == msB && seqA < 0xFFF {
+			found = true
+			break
+		}
+	}
+	require.True(t, found, "failed to observe two ids within the same millisecond after 100 attempts")
 
-	msA, msB := uint64(a)>>22, uint64(b)>>22
-	require.Equal(t, msA, msB, "a tight pair should share a millisecond; rerun if the clock ticked between them")
-
-	seqA, seqB := (uint64(a)>>10)&0xFFF, (uint64(b)>>10)&0xFFF
+	seqB := (uint64(b) >> 10) & 0xFFF
 	assert.Equal(t, seqA+1, seqB, "bits 21..10 must be the incrementing sequence")
 	assert.Less(t, a, b, "and the sequence must decide the order")
 }

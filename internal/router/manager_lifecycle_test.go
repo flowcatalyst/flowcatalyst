@@ -75,7 +75,10 @@ func fakeQueueFor(t *testing.T, name string) *fakeQueue {
 
 func (q *fakeQueue) Identifier() string { return q.name }
 
-func (q *fakeQueue) Poll(_ context.Context, _ uint32) ([]common.QueuedMessage, error) {
+func (q *fakeQueue) Poll(ctx context.Context, _ uint32) ([]common.QueuedMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if q.stopped.Load() {
 		return nil, queue.ErrStopped
 	}
@@ -284,6 +287,11 @@ func TestStopPollingEndsIntakeButLetsInFlightWorkFinish(t *testing.T) {
 	med.awaitEntered(t, 1) // the delivery is under way
 
 	m.StopPolling()
+	select {
+	case <-m.wg.Idle():
+	case <-time.After(2 * time.Second):
+		t.Fatal("poll loops did not exit after StopPolling")
+	}
 	require.Equal(t, 1, tracker.Count(), "the in-flight message is still owned")
 	polls := q.polls.Load()
 	time.Sleep(100 * time.Millisecond)
