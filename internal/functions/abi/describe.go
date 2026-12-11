@@ -62,6 +62,17 @@ type Describe struct {
 	// META-INF/flowcatalyst/function.json): how the JVM host starts it.
 	// Publish requires it for the jvm runtime and refuses it elsewhere.
 	JVM *JVM `json:"jvm,omitempty"`
+	// ProcessManagers declares one or more event-driven Process Managers hosted
+	// by this function (docs/process-managers-spec.md section 5.1). Each entry
+	// points at a declared webhook endpoint that implements the Decision contract.
+	ProcessManagers []ProcessManagerDescribe `json:"processManagers,omitempty"`
+}
+
+// ProcessManagerDescribe declares one Process Manager embedded in a function artifact.
+type ProcessManagerDescribe struct {
+	EndpointPath string          `json:"endpointPath"`
+	Graph        json.RawMessage `json:"graph"`
+	Mermaid      string          `json:"mermaid,omitempty"`
 }
 
 // JVM is the jvm-runtime block of a describe document.
@@ -425,6 +436,21 @@ func (d *Describe) Validate() error {
 			add("%s: %s%s is declared twice", at, t.Target, t.Path)
 		}
 		seenDispatch[key] = true
+	}
+	seenPM := map[string]bool{}
+	for i, pm := range d.ProcessManagers {
+		at := fmt.Sprintf("processManagers[%d]", i)
+		if msg := webhookTarget(router, pm.EndpointPath); msg != "" {
+			add("%s: %s", at, msg)
+		}
+		if seenPM[pm.EndpointPath] {
+			add("%s: endpointPath %q is declared twice", at, pm.EndpointPath)
+		}
+		seenPM[pm.EndpointPath] = true
+		trimmed := bytes.TrimSpace(pm.Graph)
+		if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+			add("%s: graph must be a valid JSON object", at)
+		}
 	}
 
 	if len(p) > 0 {

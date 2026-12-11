@@ -43,6 +43,8 @@ import (
 	"encoding/hex"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/flowcatalyst/flowcatalyst-go/internal/common"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/functions/abi"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ids"
@@ -51,6 +53,7 @@ import (
 	dispatchpoolops "github.com/flowcatalyst/flowcatalyst-go/internal/platform/dispatchpool/operations"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/function"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/platformevents"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/processmanager"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/scheduledjob"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/serviceaccount"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/subscription"
@@ -69,6 +72,8 @@ type WiringDeps struct {
 	ServiceAccounts *serviceaccount.Repository
 	// Connections resolves a subscription's declared connection.
 	Connections *connection.Repository
+	// ProcessManagers reconciles describe processManagers[] on live promote.
+	ProcessManagers *processmanager.Repository
 	// RunnerURLTemplate is FC_FUNCTIONS_RUNNER_URL: a template containing
 	// "{pool}", e.g. "http://127.0.0.1:8095". Plan §8.5: the full delivery
 	// target is "<runner URL with {pool} substituted>/fn/<address><path>".
@@ -81,7 +86,8 @@ type WiringDeps struct {
 	// runtime is the runtime of the version being wired; set per call by
 	// PutAlias on a copy of the deps, "" when nothing is being wired to a
 	// target (delete paths).
-	runtime string
+	runtime   string
+	fnVersion int
 }
 
 // targets is the describe-target lookup over d's repositories.
@@ -190,6 +196,22 @@ func reconcileWiring(
 		return sum, err
 	}
 	sum.SchedulesCreated, sum.SchedulesUpdated, sum.SchedulesDeleted = created, updated, deleted
+
+	if deps.ProcessManagers != nil && len(d.ProcessManagers) > 0 {
+		var clientIDs []string
+		if f.ClientID != nil && *f.ClientID != "" {
+			clientIDs = []string{*f.ClientID}
+		}
+		if err := s.WithTx(ctx, func(tx pgx.Tx) error {
+			_, pmErr := deps.ProcessManagers.ReconcileFunctionProcessManagersTx(
+				ctx, tx, f.ID, f.Address, f.ApplicationID, f.ApplicationCode, "INTEGRATION",
+				clientIDs, deps.fnVersion, d.ProcessManagers,
+			)
+			return pmErr
+		}); err != nil {
+			return sum, usecase.BusinessRule("INVALID_PROCESS_MANAGER", err.Error())
+		}
+	}
 
 	return sum, nil
 }

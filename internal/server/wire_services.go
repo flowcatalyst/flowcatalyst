@@ -39,6 +39,7 @@ import (
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/mfa"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/notify"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/oauthresource"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/processmanager"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/email"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/encryption"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
@@ -112,7 +113,9 @@ type serviceSet struct {
 	functionLoader *runtimes.Loader
 	// functionWiring bundles the repositories + FC_FUNCTIONS_RUNNER_URL
 	// template the promote wiring reconciliation (WP8) composes against.
-	functionWiring functionops.WiringDeps
+	functionWiring      functionops.WiringDeps
+	processManagerRepo  *processmanager.Repository
+	processManagerCoord *processmanager.Coordinator
 	// sessionCSRF guards unsafe requests authenticated by the fc_session
 	// cookie (platformmw.SessionCSRF); the authenticated group runs it right
 	// after the Authenticator.
@@ -450,6 +453,14 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 	}
 	svcs.functionLoader = runtimes.NewLoader(functionEngine)
 
+	if pool != nil {
+		svcs.processManagerRepo = processmanager.NewRepository(pool)
+		svcs.processManagerCoord = &processmanager.Coordinator{
+			Repo: svcs.processManagerRepo,
+			Sink: &processmanager.PlatformDispatchSink{Lifecycle: repos.dispatchJobRepo.Lifecycle()},
+		}
+	}
+
 	// Promote wiring deps (WP8, plan §8.5): the repositories + runner URL
 	// template SetAlias/DeleteAlias/DeleteFunction reconcile against.
 	svcs.functionWiring = functionops.WiringDeps{
@@ -458,6 +469,7 @@ func buildServices(cfg EnvCfg, pool *pgxpool.Pool, repos *repoSet) (*serviceSet,
 		DispatchPools:      repos.dispatchPoolRepo,
 		ServiceAccounts:    repos.serviceAccountRepo,
 		Connections:        repos.connectionRepo,
+		ProcessManagers:    svcs.processManagerRepo,
 		RunnerURLTemplate:  cfg.FunctionsRunnerURL,
 		RunnerURLByRuntime: cfg.FunctionsRunnerURLByRuntime,
 	}

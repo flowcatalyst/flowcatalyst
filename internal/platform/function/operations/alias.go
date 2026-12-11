@@ -119,6 +119,7 @@ func PutAlias(repo *function.Repository, wiring WiringDeps) usecaseop.TxOperatio
 				}
 				deps := wiring
 				deps.runtime = v.Runtime
+				deps.fnVersion = int(v.Number)
 				summary, err = reconcileWiring(ctx, s, deps, f, d, ec)
 				if err != nil {
 					return zero, err

@@ -156,6 +156,13 @@ const (
 	// SubscriptionReplay backs msg_subscription_replays: one operator-requested
 	// replay of a subscription's missed events (internal/platform/subscription).
 	SubscriptionReplay
+	// ProcessScenario, ProcessManager, ProcessManagerVersion and ProcessManagerInstance
+	// back pm_scenarios, pm_managers, pm_versions and pm_instances
+	// (docs/process-managers-spec.md).
+	ProcessScenario
+	ProcessManager
+	ProcessManagerVersion
+	ProcessManagerInstance
 )
 
 // Prefix returns the 3-character prefix for this entity type. These are
@@ -332,6 +339,14 @@ func (e EntityType) Prefix() string {
 		return "ffo"
 	case SubscriptionReplay:
 		return "srp"
+	case ProcessScenario:
+		return "pms"
+	case ProcessManager:
+		return "pmm"
+	case ProcessManagerVersion:
+		return "pmv"
+	case ProcessManagerInstance:
+		return "pmi"
 	default:
 		return "unk"
 	}

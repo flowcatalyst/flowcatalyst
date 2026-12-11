@@ -17,6 +17,7 @@ import (
 
 	platformauth "github.com/flowcatalyst/flowcatalyst-go/internal/platform/auth"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/ingestion"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/processmanager"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/auth"
 	platformmw "github.com/flowcatalyst/flowcatalyst-go/internal/platform/shared/middleware"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/guard"
@@ -119,8 +120,10 @@ type Config struct {
 
 	Events pages.EventStore
 
-	Processes  pages.ProcessStore
-	ProcessOps pages.ProcessCommands
+	Processes           pages.ProcessStore
+	ProcessOps          pages.ProcessCommands
+	ProcessManagers     *processmanager.Repository
+	ProcessCoordinator  *processmanager.Coordinator
 
 	// PlatformConfig and PlatformConfigOps back the Configuration page; its
 	// application select reads Applications.
@@ -416,6 +419,7 @@ func Mount(r chi.Router, cfg Config) error {
 			(&pages.DispatchJobs{Jobs: cfg.DispatchJobs, Ops: cfg.DispatchJobOps, Apps: cfg.DispatchJobApps, Subs: cfg.Subscriptions, Connections: cfg.Connections, Audit: cfg.DispatchJobAudit, Labels: cfg.DispatchJobLabels, Clients: cfg.ClientStore, ClientIdentifier: cfg.ClientIdentifier, MaxWindowDays: cfg.DispatchJobMaxWindow, PayloadFormBytes: cfg.DispatchJobPayloadFormBytes, Keys: cfg.DispatchKeys, KeyDefs: cfg.SearchKeys, KeyApps: cfg.ApplicationStore, Shell: sh}).Mount(r)
 			(&pages.Events{Events: cfg.Events, Clients: cfg.ClientStore, Keys: cfg.EventKeys, KeyDefs: cfg.SearchKeys, KeyApps: cfg.ApplicationStore, Shell: sh}).Mount(r)
 			(&pages.Processes{Store: cfg.Processes, Ops: cfg.ProcessOps, Shell: sh}).Mount(r)
+			(&pages.ProcessRuns{Repo: cfg.ProcessManagers, Coordinator: cfg.ProcessCoordinator, Shell: sh}).Mount(r)
 			(&pages.PlatformConfig{Config: cfg.PlatformConfig, Ops: cfg.PlatformConfigOps, Apps: cfg.Applications, ClientIdentifier: cfg.ClientIdentifier, Shell: sh}).Mount(r)
 			(&pages.ThemeSettings{Config: cfg.PlatformConfig, Ops: cfg.PlatformConfigOps, Shell: sh, Brand: brand}).Mount(r)
 			(&pages.ClientTheme{Clients: cfg.ClientStore, Config: cfg.PlatformConfig, Ops: cfg.PlatformConfigOps, Shell: sh}).Mount(r)

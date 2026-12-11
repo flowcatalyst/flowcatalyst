@@ -88,6 +88,7 @@ templ procsPage(v procsView) {
 	<div data-signals={ v.drawerSignals() }>
 		<script type="module" src={ uiassets.URL("fc-diagram.js") }></script>
 		@listHeading("Processes")
+		@procSubNav("definitions")
 		<div class="fc-card-flush">
 			@kit.TableToolbar(withActions(v.toolbar(), procsActions(v)))
 			@procsTable(v)

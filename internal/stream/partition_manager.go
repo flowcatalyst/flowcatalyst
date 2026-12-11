@@ -133,6 +133,9 @@ var PartitionedTables = []string{
 	"usage_counters",
 	"mail_messages",
 	"mail_deliveries",
+	"pm_instances",
+	"pm_transitions",
+	"pm_seen_events",
 }
 
 // scheduledJobHistoryTables get ScheduledJobRetentionDays instead of the

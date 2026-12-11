@@ -70,6 +70,7 @@ import (
 	portalusersapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/portalidentity/api"
 	principalapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/principal/api"
 	processapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/process/api"
+	processmanagerapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/processmanager/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/pushgw"
 	resetapprovalapi "github.com/flowcatalyst/flowcatalyst-go/internal/platform/resetapproval/api"
 	"github.com/flowcatalyst/flowcatalyst-go/internal/platform/role"
@@ -653,6 +654,11 @@ func registerPlatformAPI(r chi.Router, cfg EnvCfg, pool *pgxpool.Pool, uow *usec
 
 		// Shared BFF/SDK endpoints (dashboard + SDK ingest)
 		bff.RegisterRoutes(r, &bff.DashboardState{Pool: pool})
+		processmanagerapi.RegisterRoutes(r, &processmanagerapi.State{
+			Repo:        svcs.processManagerRepo,
+			Coordinator: svcs.processManagerCoord,
+			Apps:        repos.applicationRepo,
+		})
 		bff.RegisterFilterOptions(r, &bff.FilterOptionsState{
 			Clients:    repos.clientRepo,
 			EventTypes: repos.eventTypeRepo,

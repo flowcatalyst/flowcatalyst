@@ -1,0 +1,245 @@
+package pages
+
+import (
+	"fmt"
+	"strings"
+
+	pm "github.com/flowcatalyst/flowcatalyst-go/internal/platform/processmanager"
+	"github.com/flowcatalyst/flowcatalyst-go/internal/ui/uiassets"
+	"github.com/flowcatalyst/framework/go/ui/kit"
+)
+
+func pmStatusSeverity(s pm.InstanceStatus) kit.TagSeverity {
+	switch s {
+	case pm.InstanceCompleted:
+		return kit.TagSuccess
+	case pm.InstanceFailed:
+		return kit.TagDanger
+	case pm.InstanceCancelled:
+		return kit.TagSecondary
+	default:
+		return kit.TagInfo
+	}
+}
+
+templ procSubNav(active string) {
+	<div class="mb-4 flex items-center gap-2 border-b border-border pb-2 text-sm">
+		<a href={ procsPath } class={ "rounded-md px-3 py-1.5 font-medium no-underline", templ.KV("bg-primary text-primary-foreground", active == "definitions"), templ.KV("text-muted-foreground hover:bg-muted", active != "definitions") }>Definitions</a>
+		<a href={ procRunsPath } class={ "rounded-md px-3 py-1.5 font-medium no-underline", templ.KV("bg-primary text-primary-foreground", active == "runs"), templ.KV("text-muted-foreground hover:bg-muted", active != "runs") }>Runs</a>
+		<a href={ procScenariosPath } class={ "rounded-md px-3 py-1.5 font-medium no-underline", templ.KV("bg-primary text-primary-foreground", active == "scenarios"), templ.KV("text-muted-foreground hover:bg-muted", active != "scenarios") }>Scenarios</a>
+	</div>
+}
+
+templ procRunsPage(v procRunsView) {
+	<div>
+		@listHeading("Process Runs")
+		@procSubNav("runs")
+		<form method="get" action={ procRunsPath } class="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3">
+			<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+				Process Manager
+				<input name="managerCode" value={ v.ManagerCode } placeholder="app:sub:name" class="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"/>
+			</label>
+			<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+				Scenario
+				<input name="scenarioCode" value={ v.ScenarioCode } placeholder="app:sub:scenario" class="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"/>
+			</label>
+			<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+				Client ID
+				<input name="clientId" value={ v.ClientID } placeholder="clt_..." class="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"/>
+			</label>
+			<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+				Correlation Key
+				<input name="correlationKey" value={ v.CorrelationKey } placeholder="order_id=ORD-1" class="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"/>
+			</label>
+			<label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+				Status
+				<select name="status" class="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground">
+					<option value="">All</option>
+					<option value="ACTIVE" selected?={ v.Status == "ACTIVE" }>Active</option>
+					<option value="COMPLETED" selected?={ v.Status == "COMPLETED" }>Completed</option>
+					<option value="FAILED" selected?={ v.Status == "FAILED" }>Failed</option>
+					<option value="CANCELLED" selected?={ v.Status == "CANCELLED" }>Cancelled</option>
+				</select>
+			</label>
+			<button type="submit" class="h-8 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground">Filter</button>
+		</form>
+		<div class="fc-card-flush">
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm">
+					<thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+						<tr>
+							<th class="px-3 py-2">Instance</th>
+							<th class="px-3 py-2">Process Manager</th>
+							<th class="px-3 py-2">Client</th>
+							<th class="px-3 py-2">Current State</th>
+							<th class="px-3 py-2">Status</th>
+							<th class="px-3 py-2">Steps</th>
+							<th class="px-3 py-2">Updated</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-border">
+						if len(v.Items) == 0 {
+							<tr><td colspan="7" class="px-4 py-8 text-center text-muted-foreground">No process runs found.</td></tr>
+						}
+						for _, inst := range v.Items {
+							<tr class="hover:bg-muted/30">
+								<td class="px-3 py-2 font-mono text-xs">
+									<a href={ procRunsPath + "/" + inst.ID } class="font-medium text-primary hover:underline">{ inst.ID }</a>
+								</td>
+								<td class="px-3 py-2">
+									@kit.CodeChips(kit.CodeChipsProps{Code: inst.ManagerCode})
+									<span class="ml-1 text-xs text-muted-foreground">v{ fmt.Sprint(inst.ManagerVersion) }</span>
+								</td>
+								<td class="px-3 py-2 font-mono text-xs text-muted-foreground">{ inst.ClientID }</td>
+								<td class="px-3 py-2 font-mono text-xs">{ inst.CurrentState }</td>
+								<td class="px-3 py-2">@kit.Tag(kit.TagProps{Severity: pmStatusSeverity(inst.Status), Label: string(inst.Status)})</td>
+								<td class="px-3 py-2 text-xs text-muted-foreground">{ fmt.Sprint(inst.Transitions) }</td>
+								<td class="px-3 py-2 text-xs text-muted-foreground">{ inst.UpdatedAt.UTC().Format("2006-01-02 15:04:05") }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</div>
+}
+
+templ procRunDetailPage(v procRunDetailView) {
+	<div>
+		<script type="module" src={ uiassets.URL("fc-diagram.js") }></script>
+		@procSubNav("runs")
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+			<div>
+				<h1 class="text-xl font-semibold text-foreground">{ v.Instance.ManagerCode } <span class="text-sm font-normal text-muted-foreground">v{ fmt.Sprint(v.Instance.ManagerVersion) }</span></h1>
+				<p class="mt-1 font-mono text-xs text-muted-foreground">{ v.Instance.ID } · Client { v.Instance.ClientID } · Correlation { v.Instance.CorrelationID }</p>
+			</div>
+			<div class="flex items-center gap-2">
+				@kit.Tag(kit.TagProps{Severity: pmStatusSeverity(v.Instance.Status), Label: string(v.Instance.Status)})
+				if v.CanWrite && !v.Instance.Status.IsTerminal() {
+					<form method="post" action={ procRunsPath + "/" + v.Instance.ID + "/cancel" }>
+						<button type="submit" class="rounded-md border border-destructive px-3 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10">Cancel run</button>
+					</form>
+				}
+			</div>
+		</div>
+
+		<div class="grid gap-4 lg:grid-cols-2">
+			<div class="rounded-lg border border-border bg-card p-4">
+				<h2 class="mb-2 text-sm font-semibold">State Machine (Current: <code class="font-mono">{ v.Instance.CurrentState }</code>)</h2>
+				if v.Mermaid != "" {
+					@kit.Diagram(kit.DiagramProps{Label: "State machine of " + v.Instance.ManagerCode, Bundle: uiassets.URL("mermaid.min.js")}) {
+						{ v.Mermaid }
+					}
+				} else {
+					<p class="text-xs text-muted-foreground">No diagram stored for this version.</p>
+				}
+			</div>
+
+			<div class="space-y-4">
+				<div class="rounded-lg border border-border bg-card p-4">
+					<h2 class="mb-2 text-sm font-semibold">Active Correlated Keys</h2>
+					if len(v.Correlations) == 0 {
+						<p class="text-xs text-muted-foreground">No active keys (released once terminal).</p>
+					} else {
+						<div class="flex flex-wrap gap-1.5">
+							for _, c := range v.Correlations {
+								<span class="inline-flex items-center rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs">{ c.KeyName }={ c.KeyValue }</span>
+							}
+						</div>
+					}
+				</div>
+
+				<div class="rounded-lg border border-border bg-card p-4">
+					<h2 class="mb-2 text-sm font-semibold">Transition Timeline ({ fmt.Sprint(len(v.Transitions)) })</h2>
+					<div class="space-y-2">
+						for _, tr := range v.Transitions {
+							<div class="rounded-md border border-border p-2.5 text-xs">
+								<div class="flex items-center justify-between gap-2">
+									<span class="font-semibold">#{ fmt.Sprint(tr.Seq) } · { string(tr.TriggerKind) } · { tr.Outcome }</span>
+									<span class="text-muted-foreground">{ tr.FinishedAt.UTC().Format("15:04:05") } ({ fmt.Sprint(tr.DurationMs) }ms)</span>
+								</div>
+								<div class="mt-1 font-mono text-muted-foreground">
+									if tr.FromState != nil {
+										{ *tr.FromState } → { tr.ToState }
+									} else {
+										[*] → { tr.ToState }
+									}
+								</div>
+								if tr.TriggerEventID != nil && *tr.TriggerEventID != "" {
+									<div class="mt-1">
+										Event: <a href={ "/ui/events?q=" + *tr.TriggerEventID } class="font-mono text-primary hover:underline">{ *tr.TriggerEventID }</a>
+										if tr.TriggerEventType != nil {
+											<span class="ml-1 text-muted-foreground">({ *tr.TriggerEventType })</span>
+										}
+									</div>
+								}
+								if len(tr.IssuedDispatchJobIDs) > 0 {
+									<div class="mt-1 flex flex-wrap items-center gap-1">
+										<span>Dispatch Jobs:</span>
+										for _, jid := range tr.IssuedDispatchJobIDs {
+											<a href={ "/ui/dispatch-jobs?q=" + jid } class="rounded bg-muted px-1.5 py-0.5 font-mono text-primary hover:underline">{ jid }</a>
+										}
+									</div>
+								}
+							</div>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+}
+
+templ procScenariosPage(v procScenariosView) {
+	<div>
+		@listHeading("Process Scenarios")
+		@procSubNav("scenarios")
+		<div class="fc-card-flush">
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm">
+					<thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+						<tr>
+							<th class="px-3 py-2">Scenario Code</th>
+							<th class="px-3 py-2">Name</th>
+							<th class="px-3 py-2">Default Flow</th>
+							<th class="px-3 py-2">Registered Flows</th>
+							<th class="px-3 py-2">Input Events</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-border">
+						if len(v.Scenarios) == 0 {
+							<tr><td colspan="5" class="px-4 py-8 text-center text-muted-foreground">No process scenarios declared yet.</td></tr>
+						}
+						for _, sc := range v.Scenarios {
+							<tr class="hover:bg-muted/30">
+								<td class="px-3 py-2">@kit.CodeChips(kit.CodeChipsProps{Code: sc.Code})</td>
+								<td class="px-3 py-2 font-medium">{ sc.Name }</td>
+								<td class="px-3 py-2 font-mono text-xs text-muted-foreground">
+									if sc.DefaultManagerCode != nil {
+										{ *sc.DefaultManagerCode }
+									} else {
+										—
+									}
+								</td>
+								<td class="px-3 py-2 text-xs">
+									for _, m := range v.Managers {
+										if m.ScenarioCode != nil && *m.ScenarioCode == sc.Code {
+											<div class="mb-1 flex items-center gap-1.5">
+												<span class="font-mono">{ m.Code }</span>
+												@kit.Tag(kit.TagProps{Severity: kit.TagSecondary, Label: string(m.ExecutorKind)})
+												if m.Availability == pm.AvailabilityClientScoped {
+													@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: "CLIENT"})
+												}
+											</div>
+										}
+									}
+								</td>
+								<td class="px-3 py-2 font-mono text-xs text-muted-foreground">{ strings.Join(sc.InputEventTypes, ", ") }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</div>
+}
