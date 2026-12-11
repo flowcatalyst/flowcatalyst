@@ -47,6 +47,8 @@
     <flowcatalyst-framework.version>0.10.2</flowcatalyst-framework.version>
     <camel.version>4.24.0</camel.version>
     <amqp-client.version>5.38.0</amqp-client.version>
+    <!-- Align every io.netty:netty-* artifact across Vert.x (framework-http), amqp-client, and AWS SDK. -->
+    <netty.version>4.2.21.Final</netty.version>
 
     <!-- build -->
     <errorprone.version>2.53.0</errorprone.version>
@@ -74,6 +76,18 @@
 
   <dependencyManagement>
     <dependencies>
+      <!--
+        Imported first so every Netty module (from Vert.x, amqp-client, and AWS SDK's
+        netty-nio-client) resolves to one aligned version rather than mixing 4.1.x / 4.2.20 / 4.2.21
+        in the shaded runtime jar.
+      -->
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-bom</artifactId>
+        <version>${netty.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
       <!--
         Manages the framework modules and the libraries they are built against (Jackson, Jetty,
         SLF4J, JUnit, AssertJ, Testcontainers).
