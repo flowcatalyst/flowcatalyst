@@ -727,10 +727,7 @@ func (r *Repository) ListInstances(ctx context.Context, f InstanceFilter) ([]Ins
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	offset := f.Offset
-	if offset < 0 {
-		offset = 0
-	}
+	offset := max(f.Offset, 0)
 	args = append(args, limit, offset)
 	q := `SELECT ` + instanceCols + ` FROM pm_instances i` + where +
 		fmt.Sprintf(` ORDER BY i.created_at DESC, i.id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args))

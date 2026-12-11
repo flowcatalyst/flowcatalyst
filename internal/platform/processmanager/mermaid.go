@@ -152,7 +152,7 @@ func GenerateChoreographyMermaid(g Graph, ownerApp string) string {
 
 	events := g.SubscribedEventTypes()
 	for i, ev := range events {
-		appSeg := strings.SplitN(ev, ":", 2)[0]
+		appSeg, _, _ := strings.Cut(ev, ":")
 		srcNode := fmt.Sprintf("src_%d", i)
 		fmt.Fprintf(&b, "    %s[\"%s\"] -->|%s| %s\n",
 			srcNode, sanitizeFlowLabel(appSeg), sanitizeFlowLabel(ev), pmNode)
@@ -160,7 +160,7 @@ func GenerateChoreographyMermaid(g Graph, ownerApp string) string {
 
 	codes := g.AllEmittedDispatchCodes()
 	for i, dc := range codes {
-		tgtLabel := strings.SplitN(dc, ":", 2)[0]
+		tgtLabel, _, _ := strings.Cut(dc, ":")
 		if dt, ok := g.DispatchTargetFor(dc); ok && dt.Connection != "" {
 			tgtLabel = dt.Connection
 		}

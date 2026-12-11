@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -275,12 +276,7 @@ func (m Manager) VisibleToClient(clientID string) bool {
 	if m.Availability == AvailabilityGlobal {
 		return true
 	}
-	for _, cid := range m.ScopedClientIDs {
-		if cid == clientID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(m.ScopedClientIDs, clientID)
 }
 
 // Version is an immutable snapshot of a Process Manager's graph and Mermaid diagram.
@@ -339,15 +335,15 @@ type DrainingCount struct {
 
 // ScenarioCandidatesResponse is returned by GET /api/process-managers/scenarios/{code}/candidates.
 type ScenarioCandidatesResponse struct {
-	Scenario         Scenario        `json:"scenario"`
-	ClientID         string          `json:"clientId"`
-	ActiveManagerID  string          `json:"activeManagerId,omitempty"`
-	ActiveCode       string          `json:"activeManagerCode,omitempty"`
-	IsDefault        bool            `json:"isDefault"`
-	BoundBy          *string         `json:"boundBy,omitempty"`
-	BoundAt          *time.Time      `json:"boundAt,omitempty"`
-	Draining         []DrainingCount `json:"draining"`
-	Candidates       []Candidate     `json:"candidates"`
+	Scenario        Scenario        `json:"scenario"`
+	ClientID        string          `json:"clientId"`
+	ActiveManagerID string          `json:"activeManagerId,omitempty"`
+	ActiveCode      string          `json:"activeManagerCode,omitempty"`
+	IsDefault       bool            `json:"isDefault"`
+	BoundBy         *string         `json:"boundBy,omitempty"`
+	BoundAt         *time.Time      `json:"boundAt,omitempty"`
+	Draining        []DrainingCount `json:"draining"`
+	Candidates      []Candidate     `json:"candidates"`
 }
 
 // Instance is one runtime execution of a Process Manager version for one client.

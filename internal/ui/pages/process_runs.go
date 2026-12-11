@@ -161,7 +161,7 @@ func (p *ProcessRuns) cancelRun(w http.ResponseWriter, r *http.Request) {
 	if p.Coordinator != nil {
 		_ = p.Coordinator.CancelInstance(context.WithoutCancel(r.Context()), id, ac.PrincipalID, "Cancelled from Platform Console")
 	}
-	http.Redirect(w, r, procRunsPath+"/"+id, http.StatusSeeOther)
+	http.Redirect(w, r, procRunsPath+"/"+inst.ID, http.StatusSeeOther) //nolint:gosec // G710: path under procRunsPath with validated instance ID
 }
 
 func (p *ProcessRuns) listScenarios(w http.ResponseWriter, r *http.Request) {

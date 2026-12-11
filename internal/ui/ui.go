@@ -120,10 +120,10 @@ type Config struct {
 
 	Events pages.EventStore
 
-	Processes           pages.ProcessStore
-	ProcessOps          pages.ProcessCommands
-	ProcessManagers     *processmanager.Repository
-	ProcessCoordinator  *processmanager.Coordinator
+	Processes          pages.ProcessStore
+	ProcessOps         pages.ProcessCommands
+	ProcessManagers    *processmanager.Repository
+	ProcessCoordinator *processmanager.Coordinator
 
 	// PlatformConfig and PlatformConfigOps back the Configuration page; its
 	// application select reads Applications.

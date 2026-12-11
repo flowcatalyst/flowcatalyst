@@ -40,7 +40,7 @@ type Graph struct {
 	Availability      Availability         `json:"availability,omitempty"`
 	ClientCodes       []string             `json:"clientCodes,omitempty"`
 	InitialState      string               `json:"initialState"`
-	Limits            GraphLimits          `json:"limits,omitempty"`
+	Limits            GraphLimits          `json:"limits,omitzero"`
 	PurgeWhenFinished bool                 `json:"purgeWhenFinished,omitempty"`
 	Stages            []StageSpec          `json:"stages,omitempty"`
 	States            map[string]StateSpec `json:"states"`
@@ -72,11 +72,11 @@ type StateSpec struct {
 
 // StateTimeoutRef arms a durable timer when entering a state.
 type StateTimeoutRef struct {
-	After    string             `json:"after"` // Go duration string e.g. "4h"
-	To       string             `json:"to"`
-	Label    string             `json:"label,omitempty"`
-	Dispatch []DeclarativeJob   `json:"dispatch,omitempty"`
-	Mode     TriggerMode        `json:"mode,omitempty"` // defaults to DECLARATIVE
+	After    string           `json:"after"` // Go duration string e.g. "4h"
+	To       string           `json:"to"`
+	Label    string           `json:"label,omitempty"`
+	Dispatch []DeclarativeJob `json:"dispatch,omitempty"`
+	Mode     TriggerMode      `json:"mode,omitempty"` // defaults to DECLARATIVE
 }
 
 // CorrelationExtractor extracts one correlation key from an event payload via JSONPath.
@@ -337,11 +337,12 @@ func (g Graph) Validate() error {
 				}
 			default:
 				sp, ok := g.States[f]
-				if !ok {
+				switch {
+				case !ok:
 					errs = append(errs, fmt.Sprintf("%s: from state %q not found", pfx, f))
-				} else if sp.Terminal {
+				case sp.Terminal:
 					errs = append(errs, fmt.Sprintf("%s: terminal state %q cannot handle triggers", pfx, f))
-				} else {
+				default:
 					fromStates = append(fromStates, f)
 				}
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -445,6 +446,8 @@ func (c *Coordinator) handleEventForManager(
 				return nil
 			case UnhandledFail:
 				return fmt.Errorf("process %s instance %s in state %q cannot handle %s", mgr.Code, inst.ID, inst.CurrentState, ev.EventType)
+			case UnhandledIgnore:
+				// Explicitly ignored.
 			}
 		}
 		res.IgnoredCount++
@@ -778,9 +781,7 @@ func (c *Coordinator) applyDecisionTx(
 		if len(inst.Attributes) > 0 {
 			_ = json.Unmarshal(inst.Attributes, &attrs)
 		}
-		for k, v := range dec.Attributes {
-			attrs[k] = v
-		}
+		maps.Copy(attrs, dec.Attributes)
 		if b, err := json.Marshal(attrs); err == nil {
 			inst.Attributes = b
 		}
@@ -1087,9 +1088,7 @@ func evalDeclarative(tr TriggerSpec, evalRoot map[string]any, evObj any) (Decisi
 	if len(t.SetData) > 0 {
 		merged := map[string]any{}
 		if existing, ok := evalRoot["data"].(map[string]any); ok {
-			for k, v := range existing {
-				merged[k] = v
-			}
+			maps.Copy(merged, existing)
 		}
 		for k, v := range t.SetData {
 			merged[k] = RenderTemplate(v, evalRoot)
