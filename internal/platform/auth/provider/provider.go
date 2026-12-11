@@ -558,12 +558,10 @@ func (p *Provider) ValidateOpaqueAccessToken(ctx context.Context, raw string) (*
 		azpPtr = &c
 	}
 	return &authservice.AccessTokenClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    p.cfg.Issuer,
-			Subject:   a.PrincipalID,
-			IssuedAt:  jwt.NewNumericDate(tok.CreatedAt),
-			ExpiresAt: jwt.NewNumericDate(tok.ExpiresAt),
-		},
+		Issuer:          p.cfg.Issuer,
+		Subject:         a.PrincipalID,
+		IssuedAt:        jwt.NewNumericDate(tok.CreatedAt),
+		ExpiresAt:       jwt.NewNumericDate(tok.ExpiresAt),
 		Aud:             p.cfg.Audience,
 		PrincipalType:   a.PrincipalType,
 		Tier:            a.Scope,

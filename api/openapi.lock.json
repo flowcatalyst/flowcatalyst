@@ -11223,6 +11223,12 @@
           "name": {
             "type": "string"
           },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "scope": {
             "type": "string"
           },

@@ -3,7 +3,6 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -35,8 +34,7 @@ import (
 )
 
 func TestFcdevOpaqueBearerEndToEndWithAuthCache(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	pool := testpg.Pool(t)
 	require.NoError(t, seed.NewSeeder(pool).SeedFcdevCLIClient(ctx))
