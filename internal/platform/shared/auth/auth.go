@@ -225,6 +225,9 @@ const (
 	// its applications' overrides; held by the platform administrator roles
 	// only (docs/field-policy-application-overrides.md section 3).
 	permFieldPolicyLock = "platform:iam:field-policy:lock"
+	// permFieldPolicySharedWorkers: enable or disable per-application shared
+	// field worker accounts; held by the platform administrator roles only.
+	permFieldPolicySharedWorkers = "platform:iam:field-policy:shared-workers"
 
 	permUserView        = "platform:iam:user:view"
 	permUserCreate      = "platform:iam:user:create"
@@ -1473,6 +1476,13 @@ func CanManageFieldPolicyOverrides(a *AuthContext, clientID string) error {
 // may act for.
 func CanLockFieldPolicy(a *AuthContext, clientID string) error {
 	return fieldClientGate(a, clientID, permFieldPolicyLock)
+}
+
+// CanManageFieldSharedWorkers authorizes enabling or disabling per-application
+// shared field worker accounts: the dedicated permission (platform
+// administrators only) for a client the caller may act for.
+func CanManageFieldSharedWorkers(a *AuthContext, clientID string) error {
+	return fieldClientGate(a, clientID, permFieldPolicySharedWorkers)
 }
 
 // CanIntrospectFieldTokens authorizes the permission only; the caller then

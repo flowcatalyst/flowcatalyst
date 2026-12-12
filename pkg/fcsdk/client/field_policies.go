@@ -178,3 +178,67 @@ func (r *FieldPoliciesResource) DeletePhotos(ctx context.Context, clientID strin
 	}
 	return &out, nil
 }
+
+// FieldSharedWorkerApp is one application enabled for shared field-worker
+// accounts on a client.
+type FieldSharedWorkerApp struct {
+	ClientID      string `json:"clientId"`
+	ApplicationID string `json:"applicationId"`
+	AppCode       string `json:"appCode"`
+	AppName       string `json:"appName"`
+	DecisionRef   string `json:"decisionRef"`
+	Reason        string `json:"reason,omitempty"`
+	EnabledBy     string `json:"enabledBy"`
+	EnabledAt     string `json:"enabledAt"`
+}
+
+// FieldSharedWorkerAppsResponse — GET /api/field-policies/{clientId}/shared-workers.
+type FieldSharedWorkerAppsResponse struct {
+	Applications []FieldSharedWorkerApp `json:"applications"`
+}
+
+// EnableFieldSharedWorkersRequest — PUT /api/field-policies/{clientId}/applications/{appCode}/shared-workers.
+// DecisionRef (Decision Register reference) and Acknowledged (true) are required.
+type EnableFieldSharedWorkersRequest struct {
+	DecisionRef  string `json:"decisionRef"`
+	Reason       string `json:"reason,omitempty"`
+	Acknowledged bool   `json:"acknowledged"`
+}
+
+// DisableFieldSharedWorkersResponse — DELETE /api/field-policies/{clientId}/applications/{appCode}/shared-workers.
+type DisableFieldSharedWorkersResponse struct {
+	ClientID        string `json:"clientId"`
+	ApplicationID   string `json:"applicationId"`
+	AppCode         string `json:"appCode"`
+	RevokedSessions int64  `json:"revokedSessions"`
+}
+
+// ListSharedWorkerApps — GET /api/field-policies/{clientId}/shared-workers.
+func (r *FieldPoliciesResource) ListSharedWorkerApps(ctx context.Context, clientID string) (*FieldSharedWorkerAppsResponse, error) {
+	var out FieldSharedWorkerAppsResponse
+	if err := r.c.Get(ctx, "/api/field-policies/"+url.PathEscape(clientID)+"/shared-workers", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EnableSharedWorkers — PUT /api/field-policies/{clientId}/applications/{appCode}/shared-workers.
+// Platform administrators only (platform:iam:field-policy:shared-workers).
+func (r *FieldPoliciesResource) EnableSharedWorkers(ctx context.Context, clientID, appCode string, req *EnableFieldSharedWorkersRequest) (*FieldSharedWorkerApp, error) {
+	var out FieldSharedWorkerApp
+	if err := r.c.Put(ctx, "/api/field-policies/"+url.PathEscape(clientID)+"/applications/"+url.PathEscape(appCode)+"/shared-workers", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DisableSharedWorkers — DELETE /api/field-policies/{clientId}/applications/{appCode}/shared-workers.
+// Platform administrators only. Revokes active sessions of shared workers for
+// the application and leaves individual workers untouched.
+func (r *FieldPoliciesResource) DisableSharedWorkers(ctx context.Context, clientID, appCode string) (*DisableFieldSharedWorkersResponse, error) {
+	var out DisableFieldSharedWorkersResponse
+	if err := r.c.Delete(ctx, "/api/field-policies/"+url.PathEscape(clientID)+"/applications/"+url.PathEscape(appCode)+"/shared-workers", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

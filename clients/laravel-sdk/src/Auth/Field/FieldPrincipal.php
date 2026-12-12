@@ -47,6 +47,8 @@ final class FieldPrincipal implements Authenticatable
          * For audit correlation only: it grants nothing on either side.
          */
         public readonly string $linkedPrincipalId = '',
+        /** True for a shared device-pool account (opt-in, no per-person accountability). */
+        public readonly bool $shared = false,
     ) {}
 
     public function getAuthIdentifierName(): string

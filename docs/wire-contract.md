@@ -1827,8 +1827,32 @@ not loosen what is in force for it; a call that would is refused whole (`403 POL
 `details.fields`). For an unknown client and a client its application does not serve, an application is answered
 alike.
 
+**Shared device-pool accounts** (opt-in per `(client, application)`). Disabled everywhere by default; enabling requires a
+platform administrator (`platform:iam:field-policy:shared-workers`, held by `platform:admin`). `GET
+/api/field-policies/{clientId}/shared-workers` lists the client's enabled applications (`{applications: [{clientId,
+applicationId, appCode, appName, decisionRef, reason?, enabledBy, enabledAt}]}`). `PUT
+/api/field-policies/{clientId}/applications/{appCode}/shared-workers {decisionRef, reason?, acknowledged: true}` enables
+shared accounts for that `(client, application)` (requires non-blank `decisionRef` for the Decision Register,
+`acknowledged: true`, and the application enabled for the client, else `422` / `409 APPLICATION_NOT_ENABLED`) and records
+an audit log entry plus `platform:iam:field-policy:shared-workers-enabled`. `DELETE
+/api/field-policies/{clientId}/applications/{appCode}/shared-workers` disables it, revokes every active session held by
+shared workers for that application (`SHARED_WORKERS_DISABLED`, leaving individual workers untouched), answers
+`{clientId, applicationId, appCode, revokedSessions}`, and emits `platform:iam:field-policy:shared-workers-disabled`.
+Workers created with `isShared: true` on `POST /api/field-workers` (immutable once created; `GET /api/field-workers`
+accepts `isShared=true|false`) must name at least one enabled application (`409 SHARED_WORKERS_NOT_ENABLED` otherwise),
+cannot set `canImpersonate` or `isTest` (`400 SHARED_WORKER_FORBIDDEN`), cannot be linked to a platform user (`422
+INVALID_LINK`), cannot receive console sign-in codes (`400 SHARED_WORKER_FORBIDDEN`), and store their PIN with
+`pinChangeRequired: false` (including after `pin-reset`). On `/field/*`, a shared worker requires an **enrolled device**
+(unenrolled sign-ins are refused with anti-oracle `401 INVALID_CREDENTIALS`, logged as `SHARED_REQUIRES_ENROLLED_DEVICE`),
+requires a PIN (no badge-only sign-in), cannot change its own PIN (`403 SHARED_WORKER_PIN_IMMUTABLE`), cannot register an
+unlock key (`unlockKeys.allowed: false`), cannot set or remove its own photo (`canSetOwnPhoto: false`), cannot be the
+target of supervisor `act-as`, has a **24-hour** absolute session cap (overriding the 12h shared-device cap; idle timeout
+follows the effective policy), and mints JWTs carrying `"shared": true` (also surfaced on introspection as `shared` and in
+`api/field-fixtures/cases.json` as `valid_shared`). Disabling or deleting the application for the client automatically
+removes the shared-worker opt-in row.
+
 **Introspection.** `POST /api/field-tokens/introspect {token}` answers `{active, sub?, clientId?,
-workerCode?, deviceId?, appCode?, amr?, authTime?, exp?, act?: {sub, typ}, test?, linkedPrincipalId?}` (`deviceId` is absent
+workerCode?, deviceId?, appCode?, amr?, authTime?, exp?, act?: {sub, typ}, test?, shared?, linkedPrincipalId?}` (`deviceId` is absent
 for a token on an unenrolled key; `act` when someone is signed in as the worker; `linkedPrincipalId` is the token's
 `linked_principal_id` claim, absent when the worker was not linked when the token was minted). A token that fails any check, belongs to
 a client or application the caller cannot reach, or is unknown answers `{"active": false}`, never

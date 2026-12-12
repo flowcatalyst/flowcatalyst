@@ -10,6 +10,7 @@ admin	DELETE /api/dispatch-pools/{id}	deleteDispatchPool
 admin	DELETE /api/email-domain-mappings/{id}	deleteEmailDomainMapping
 admin	DELETE /api/event-types/{id}	deleteEventType
 admin	DELETE /api/field-policies/{clientId}/applications/{appCode}	deleteFieldPolicyOverride
+admin	DELETE /api/field-policies/{clientId}/applications/{appCode}/shared-workers	disableFieldSharedWorkers
 admin	DELETE /api/field-policies/{clientId}/photos	deleteClientFieldWorkerPhotos
 admin	DELETE /api/field-workers/{id}	deleteFieldWorker
 admin	DELETE /api/field-workers/{id}/apps/{appCode}	revokeFieldWorkerApp
@@ -101,6 +102,7 @@ admin	GET /api/field-devices/{id}	getFieldDevice
 admin	GET /api/field-policies/{clientId}	getFieldPolicy
 admin	GET /api/field-policies/{clientId}/applications	listFieldPolicyOverrides
 admin	GET /api/field-policies/{clientId}/applications/{appCode}	getFieldPolicyOverride
+admin	GET /api/field-policies/{clientId}/shared-workers	listFieldSharedWorkerApps
 admin	GET /api/field-workers	listFieldWorkers
 admin	GET /api/field-workers/{id}	getFieldWorker
 admin	GET /api/field-workers/{id}/badges	listFieldWorkerBadges
@@ -324,6 +326,7 @@ admin	PUT /api/dispatch-pools/{id}	updateDispatchPool
 admin	PUT /api/email-domain-mappings/{id}	updateEmailDomainMapping
 admin	PUT /api/event-types/{id}	updateEventType
 admin	PUT /api/field-policies/{clientId}	putFieldPolicy
+admin	PUT /api/field-policies/{clientId}/applications/{appCode}/shared-workers	enableFieldSharedWorkers
 admin	PUT /api/field-policies/{clientId}/locks	putFieldPolicyLocks
 admin	PUT /api/field-workers/{id}	updateFieldWorker
 admin	PUT /api/field-workers/{id}/link	linkFieldWorker

@@ -142,6 +142,9 @@ type FieldPrincipal struct {
 	Actor *FieldActor
 	// Test marks a test identity.
 	Test bool
+	// Shared marks a shared device-pool worker (an opt-in, multi-device
+	// account with no per-person accountability).
+	Shared bool
 	// LinkedPrincipalID is the platform user the worker is linked to ("" when
 	// not linked). For audit correlation only: it grants nothing on either side.
 	LinkedPrincipalID string
@@ -236,6 +239,7 @@ type fieldClaims struct {
 		Name string `json:"name"`
 	} `json:"act"`
 	Test              bool   `json:"test"`
+	Shared            bool   `json:"shared"`
 	LinkedPrincipalID string `json:"linked_principal_id"`
 }
 
@@ -338,7 +342,7 @@ func (v *FieldTokenVerifier) Verify(ctx context.Context, authorizationHeader, dp
 		WorkerID: c.Sub, ClientID: c.ClientID, ClientIdentifier: c.ClientIdentifier, WorkerCode: c.WorkerCode,
 		Name: c.Name, AppCode: string(c.Aud), DeviceID: c.DeviceID, DeviceMode: c.DeviceMode, SessionID: c.SID,
 		AMR: c.AMR, AuthTime: time.Unix(c.AuthTime, 0).UTC(), ExpiresAt: time.Unix(c.Exp, 0).UTC(),
-		JKT: proof.jkt, TokenID: c.Jti, Test: c.Test, LinkedPrincipalID: c.LinkedPrincipalID,
+		JKT: proof.jkt, TokenID: c.Jti, Test: c.Test, Shared: c.Shared, LinkedPrincipalID: c.LinkedPrincipalID,
 	}
 	if c.Act != nil && c.Act.Sub != "" {
 		p.Actor = &FieldActor{ID: c.Act.Sub, Type: c.Act.Typ, Name: c.Act.Name}

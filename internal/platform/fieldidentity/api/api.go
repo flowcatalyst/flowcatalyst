@@ -149,6 +149,9 @@ func Register(api huma.API, s *State) {
 	apiroute.Patch(p, "patchFieldPolicyOverride", "/api/field-policies/{clientId}/applications/{appCode}", "Set or clear members of an application's override of a client's field policy", http.StatusOK, s.patchPolicyApplication)
 	apiroute.Delete(p, "deleteFieldPolicyOverride", "/api/field-policies/{clientId}/applications/{appCode}", "Clear an application's override of a client's field policy (every member follows the client)", http.StatusOK, s.deletePolicyApplication)
 	apiroute.Put(p, "putFieldPolicyLocks", "/api/field-policies/{clientId}/locks", "Set the members of a client's field policy its applications may not override (platform administrators only)", http.StatusOK, s.putPolicyLocks)
+	apiroute.Get(p, "listFieldSharedWorkerApps", "/api/field-policies/{clientId}/shared-workers", "List applications where shared field worker accounts are enabled for a client", s.listSharedWorkerApps)
+	apiroute.Put(p, "enableFieldSharedWorkers", "/api/field-policies/{clientId}/applications/{appCode}/shared-workers", "Enable shared (non-individual) field worker accounts for one application of a client (platform administrators only; requires Decision Register reference and acknowledgement)", http.StatusOK, s.enableSharedWorkers)
+	apiroute.Delete(p, "disableFieldSharedWorkers", "/api/field-policies/{clientId}/applications/{appCode}/shared-workers", "Disable shared field worker accounts for one application of a client and revoke their active sessions (platform administrators only)", http.StatusOK, s.disableSharedWorkers)
 
 	t := apiroute.New(api, tokensTag)
 	apiroute.Post(t, "introspectFieldToken", "/api/field-tokens/introspect", "Online check that a field access token is still usable", http.StatusOK, s.introspect)
@@ -261,9 +264,11 @@ type FieldWorkerResponse struct {
 	HasPin            bool `json:"hasPin"`
 	PinChangeRequired bool `json:"pinChangeRequired"`
 	// CanImpersonate lets the worker act as other workers of the client
-	// (supervisor act-as). IsTest marks a test identity.
+	// (supervisor act-as). IsTest marks a test identity. IsShared marks a
+	// shared (non-individual) device account.
 	CanImpersonate bool `json:"canImpersonate"`
 	IsTest         bool `json:"isTest"`
+	IsShared       bool `json:"isShared"`
 	// LinkedPrincipal is the platform user the worker is linked to, null when
 	// none. A link whose user was deleted keeps its id with an empty name and
 	// email (no foreign key).
@@ -338,7 +343,7 @@ func workerResponse(i *fieldidentity.Identity, idx appIndex, now time.Time, badg
 	r := FieldWorkerResponse{
 		ID: i.ID, ClientID: i.ClientID, WorkerCode: i.WorkerCode, Name: i.Name, Email: i.Email, Phone: i.Phone,
 		Status: string(i.Status), HasPin: i.HasPIN(), PinChangeRequired: i.PINChangeRequired,
-		CanImpersonate: i.CanImpersonate, IsTest: i.IsTest, LinkedPrincipal: linkedRef(i, links), Badge: badgeRef(badge),
+		CanImpersonate: i.CanImpersonate, IsTest: i.IsTest, IsShared: i.IsShared, LinkedPrincipal: linkedRef(i, links), Badge: badgeRef(badge),
 		Photo:  photoRef(i, photos),
 		Locked: i.IsLocked(now), HardLocked: i.HardLocked, LockedUntil: opt(i.LockedUntil),
 		FailedSinceSuccess: i.FailedSinceSuccess, LastLoginAt: opt(i.LastLoginAt),
@@ -411,10 +416,11 @@ type EnsureFieldWorkerRequest struct {
 	// client's PIN policy and is stored with pinChangeRequired. Ignored for an
 	// existing worker. Omit it and the worker cannot sign in until a PIN reset.
 	Pin *string `json:"pin,omitempty"`
-	// CanImpersonate (needs platform:iam:field-worker:impersonate) and IsTest
-	// apply to a NEW worker only.
+	// CanImpersonate (needs platform:iam:field-worker:impersonate), IsTest and
+	// IsShared apply to a NEW worker only.
 	CanImpersonate *bool `json:"canImpersonate,omitempty" doc:"New worker only; needs the impersonate permission"`
 	IsTest         *bool `json:"isTest,omitempty" doc:"New worker only: a test identity"`
+	IsShared       *bool `json:"isShared,omitempty" doc:"New worker only: a shared (non-individual) device account; requires shared accounts enabled for every listed application"`
 }
 
 type ensureOutput struct {
@@ -444,6 +450,9 @@ func (s *State) ensureWorker(ctx context.Context, in *apicommon.In[EnsureFieldWo
 	}
 	if in.Body.IsTest != nil {
 		cmd.IsTest = *in.Body.IsTest
+	}
+	if in.Body.IsShared != nil {
+		cmd.IsShared = *in.Body.IsShared
 	}
 	if in.Body.CanImpersonate != nil && *in.Body.CanImpersonate {
 		// Granting the power to act as others is the impersonate permission's
@@ -501,6 +510,7 @@ type listWorkersInput struct {
 	AppCode           string `query:"appCode" doc:"Only workers granted this application"`
 	Status            string `query:"status" enum:"ACTIVE,DISABLED" doc:"Only workers in this state"`
 	IsTest            string `query:"isTest" enum:"true,false" doc:"Only test identities (true) or only real workers (false)"`
+	IsShared          string `query:"isShared" enum:"true,false" doc:"Only shared device accounts (true) or only individual workers (false)"`
 	LinkedPrincipalID string `query:"linkedPrincipalId" doc:"Only the worker linked to this platform user"`
 	Page              int    `query:"page" doc:"0-based page index (default 0)"`
 	PageSize          int    `query:"pageSize" doc:"Page size (default 100, max 1000)"`
@@ -520,6 +530,10 @@ func (s *State) listWorkers(ctx context.Context, in *listWorkersInput) (*apicomm
 	if in.IsTest != "" {
 		v := in.IsTest == "true"
 		f.IsTest = &v
+	}
+	if in.IsShared != "" {
+		v := in.IsShared == "true"
+		f.IsShared = &v
 	}
 	if code := strings.TrimSpace(in.AppCode); code != "" {
 		app, err := s.Ops.Apps.FindByCode(ctx, code)
@@ -1266,6 +1280,8 @@ type FieldTokenIntrospectResponse struct {
 	Act *FieldTokenActor `json:"act,omitempty"`
 	// Test is true for a test identity.
 	Test bool `json:"test,omitempty"`
+	// Shared is true for a shared (non-individual) device account.
+	Shared bool `json:"shared,omitempty"`
 	// LinkedPrincipalID is the platform user the worker is linked to, when
 	// linked. Audit correlation only: it grants nothing.
 	LinkedPrincipalID string `json:"linkedPrincipalId,omitempty"`
@@ -1316,7 +1332,7 @@ func (s *State) introspect(ctx context.Context, in *apicommon.In[FieldTokenIntro
 	out := FieldTokenIntrospectResponse{
 		Active: true, Sub: claims.Subject, ClientID: claims.ClientID, WorkerCode: claims.WorkerCode,
 		DeviceID: claims.DeviceID, AppCode: claims.AppCode, Amr: claims.AMR, AuthTime: &authTime, Exp: &exp,
-		Test: claims.Test, LinkedPrincipalID: claims.LinkedPrincipalID,
+		Test: claims.Test, Shared: claims.Shared, LinkedPrincipalID: claims.LinkedPrincipalID,
 	}
 	if claims.ActorSub != "" {
 		out.Act = &FieldTokenActor{Sub: claims.ActorSub, Typ: claims.ActorType}

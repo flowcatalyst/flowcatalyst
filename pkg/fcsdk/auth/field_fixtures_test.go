@@ -49,6 +49,7 @@ type fixturePrincipal struct {
 		Name string `json:"name"`
 	} `json:"actor"`
 	Test              bool   `json:"test"`
+	Shared            bool   `json:"shared"`
 	LinkedPrincipalID string `json:"linkedPrincipalId"`
 }
 
@@ -99,6 +100,7 @@ func TestFieldFixtures(t *testing.T) {
 					assert.Equal(t, want.DeviceMode, p.DeviceMode)
 					assert.Equal(t, want.AMR, p.AMR)
 					assert.Equal(t, want.Test, p.Test)
+					assert.Equal(t, want.Shared, p.Shared)
 					assert.Equal(t, want.LinkedPrincipalID, p.LinkedPrincipalID)
 					if want.Actor == nil {
 						assert.Nil(t, p.Actor)

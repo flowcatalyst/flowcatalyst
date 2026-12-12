@@ -320,7 +320,7 @@ func tokenClaims(c *authservice.FieldAccessTokenClaims) *fieldidentity.TokenClai
 	out := &fieldidentity.TokenClaims{
 		Subject: c.Subject, ClientID: c.ClientID, WorkerCode: c.WorkerCode, DeviceID: c.DeviceID,
 		AppCode: c.Aud, SessionID: c.SessionID, AMR: c.AMR, AuthTime: time.Unix(c.AuthTime, 0).UTC(),
-		PINChangeRequired: c.PCR, JKT: c.Cnf.JKT, DeviceMode: c.DeviceMode, Test: c.Test,
+		PINChangeRequired: c.PCR, JKT: c.Cnf.JKT, DeviceMode: c.DeviceMode, Test: c.Test, Shared: c.Shared,
 		LinkedPrincipalID: c.LinkedPrincipalID,
 	}
 	if c.Act != nil {
@@ -526,9 +526,9 @@ type unlockKeysRef struct {
 
 // unlockKeysFor is the session's unlockKeysRef under pol on dev (nil for an
 // unenrolled key) at now.
-func unlockKeysFor(pol fieldidentity.Policy, dev *fieldidentity.Device, sess *fieldidentity.Session, now time.Time) unlockKeysRef {
+func unlockKeysFor(pol fieldidentity.Policy, dev *fieldidentity.Device, sess *fieldidentity.Session, shared bool, now time.Time) unlockKeysRef {
 	var out unlockKeysRef
-	if !pol.UnlockKeysEnabled || dev == nil || dev.Status != fieldidentity.DeviceActive ||
+	if shared || !pol.UnlockKeysEnabled || dev == nil || dev.Status != fieldidentity.DeviceActive ||
 		dev.Mode != fieldidentity.ModePersonal || sess.DeviceID != dev.ID || sess.Impersonated() {
 		return out
 	}
@@ -584,7 +584,7 @@ func (s *State) issue(c *call, ident *fieldidentity.Identity, cl *client.Client,
 		WorkerCode: ident.WorkerCode, Name: ident.Name, AppCode: app.Code,
 		DeviceMode: fieldidentity.DeviceModeUnenrolled, SessionID: sess.FamilyID,
 		AMR: sess.AMR, AuthTime: sess.AuthTime, JKT: sess.JKT, PINChangeRequired: sess.PINChangeRequired,
-		Test: ident.IsTest, LinkedPrincipalID: ident.LinkedPrincipalID,
+		Test: ident.IsTest, Shared: ident.IsShared, LinkedPrincipalID: ident.LinkedPrincipalID,
 	}
 	if sess.DeviceID != "" && c.device != nil {
 		subject.DeviceID, subject.DeviceMode = c.device.ID, string(c.device.Mode)
@@ -610,7 +610,7 @@ func (s *State) issue(c *call, ident *fieldidentity.Identity, cl *client.Client,
 		IdleExpiresAt:     jsontime.New(sess.IdleExpiresAt),
 		Worker:            worker,
 		PINChangeRequired: sess.PINChangeRequired,
-		UnlockKeys:        unlockKeysFor(pol, c.device, sess, time.Now()),
+		UnlockKeys:        unlockKeysFor(pol, c.device, sess, ident.IsShared, time.Now()),
 	})
 }
 

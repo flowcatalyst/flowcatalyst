@@ -71,6 +71,9 @@ const (
 	// ReasonUnlockKeyRevoked ends the sessions an unlock key started when an
 	// administrator, the policy or the attestation status list revokes the key.
 	ReasonUnlockKeyRevoked = "UNLOCK_KEY_REVOKED"
+	// ReasonSharedDisabled ends the sessions of shared field worker accounts
+	// when a platform administrator disables shared accounts for the application.
+	ReasonSharedDisabled = "SHARED_WORKERS_DISABLED"
 )
 
 // Actor types of an impersonated session (field_sessions.actor_type).
@@ -140,8 +143,12 @@ type Identity struct {
 
 	// CanImpersonate lets the worker act as other workers of the client
 	// (supervisor act-as). IsTest marks a test identity (docs/field-worker-sign-in-options-spec.md §4).
+	// IsShared marks a shared (non-individual) device account, set at creation
+	// only when a platform administrator has enabled shared accounts for the
+	// worker's application(s).
 	CanImpersonate bool `json:"canImpersonate"`
 	IsTest         bool `json:"isTest"`
+	IsShared       bool `json:"isShared"`
 
 	// LinkedPrincipalID is the platform user this worker is the same person as
 	// ("" = none). Audit correlation only: it grants nothing on either side
@@ -416,6 +423,22 @@ type Policy struct {
 // policy column).
 const SharedShiftMaxSecs = 43200
 
+// SharedWorkerMaxSecs is the 24-hour absolute session cap of a shared field
+// worker account on an enrolled device.
+const SharedWorkerMaxSecs = 86400
+
+// SharedWorkerApp records a platform administrator's per-(client, application)
+// opt-in allowing shared (non-individual) field worker accounts, together with
+// the required Decision Register reference and audit metadata.
+type SharedWorkerApp struct {
+	ClientID      string    `json:"clientId"`
+	ApplicationID string    `json:"applicationId"`
+	DecisionRef   string    `json:"decisionRef"`
+	Reason        string    `json:"reason,omitempty"`
+	EnabledBy     string    `json:"enabledBy"`
+	EnabledAt     time.Time `json:"enabledAt"`
+}
+
 // SessionLimits returns the idle and absolute limits of a new session. A
 // session on an unenrolled key (enrolled false, mode ignored) gets
 // unenrolled_idle_secs and the SHARED absolute limit; a device session gets
@@ -429,6 +452,17 @@ func (p Policy) SessionLimits(mode Mode, enrolled bool) (idle, absolute time.Dur
 	default:
 		return time.Duration(p.PersonalIdleSecs) * time.Second, time.Duration(p.ShiftMaxSecs) * time.Second
 	}
+}
+
+// SessionLimitsFor returns the idle and absolute limits of a new session,
+// applying the 24-hour absolute cap for shared field worker accounts on
+// enrolled devices.
+func (p Policy) SessionLimitsFor(mode Mode, enrolled, shared bool) (idle, absolute time.Duration) {
+	idle, absolute = p.SessionLimits(mode, enrolled)
+	if shared && enrolled {
+		absolute = SharedWorkerMaxSecs * time.Second
+	}
+	return idle, absolute
 }
 
 // DefaultPolicy returns the defaults applied when a client has no policy row.

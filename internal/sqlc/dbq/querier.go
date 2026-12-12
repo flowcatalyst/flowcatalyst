@@ -276,12 +276,23 @@ type Querier interface {
 	// attestation).
 	FieldSessionEndForClientUnlockKeys(ctx context.Context, arg FieldSessionEndForClientUnlockKeysParams) ([]string, error)
 	FieldSessionEndForUnlockKeys(ctx context.Context, arg FieldSessionEndForUnlockKeysParams) ([]string, error)
+	// Ends live sessions of shared workers of client_id in application_id.
+	FieldSessionEndSharedForApp(ctx context.Context, arg FieldSessionEndSharedForAppParams) (int64, error)
 	// Ends the live sessions an unlock key of the client signed in to the given
 	// applications (an application whose unlock keys are now off).
 	FieldSessionEndUnlockKeysOfApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOfApplicationsParams) ([]string, error)
 	// Ends the live sessions an unlock key of the client signed in to any
 	// application but the given ones (the applications that keep unlock keys on).
 	FieldSessionEndUnlockKeysOutsideApplications(ctx context.Context, arg FieldSessionEndUnlockKeysOutsideApplicationsParams) ([]string, error)
+	FieldSharedWorkerAppDelete(ctx context.Context, arg FieldSharedWorkerAppDeleteParams) (int64, error)
+	FieldSharedWorkerAppDeleteByApplication(ctx context.Context, applicationID string) error
+	FieldSharedWorkerAppDeleteForApplicationAndClient(ctx context.Context, arg FieldSharedWorkerAppDeleteForApplicationAndClientParams) error
+	// Per-application shared field worker opt-in (migration 192).
+	FieldSharedWorkerAppGet(ctx context.Context, arg FieldSharedWorkerAppGetParams) (FieldSharedWorkerApp, error)
+	FieldSharedWorkerAppListByClient(ctx context.Context, clientID string) ([]FieldSharedWorkerApp, error)
+	FieldSharedWorkerAppUpsert(ctx context.Context, arg FieldSharedWorkerAppUpsertParams) error
+	// Every shared worker of a client (for lock_order.go rule 2 before revoking sessions).
+	FieldSharedWorkersOfClient(ctx context.Context, clientID string) ([]string, error)
 	// The worker a console sign-in code names, read without a lock so the
 	// redemption can lock the worker before it consumes the code (lock_order.go).
 	FieldSignInCodeWorker(ctx context.Context, codeHash string) ([]string, error)

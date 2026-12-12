@@ -134,37 +134,39 @@ const (
 	flashPortalAppGranted      = "portal-app-granted"
 	flashPortalAccessRevoked   = "portal-access-revoked"
 
-	flashFieldWorkerCreated    = "field-worker-created"
-	flashFieldWorkerGenerated  = "field-worker-generated"
-	flashFieldWorkerEnsured    = "field-worker-ensured"
-	flashFieldWorkerSuspended  = "field-worker-suspended"
-	flashFieldWorkerActivated  = "field-worker-activated"
-	flashFieldWorkerUnlocked   = "field-worker-unlocked"
-	flashFieldWorkerDeleted    = "field-worker-deleted"
-	flashFieldWorkerPinReset   = "field-worker-pin-reset"
-	flashFieldWorkerAppGranted = "field-worker-app-granted"
-	flashFieldWorkerAppRevoked = "field-worker-app-revoked"
-	flashFieldWorkerUpdated    = "field-worker-updated"
-	flashFieldBadgeIssued      = "field-badge-issued"
-	flashFieldBadgesIssued     = "field-badges-issued"
-	flashFieldBadgeRevoked     = "field-badge-revoked"
-	flashFieldUnlockKeyRevoked = "field-unlock-key-revoked"
-	flashFieldUnlockKeyEnded   = "field-unlock-key-sessions-ended"
-	flashFieldWorkerLinked     = "field-worker-linked"
-	flashFieldWorkerUnlinked   = "field-worker-unlinked"
-	flashFieldWorkerPhotoSet   = "field-worker-photo-set"
-	flashFieldWorkerPhotoGone  = "field-worker-photo-removed"
-	flashFieldPhotosSaved      = "field-photos-saved"
-	flashFieldPhotosDeleted    = "field-photos-deleted"
-	flashFieldSignInCode       = "field-sign-in-code-created"
-	flashFieldDeviceSuspended  = "field-device-suspended"
-	flashFieldDeviceActivated  = "field-device-activated"
-	flashFieldDeviceRevoked    = "field-device-revoked"
-	flashFieldPolicySaved      = "field-policy-saved"
-	flashFieldOverrideSaved    = "field-policy-override-saved"
-	flashFieldOverrideCleared  = "field-policy-override-cleared"
-	flashFieldLocksSaved       = "field-policy-locks-saved"
-	flashFieldCodeCreated      = "field-code-created"
+	flashFieldWorkerCreated         = "field-worker-created"
+	flashFieldWorkerGenerated       = "field-worker-generated"
+	flashFieldWorkerEnsured         = "field-worker-ensured"
+	flashFieldWorkerSuspended       = "field-worker-suspended"
+	flashFieldWorkerActivated       = "field-worker-activated"
+	flashFieldWorkerUnlocked        = "field-worker-unlocked"
+	flashFieldWorkerDeleted         = "field-worker-deleted"
+	flashFieldWorkerPinReset        = "field-worker-pin-reset"
+	flashFieldWorkerAppGranted      = "field-worker-app-granted"
+	flashFieldWorkerAppRevoked      = "field-worker-app-revoked"
+	flashFieldWorkerUpdated         = "field-worker-updated"
+	flashFieldBadgeIssued           = "field-badge-issued"
+	flashFieldBadgesIssued          = "field-badges-issued"
+	flashFieldBadgeRevoked          = "field-badge-revoked"
+	flashFieldUnlockKeyRevoked      = "field-unlock-key-revoked"
+	flashFieldUnlockKeyEnded        = "field-unlock-key-sessions-ended"
+	flashFieldWorkerLinked          = "field-worker-linked"
+	flashFieldWorkerUnlinked        = "field-worker-unlinked"
+	flashFieldWorkerPhotoSet        = "field-worker-photo-set"
+	flashFieldWorkerPhotoGone       = "field-worker-photo-removed"
+	flashFieldPhotosSaved           = "field-photos-saved"
+	flashFieldPhotosDeleted         = "field-photos-deleted"
+	flashFieldSignInCode            = "field-sign-in-code-created"
+	flashFieldDeviceSuspended       = "field-device-suspended"
+	flashFieldDeviceActivated       = "field-device-activated"
+	flashFieldDeviceRevoked         = "field-device-revoked"
+	flashFieldPolicySaved           = "field-policy-saved"
+	flashFieldOverrideSaved         = "field-policy-override-saved"
+	flashFieldSharedWorkersEnabled  = "field-policy-shared-workers-enabled"
+	flashFieldSharedWorkersDisabled = "field-policy-shared-workers-disabled"
+	flashFieldOverrideCleared       = "field-policy-override-cleared"
+	flashFieldLocksSaved            = "field-policy-locks-saved"
+	flashFieldCodeCreated           = "field-code-created"
 
 	flashIdpCreated = "identity-provider-created"
 	flashIdpUpdated = "identity-provider-updated"
@@ -398,37 +400,39 @@ var FlashMessages = map[string]kit.FlashMessageProps{
 	// Field-worker identity pages. A Datastar answer names the worker or
 	// device; a flash key after a native post carries no request text. No
 	// message ever carries a PIN or an enrolment code.
-	flashFieldWorkerCreated:    success("Field worker created"),
-	flashFieldWorkerGenerated:  success("Field worker created with a generated code"),
-	flashFieldWorkerEnsured:    success("Field worker already existed; applications granted"),
-	flashFieldWorkerSuspended:  success("Field worker suspended"),
-	flashFieldWorkerActivated:  success("Field worker activated"),
-	flashFieldWorkerUnlocked:   success("Field worker unlocked"),
-	flashFieldWorkerDeleted:    success("Field worker deleted"),
-	flashFieldWorkerPinReset:   success("PIN reset"),
-	flashFieldWorkerAppGranted: success("Application access granted"),
-	flashFieldWorkerAppRevoked: success("Application access removed"),
-	flashFieldWorkerUpdated:    success("Field worker updated"),
-	flashFieldBadgeIssued:      success("Badge issued"),
-	flashFieldBadgesIssued:     success("Badges issued"),
-	flashFieldBadgeRevoked:     success("Badge revoked"),
-	flashFieldUnlockKeyRevoked: success("Unlock key revoked"),
-	flashFieldUnlockKeyEnded:   success("Unlock key sessions ended"),
-	flashFieldWorkerLinked:     success("Platform user linked"),
-	flashFieldWorkerUnlinked:   success("Platform user unlinked"),
-	flashFieldWorkerPhotoSet:   success("Photo saved"),
-	flashFieldWorkerPhotoGone:  success("Photo removed"),
-	flashFieldPhotosSaved:      success("Photo settings saved"),
-	flashFieldPhotosDeleted:    success("Photos deleted"),
-	flashFieldSignInCode:       success("Sign-in code created"),
-	flashFieldDeviceSuspended:  success("Field device suspended"),
-	flashFieldDeviceActivated:  success("Field device activated"),
-	flashFieldDeviceRevoked:    success("Field device revoked"),
-	flashFieldPolicySaved:      success("Field policy saved"),
-	flashFieldOverrideSaved:    success("Application override saved"),
-	flashFieldOverrideCleared:  success("Application override cleared"),
-	flashFieldLocksSaved:       success("Overrides locked"),
-	flashFieldCodeCreated:      success("Enrolment code created"),
+	flashFieldWorkerCreated:         success("Field worker created"),
+	flashFieldWorkerGenerated:       success("Field worker created with a generated code"),
+	flashFieldWorkerEnsured:         success("Field worker already existed; applications granted"),
+	flashFieldWorkerSuspended:       success("Field worker suspended"),
+	flashFieldWorkerActivated:       success("Field worker activated"),
+	flashFieldWorkerUnlocked:        success("Field worker unlocked"),
+	flashFieldWorkerDeleted:         success("Field worker deleted"),
+	flashFieldWorkerPinReset:        success("PIN reset"),
+	flashFieldWorkerAppGranted:      success("Application access granted"),
+	flashFieldWorkerAppRevoked:      success("Application access removed"),
+	flashFieldWorkerUpdated:         success("Field worker updated"),
+	flashFieldBadgeIssued:           success("Badge issued"),
+	flashFieldBadgesIssued:          success("Badges issued"),
+	flashFieldBadgeRevoked:          success("Badge revoked"),
+	flashFieldUnlockKeyRevoked:      success("Unlock key revoked"),
+	flashFieldUnlockKeyEnded:        success("Unlock key sessions ended"),
+	flashFieldWorkerLinked:          success("Platform user linked"),
+	flashFieldWorkerUnlinked:        success("Platform user unlinked"),
+	flashFieldWorkerPhotoSet:        success("Photo saved"),
+	flashFieldWorkerPhotoGone:       success("Photo removed"),
+	flashFieldPhotosSaved:           success("Photo settings saved"),
+	flashFieldPhotosDeleted:         success("Photos deleted"),
+	flashFieldSignInCode:            success("Sign-in code created"),
+	flashFieldDeviceSuspended:       success("Field device suspended"),
+	flashFieldDeviceActivated:       success("Field device activated"),
+	flashFieldDeviceRevoked:         success("Field device revoked"),
+	flashFieldPolicySaved:           success("Field policy saved"),
+	flashFieldOverrideSaved:         success("Application override saved"),
+	flashFieldSharedWorkersEnabled:  success("Shared device accounts enabled for application (audited)"),
+	flashFieldSharedWorkersDisabled: success("Shared device accounts disabled and active sessions ended"),
+	flashFieldOverrideCleared:       success("Application override cleared"),
+	flashFieldLocksSaved:            success("Overrides locked"),
+	flashFieldCodeCreated:           success("Enrolment code created"),
 
 	// The SPA's identity provider and email domain toasts name the record; a
 	// Datastar answer does too, a flash key after a native post carries no

@@ -56,6 +56,7 @@ describe("shared conformance fixtures (api/field-fixtures)", () => {
 				amr: string[];
 				actor?: { id: string; type: string; name: string };
 				test: boolean;
+				shared?: boolean;
 				linkedPrincipalId: string;
 			};
 		}[];
@@ -99,6 +100,7 @@ describe("shared conformance fixtures (api/field-fixtures)", () => {
 				assert.equal(p.deviceMode, want.deviceMode);
 				assert.deepEqual(p.amr, want.amr);
 				assert.equal(p.test, want.test);
+				assert.equal(p.shared, want.shared ?? false);
 				assert.equal(p.linkedPrincipalId, want.linkedPrincipalId);
 				assert.deepEqual(p.actor, want.actor ?? null);
 			});

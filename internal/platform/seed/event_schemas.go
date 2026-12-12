@@ -630,9 +630,9 @@ func platformEventSchemas() map[string]json.RawMessage {
 	worker := func(extra ...prop) json.RawMessage {
 		return obj(append([]prop{reqStr("workerId"), reqStr("clientId"), reqStr("workerCode")}, extra...)...)
 	}
-	m["platform:iam:field-worker:created"] = worker(reqStr("name"), optStrArray("applicationIds"), reqBool("isTest"))
-	m["platform:iam:field-worker:ensured"] = worker(optStrArray("applicationIds"), reqBool("isTest"))
-	m["platform:iam:field-worker:updated"] = worker(reqStr("name"), reqBool("isTest"), reqBool("canImpersonate"))
+	m["platform:iam:field-worker:created"] = worker(reqStr("name"), optStrArray("applicationIds"), reqBool("isTest"), reqBool("isShared"))
+	m["platform:iam:field-worker:ensured"] = worker(optStrArray("applicationIds"), reqBool("isTest"), reqBool("isShared"))
+	m["platform:iam:field-worker:updated"] = worker(reqStr("name"), reqBool("isTest"), reqBool("canImpersonate"), reqBool("isShared"))
 	m["platform:iam:field-worker:deleted"] = worker()
 	m["platform:iam:field-worker:suspended"] = worker()
 	m["platform:iam:field-worker:activated"] = worker()
@@ -699,6 +699,13 @@ func platformEventSchemas() map[string]json.RawMessage {
 		reqStrArray("set"), reqStrArray("cleared"),
 	)
 	m["platform:iam:field-policy:locks-changed"] = obj(reqStr("clientId"), reqStrArray("lockedMembers"))
+	m["platform:iam:field-policy:shared-workers-enabled"] = obj(
+		reqStr("clientId"), reqStr("applicationId"), reqStr("appCode"),
+		reqStr("decisionRef"), optStr("reason"),
+	)
+	m["platform:iam:field-policy:shared-workers-disabled"] = obj(
+		reqStr("clientId"), reqStr("applicationId"), reqStr("appCode"), reqU32("revokedSessions"),
+	)
 	m["platform:iam:field-unlock-key:registered"] = obj(
 		reqStr("unlockKeyId"), reqStr("workerId"), reqStr("clientId"), reqStr("workerCode"), reqStr("deviceId"),
 		optStr("replacedUnlockKeyId"), reqEnum("attestationVerdict", "NONE", "MALFORMED", "UNTRUSTED", "TRUSTED"),

@@ -220,6 +220,11 @@ func removeEntitlement(ctx context.Context, q *dbq.Queries, clientID, applicatio
 	}); err != nil {
 		return err
 	}
+	if err := q.FieldSharedWorkerAppDeleteForApplicationAndClient(ctx, dbq.FieldSharedWorkerAppDeleteForApplicationAndClientParams{
+		ApplicationID: applicationID, ClientID: clientID,
+	}); err != nil {
+		return err
+	}
 	cid := ids.ClientID(clientID) //idconv:ok the id read from the offboarding row
 	if _, err := q.ClientOffboardingRemoveEntitlement(ctx, dbq.ClientOffboardingRemoveEntitlementParams{
 		ApplicationID: ids.ApplicationID(applicationID), ClientID: cid, //idconv:ok the id read from the offboarding row

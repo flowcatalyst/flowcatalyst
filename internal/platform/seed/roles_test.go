@@ -422,3 +422,18 @@ func TestResourcesSyncPermission(t *testing.T) {
 	}
 	t.Fatal("application-service role not found")
 }
+
+// Shared field-worker opt-in is platform-administrator only: held by
+// platform:admin (and platform:super-admin via wildcard), never by client or
+// field-administrator roles.
+func TestFieldPolicySharedWorkersIsPlatformAdminOnly(t *testing.T) {
+	holders := map[string]bool{}
+	for _, r := range PlatformRoles() {
+		if slices.Contains(r.Permissions, permFieldPolicySharedWorkers) {
+			holders[r.Name] = true
+		}
+	}
+	if !holders["platform:admin"] || len(holders) != 1 {
+		t.Errorf("%s is held by %v, want platform:admin only", permFieldPolicySharedWorkers, holders)
+	}
+}

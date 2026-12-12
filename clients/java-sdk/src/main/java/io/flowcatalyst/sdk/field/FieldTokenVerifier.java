@@ -353,6 +353,7 @@ public final class FieldTokenVerifier {
                 ? new FieldActor(text(act, "sub"), text(act, "typ"), text(act, "name"))
                 : null;
         boolean test = claims.path("test").isBoolean() && claims.path("test").asBoolean();
+        boolean shared = claims.path("shared").isBoolean() && claims.path("shared").asBoolean();
         return new FieldVerification.Valid(new FieldPrincipal(
                 text(claims, "sub"),
                 text(claims, "client_id"),
@@ -370,7 +371,8 @@ public final class FieldTokenVerifier {
                 text(claims, "jti"),
                 actor,
                 test,
-                text(claims, "linked_principal_id")));
+                text(claims, "linked_principal_id"),
+                shared));
     }
 
     private static FieldVerification invalid(String reason, String detail) {

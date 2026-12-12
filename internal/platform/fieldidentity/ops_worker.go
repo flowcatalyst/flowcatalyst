@@ -33,10 +33,13 @@ type EnsureWorkerCommand struct {
 	// PIN is a supervisor-entered PIN for a NEW worker; it must pass the
 	// client's policy and is stored with pinChangeRequired.
 	PIN string `json:"-"`
-	// CanImpersonate and IsTest apply to a NEW worker only (an existing worker
-	// keeps every field).
+	// CanImpersonate, IsTest and IsShared apply to a NEW worker only (an
+	// existing worker keeps every field). IsShared marks a shared (non-individual)
+	// device account and requires at least one application with shared accounts
+	// enabled for the client.
 	CanImpersonate bool `json:"canImpersonate,omitempty"`
 	IsTest         bool `json:"isTest,omitempty"`
+	IsShared       bool `json:"isShared,omitempty"`
 }
 
 // CodeWorkerCodesExhausted is the error code of a creation without a code that
@@ -99,6 +102,17 @@ func (o *Ops) ensureWorker() usecaseop.Operation[EnsureWorkerCommand, Event] {
 			if !validPhone(cmd.Phone) {
 				return usecase.Validation("PHONE_INVALID", "phone is not a valid phone number")
 			}
+			if cmd.IsShared {
+				if cmd.CanImpersonate {
+					return usecase.Validation(CodeSharedWorkerForbidden, "a shared field worker account cannot be a supervisor")
+				}
+				if cmd.IsTest {
+					return usecase.Validation(CodeSharedWorkerForbidden, "a shared field worker account cannot also be a test identity")
+				}
+				if len(cmd.AppCodes) == 0 {
+					return usecase.Validation("APP_CODES_REQUIRED", "a shared field worker account must name at least one application")
+				}
+			}
 			return nil
 		},
 		Authorize: func(ctx context.Context, cmd EnsureWorkerCommand) error {
@@ -129,12 +143,40 @@ func (o *Ops) ensureWorker() usecaseop.Operation[EnsureWorkerCommand, Event] {
 				return nil, repoErr("find_field_worker", err)
 			}
 			if existing != nil {
+				if cmd.IsShared && !existing.IsShared {
+					return nil, usecase.Conflict(CodeSharedWorkerForbidden, "an existing individual field worker cannot be converted into a shared account")
+				}
+				if existing.IsShared {
+					for _, a := range apps {
+						ok, err := o.SharedWorkerAllowed(ctx, existing.ClientID, a.ID)
+						if err != nil {
+							return nil, repoErr("check_shared_workers", err)
+						}
+						if !ok {
+							return nil, usecase.Conflict(CodeSharedWorkersNotEnabled, "shared field worker accounts are not enabled for application: "+a.Code)
+						}
+					}
+				}
 				granted := grantAll(existing, apps)
-				data := workerData(existing, map[string]any{"isTest": existing.IsTest})
+				data := workerData(existing, map[string]any{"isTest": existing.IsTest, "isShared": existing.IsShared})
 				if len(granted) > 0 {
 					data["applicationIds"] = granted
 				}
 				return usecaseop.Save(existing, o.R.Identities, NewEvent(ec, WorkerEnsuredType, "field-worker", existing.ID, data)), nil
+			}
+			if cmd.IsShared {
+				if len(apps) == 0 {
+					return nil, usecase.Validation("APP_CODES_REQUIRED", "a shared field worker account must name at least one application")
+				}
+				for _, a := range apps {
+					ok, err := o.SharedWorkerAllowed(ctx, cmd.ClientID, a.ID)
+					if err != nil {
+						return nil, repoErr("check_shared_workers", err)
+					}
+					if !ok {
+						return nil, usecase.Conflict(CodeSharedWorkersNotEnabled, "shared field worker accounts are not enabled for application: "+a.Code)
+					}
+				}
 			}
 
 			pol, err := o.R.Policies.Effective(ctx, cmd.ClientID)
@@ -153,7 +195,7 @@ func (o *Ops) ensureWorker() usecaseop.Operation[EnsureWorkerCommand, Event] {
 			}
 			ident.Email = strings.TrimSpace(cmd.Email)
 			ident.Phone = strings.TrimSpace(cmd.Phone)
-			ident.CanImpersonate, ident.IsTest = cmd.CanImpersonate, cmd.IsTest
+			ident.CanImpersonate, ident.IsTest, ident.IsShared = cmd.CanImpersonate, cmd.IsTest, cmd.IsShared
 			if cmd.PIN != "" {
 				if !o.Hasher.Configured() {
 					return nil, unconfigured()
@@ -165,10 +207,10 @@ func (o *Ops) ensureWorker() usecaseop.Operation[EnsureWorkerCommand, Event] {
 				if err != nil {
 					return nil, unconfigured()
 				}
-				ident.SetPIN(hash, true)
+				ident.SetPIN(hash, !ident.IsShared)
 			}
 			granted := grantAll(ident, apps)
-			data := workerData(ident, map[string]any{"name": ident.Name, "isTest": ident.IsTest})
+			data := workerData(ident, map[string]any{"name": ident.Name, "isTest": ident.IsTest, "isShared": ident.IsShared})
 			if len(granted) > 0 {
 				data["applicationIds"] = granted
 			}
@@ -263,6 +305,9 @@ func (o *Ops) UpdateWorker() usecaseop.TxOperation[UpdateWorkerCommand, Event] {
 				ident.Phone = strings.TrimSpace(*cmd.Phone)
 			}
 			if cmd.IsTest != nil && *cmd.IsTest != ident.IsTest {
+				if ident.IsShared && *cmd.IsTest {
+					return Event{}, usecase.Conflict(CodeSharedWorkerForbidden, "a shared field worker account cannot be marked as a test identity")
+				}
 				if *cmd.IsTest {
 					// Marking a real worker as a test identity would let a
 					// manage-only caller mint a sign-in code under the looser
@@ -283,13 +328,16 @@ func (o *Ops) UpdateWorker() usecaseop.TxOperation[UpdateWorkerCommand, Event] {
 				ident.IsTest = *cmd.IsTest
 			}
 			if cmd.CanImpersonate != nil {
+				if ident.IsShared && *cmd.CanImpersonate {
+					return Event{}, usecase.Conflict(CodeSharedWorkerForbidden, "a shared field worker account cannot be a supervisor")
+				}
 				if ident.CanImpersonate && !*cmd.CanImpersonate {
 					ident.RevokeActorSessions(ReasonActorSuspended)
 				}
 				ident.CanImpersonate = *cmd.CanImpersonate
 			}
 			ev := NewEvent(ec, WorkerUpdatedType, "field-worker", ident.ID, workerData(ident, map[string]any{
-				"name": ident.Name, "isTest": ident.IsTest, "canImpersonate": ident.CanImpersonate,
+				"name": ident.Name, "isTest": ident.IsTest, "canImpersonate": ident.CanImpersonate, "isShared": ident.IsShared,
 			}))
 			return usecase.Into(usecasepgx.CommitScoped(ctx, s, ident, o.R.Identities, ev, cmd))
 		},
@@ -400,10 +448,11 @@ func (o *Ops) ResetWorkerPin() usecaseop.TxOperation[ResetPinCommand, ResetPinRe
 			if err != nil {
 				return zero, err
 			}
-			ident.SetPIN(hash, true)
+			changeRequired := !ident.IsShared
+			ident.SetPIN(hash, changeRequired)
 			ident.RevokeSessions(ReasonPinChanged, "")
 			ev := NewEvent(ec, WorkerPinResetType, "field-worker", ident.ID,
-				workerData(ident, map[string]any{"pinChangeRequired": true}))
+				workerData(ident, map[string]any{"pinChangeRequired": changeRequired}))
 			if _, err := usecase.Into(usecasepgx.CommitScoped(ctx, s, ident, o.R.Identities, ev, cmd)); err != nil {
 				return zero, err
 			}
@@ -418,7 +467,7 @@ func (o *Ops) ResetWorkerPin() usecaseop.TxOperation[ResetPinCommand, ResetPinRe
 			}, cmd); err != nil {
 				return zero, err
 			}
-			return ResetPinResult{WorkerID: ident.ID, ClientID: ident.ClientID, TemporaryPIN: temporary, PinChangeRequired: true}, nil
+			return ResetPinResult{WorkerID: ident.ID, ClientID: ident.ClientID, TemporaryPIN: temporary, PinChangeRequired: changeRequired}, nil
 		},
 	}
 }

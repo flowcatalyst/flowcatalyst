@@ -359,6 +359,10 @@ const (
 	// its applications' overrides (docs/field-policy-application-overrides.md
 	// section 3): platform administrators only.
 	permFieldPolicyLock = "platform:iam:field-policy:lock"
+	// permFieldPolicySharedWorkers enables or disables shared (non-individual)
+	// field worker accounts for a client's application: platform administrators
+	// only.
+	permFieldPolicySharedWorkers = "platform:iam:field-policy:shared-workers"
 )
 
 // Application-service permissions — scoped to a single application via SDK.

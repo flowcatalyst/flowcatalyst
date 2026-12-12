@@ -55,6 +55,11 @@ const (
 	// (docs/field-policy-application-overrides.md section 6).
 	PolicyOverriddenType   = "platform:iam:field-policy:application-overridden"
 	PolicyLocksChangedType = "platform:iam:field-policy:locks-changed"
+	// PolicySharedWorkersEnabledType and PolicySharedWorkersDisabledType record
+	// a platform administrator enabling or disabling shared field worker
+	// accounts for a client's application.
+	PolicySharedWorkersEnabledType  = "platform:iam:field-policy:shared-workers-enabled"
+	PolicySharedWorkersDisabledType = "platform:iam:field-policy:shared-workers-disabled"
 
 	// EventSource identifies the field-identity plane.
 	EventSource = "platform:field"

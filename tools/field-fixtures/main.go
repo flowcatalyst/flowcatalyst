@@ -222,7 +222,9 @@ type tokenOpts struct {
 	amr        []string      // default ["pin"]
 	act        *fixtureActor // the act claim of an impersonated token
 	test       bool          // the test claim
+	shared     bool          // the shared claim
 	linked     string        // the linked_principal_id claim
+	deviceMode string        // optional device_mode override (default PERSONAL)
 }
 
 func accessToken(signer *rsa.PrivateKey, o tokenOpts) string {
@@ -239,6 +241,8 @@ func accessToken(signer *rsa.PrivateKey, o tokenOpts) string {
 	if o.unenrolled {
 		delete(claims, "device_id")
 		claims["device_mode"] = "UNENROLLED"
+	} else if o.deviceMode != "" {
+		claims["device_mode"] = o.deviceMode
 	}
 	if o.amr != nil {
 		claims["amr"] = o.amr
@@ -248,6 +252,9 @@ func accessToken(signer *rsa.PrivateKey, o tokenOpts) string {
 	}
 	if o.test {
 		claims["test"] = true
+	}
+	if o.shared {
+		claims["shared"] = true
 	}
 	if o.linked != "" {
 		claims["linked_principal_id"] = o.linked
@@ -298,6 +305,7 @@ type fixturePrincipal struct {
 	AMR        []string      `json:"amr"`
 	Actor      *fixtureActor `json:"actor,omitempty"`
 	Test       bool          `json:"test"`
+	Shared     bool          `json:"shared,omitempty"`
 	// LinkedPrincipalID is the linked_principal_id claim, "" when absent.
 	LinkedPrincipalID string `json:"linkedPrincipalId"`
 }
@@ -401,6 +409,9 @@ func generate() map[string][]byte {
 		// A session signed in again with an unlock key (docs/field-unlock-keys-spec.md).
 		withPrincipal(mk("valid_unlocked", "valid", with(func(o *tokenOpts) { o.amr = []string{"hwk", "uv"} }), device, proofOpts{}, nil),
 			fixturePrincipal{DeviceID: "fwd_0FIXTUREDEVICE", DeviceMode: "PERSONAL", AMR: []string{"hwk", "uv"}}),
+		// A shared (non-individual) device account on an enrolled SHARED device.
+		withPrincipal(mk("valid_shared", "valid", with(func(o *tokenOpts) { o.shared = true; o.deviceMode = "SHARED" }), device, proofOpts{}, nil),
+			fixturePrincipal{DeviceID: "fwd_0FIXTUREDEVICE", DeviceMode: "SHARED", AMR: []string{"pin"}, Shared: true}),
 	)
 	// The query-string case: same token and proof, URL carries a query.
 	for i := range cases {

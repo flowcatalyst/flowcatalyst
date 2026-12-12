@@ -50,6 +50,24 @@ func (f *fakeField) SetPolicyLocks(_ context.Context, cmd fieldidentity.SetPolic
 	return f.record(line)
 }
 
+func (f *fakeField) SharedWorkerApps(_ context.Context, clientID string) ([]fieldidentity.SharedWorkerApp, error) {
+	var out []fieldidentity.SharedWorkerApp
+	for _, s := range f.sharedApps {
+		if s.ClientID == clientID {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeField) EnableSharedWorkers(_ context.Context, cmd fieldidentity.EnableSharedWorkersCommand) error {
+	return f.record("enable-shared " + cmd.ClientID + " " + cmd.ApplicationID + " ref=" + cmd.DecisionRef)
+}
+
+func (f *fakeField) DisableSharedWorkers(_ context.Context, cmd fieldidentity.DisableSharedWorkersCommand) (int64, error) {
+	return 0, f.record("disable-shared " + cmd.ClientID + " " + cmd.ApplicationID)
+}
+
 func withOverride(f *fakeField) *fakeField {
 	f.overrides = []fieldidentity.PolicyOverride{{
 		ClientID: "clt_acme", ApplicationID: string(f.apps[0].ID), Values: map[fieldidentity.PolicyMember]any{

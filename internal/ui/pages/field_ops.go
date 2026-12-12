@@ -26,6 +26,9 @@ type FieldStore interface {
 	// PolicyOverrides are the applications' overrides of the client's policy
 	// (docs/field-policy-application-overrides.md).
 	PolicyOverrides(ctx context.Context, clientID string) ([]fieldidentity.PolicyOverride, error)
+	// SharedWorkerApps are the applications where shared field worker accounts
+	// are enabled for the client.
+	SharedWorkerApps(ctx context.Context, clientID string) ([]fieldidentity.SharedWorkerApp, error)
 	// ApplicationServes reports whether the application is active and enabled
 	// for the client (its override applies only then).
 	ApplicationServes(ctx context.Context, clientID, applicationID string) (bool, error)
@@ -95,6 +98,11 @@ func (r FieldReader) ActiveSessions(ctx context.Context, deviceIDs []string) (ma
 // PolicyOverrides are the applications' overrides of the client's policy.
 func (r FieldReader) PolicyOverrides(ctx context.Context, clientID string) ([]fieldidentity.PolicyOverride, error) {
 	return r.Repos.Policies.Overrides(ctx, clientID)
+}
+
+// SharedWorkerApps are the applications with shared field worker accounts enabled.
+func (r FieldReader) SharedWorkerApps(ctx context.Context, clientID string) ([]fieldidentity.SharedWorkerApp, error) {
+	return r.Repos.Policies.SharedWorkerApps(ctx, clientID)
 }
 
 // ApplicationServes reports whether the application is active and enabled for
@@ -187,6 +195,8 @@ type FieldCommands interface {
 	PutPolicy(ctx context.Context, cmd fieldidentity.PutPolicyCommand) error
 	PatchPolicyOverride(ctx context.Context, cmd fieldidentity.PatchPolicyOverrideCommand) error
 	SetPolicyLocks(ctx context.Context, cmd fieldidentity.SetPolicyLocksCommand) error
+	EnableSharedWorkers(ctx context.Context, cmd fieldidentity.EnableSharedWorkersCommand) error
+	DisableSharedWorkers(ctx context.Context, cmd fieldidentity.DisableSharedWorkersCommand) (int64, error)
 	// LockingRevokesKeys reports whether the locks would revoke every unlock
 	// key of the client (the page asks first).
 	LockingRevokesKeys(ctx context.Context, clientID string, locked []fieldidentity.PolicyMember) (bool, error)
@@ -309,6 +319,18 @@ func (o FieldOps) LockingRevokesKeys(ctx context.Context, clientID string, locke
 func (o FieldOps) SetPolicyLocks(ctx context.Context, cmd fieldidentity.SetPolicyLocksCommand) error {
 	_, err := usecaseop.RunTx(ctx, o.UoW, o.Ops.SetPolicyLocks(), cmd, auth.NewExecutionContext(ctx))
 	return err
+}
+
+// EnableSharedWorkers runs EnableFieldSharedWorkers.
+func (o FieldOps) EnableSharedWorkers(ctx context.Context, cmd fieldidentity.EnableSharedWorkersCommand) error {
+	_, err := usecaseop.RunTx(ctx, o.UoW, o.Ops.EnableSharedWorkers(), cmd, auth.NewExecutionContext(ctx))
+	return err
+}
+
+// DisableSharedWorkers runs DisableFieldSharedWorkers, returning how many
+// active shared sessions were ended.
+func (o FieldOps) DisableSharedWorkers(ctx context.Context, cmd fieldidentity.DisableSharedWorkersCommand) (int64, error) {
+	return usecaseop.RunTx(ctx, o.UoW, o.Ops.DisableSharedWorkers(), cmd, auth.NewExecutionContext(ctx))
 }
 
 func (o FieldOps) PutPolicy(ctx context.Context, cmd fieldidentity.PutPolicyCommand) error {

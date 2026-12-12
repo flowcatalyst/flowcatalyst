@@ -84,6 +84,9 @@ func (o *Ops) CreateSignInCode() usecaseop.TxOperation[CreateSignInCodeCommand, 
 			if ident.Status != StatusActive {
 				return zero, usecase.Conflict(CodeWorkerUnavailable, "the worker is not active")
 			}
+			if ident.IsShared {
+				return zero, usecase.Conflict(CodeSharedWorkerForbidden, "sign-in codes cannot be created for a shared field worker account")
+			}
 			if !ident.HasApp(apps[0].ID) {
 				return zero, usecase.Conflict(CodeNoAppAccess, "the worker is not granted that application")
 			}
@@ -327,7 +330,7 @@ func NewSession(now time.Time, ident *Identity, appID string, dev *Device, jkt, 
 	if dev != nil {
 		mode, deviceID = dev.Mode, dev.ID
 	}
-	idle, absolute := pol.SessionLimits(mode, dev != nil)
+	idle, absolute := pol.SessionLimitsFor(mode, dev != nil, ident.IsShared)
 	id := NewSessionID()
 	return &Session{
 		ID: id, FamilyID: id, IdentityID: ident.ID, DeviceID: deviceID, ApplicationID: appID,

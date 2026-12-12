@@ -25,6 +25,8 @@ type TokenClaims struct {
 	ActorName string
 	// Test is the test claim.
 	Test bool
+	// Shared is the shared claim (shared device account).
+	Shared bool
 	// LinkedPrincipalID is the linked_principal_id claim.
 	LinkedPrincipalID string
 	Expires           time.Time
@@ -69,9 +71,10 @@ func (o *Ops) TokenUsable(ctx context.Context, c *TokenClaims, now time.Time) (b
 		return false, err
 	}
 	// A token on an unenrolled key carries no device_id: there is no device row
-	// to check, the session row above is its liveness.
+	// to check, the session row above is its liveness. Shared accounts require
+	// an enrolled device.
 	if c.DeviceID == "" {
-		return true, nil
+		return !ident.IsShared, nil
 	}
 	dev, err := o.R.Devices.FindByID(ctx, c.DeviceID)
 	if err != nil || dev == nil || dev.Status != DeviceActive {

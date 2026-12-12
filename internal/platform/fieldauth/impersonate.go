@@ -264,6 +264,8 @@ func (s *State) actAs(c *call) {
 		reason = "TARGET_INACTIVE"
 	case target.CanImpersonate:
 		reason = "TARGET_IS_SUPERVISOR"
+	case target.IsShared:
+		reason = "TARGET_IS_SHARED"
 	case app == nil || !app.Active:
 		reason = "APP_UNAVAILABLE"
 	case !target.HasApp(string(app.ID)):

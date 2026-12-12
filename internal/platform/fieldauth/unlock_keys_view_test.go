@@ -24,33 +24,36 @@ func TestUnlockKeysFor(t *testing.T) {
 	}
 	secs := func(n int64) *int64 { return &n }
 	cases := map[string]struct {
-		pol  fieldidentity.Policy
-		dev  *fieldidentity.Device
-		sess *fieldidentity.Session
-		want unlockKeysRef
+		pol    fieldidentity.Policy
+		dev    *fieldidentity.Device
+		sess   *fieldidentity.Session
+		shared bool
+		want   unlockKeysRef
 	}{
-		"off":               {fieldidentity.Policy{}, personal, pinSession("fdv_p", 0), unlockKeysRef{}},
-		"on, fresh PIN":     {on, personal, pinSession("fdv_p", time.Minute), unlockKeysRef{Allowed: true, RegisterExpiresIn: secs(540)}},
-		"REQUIRED":          {required, personal, pinSession("fdv_p", 0), unlockKeysRef{Allowed: true, AttestationRequired: true, RegisterExpiresIn: secs(600)}},
-		"window passed":     {on, personal, pinSession("fdv_p", 10*time.Minute), unlockKeysRef{Allowed: true}},
-		"unenrolled":        {required, nil, pinSession("", 0), unlockKeysRef{}},
-		"shared":            {required, shared, pinSession("fdv_s", 0), unlockKeysRef{}},
-		"suspended device":  {on, suspended, pinSession("fdv_p", 0), unlockKeysRef{}},
-		"session elsewhere": {on, personal, pinSession("fdv_other", 0), unlockKeysRef{}},
+		"off":               {fieldidentity.Policy{}, personal, pinSession("fdv_p", 0), false, unlockKeysRef{}},
+		"on, fresh PIN":     {on, personal, pinSession("fdv_p", time.Minute), false, unlockKeysRef{Allowed: true, RegisterExpiresIn: secs(540)}},
+		"REQUIRED":          {required, personal, pinSession("fdv_p", 0), false, unlockKeysRef{Allowed: true, AttestationRequired: true, RegisterExpiresIn: secs(600)}},
+		"window passed":     {on, personal, pinSession("fdv_p", 10*time.Minute), false, unlockKeysRef{Allowed: true}},
+		"unenrolled":        {required, nil, pinSession("", 0), false, unlockKeysRef{}},
+		"shared device":     {required, shared, pinSession("fdv_s", 0), false, unlockKeysRef{}},
+		"shared worker":     {required, personal, pinSession("fdv_p", 0), true, unlockKeysRef{}},
+		"suspended device":  {on, suspended, pinSession("fdv_p", 0), false, unlockKeysRef{}},
+		"session elsewhere": {on, personal, pinSession("fdv_other", 0), false, unlockKeysRef{}},
 		"act-as": {on, personal, &fieldidentity.Session{
 			DeviceID: "fdv_p", AMR: []string{"pin", "imp"}, AuthTime: now,
 			ActorType: fieldidentity.ActorFieldWorker, ActorID: "fwu_sup",
-		}, unlockKeysRef{}},
+		}, false, unlockKeysRef{}},
 		"unlock session": {
 			on, personal, &fieldidentity.Session{DeviceID: "fdv_p", AMR: []string{"hwk", "uv"}, AuthTime: now},
+			false,
 			unlockKeysRef{Allowed: true},
 		},
 		"PIN change pending": {on, personal, &fieldidentity.Session{
 			DeviceID: "fdv_p", AMR: []string{"pin"}, AuthTime: now,
 			PINChangeRequired: true,
-		}, unlockKeysRef{Allowed: true}},
+		}, false, unlockKeysRef{Allowed: true}},
 	}
 	for name, tc := range cases {
-		assert.Equal(t, tc.want, unlockKeysFor(tc.pol, tc.dev, tc.sess, now), name)
+		assert.Equal(t, tc.want, unlockKeysFor(tc.pol, tc.dev, tc.sess, tc.shared, now), name)
 	}
 }

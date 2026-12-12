@@ -112,6 +112,33 @@ the worker is signed in again, without the PIN. The PIN is never stored, on the 
 Sessions signed in this way say so in the token (`amr` `hwk`, `uv`). The protocol is in
 `docs/field-unlock-keys-spec.md` and `docs/wire-contract.md`, "Unlock keys".
 
+## Shared device-pool accounts (ill-advised opt-in)
+
+By default every field worker represents one real person. In rare cases where a client insists on signing a pool of
+enrolled handhelds into a single shared account via PIN (for example, shared gate or yard tablets), a **platform
+administrator** (`platform:iam:field-policy:shared-workers`) may explicitly opt a specific `(client, application)` pair
+into shared field-worker accounts under **Field Policy → Shared device accounts**.
+
+- **High risk — document in the Decision Register.** Shared accounts remove per-person accountability: every action
+  taken on every signed-in handheld is attributed to the shared worker code (only `device_id` distinguishes devices).
+  Enabling requires a non-empty **Decision Register reference** (`decisionRef`) and explicit risk acknowledgement, and
+  both the opt-in and every session/event are recorded in the platform audit log.
+- **Scoped per client and application.** Client administrators and application service accounts cannot enable or modify
+  the setting. Turning it off immediately revokes all active shared-worker sessions for that application without
+  affecting individual workers.
+- **Guardrails on shared workers:**
+  - **Enrolled devices only** — unenrolled devices are always refused, even if the client or application allows
+    unenrolled sign-ins for regular workers.
+  - **PIN required, admin-managed** — badge-only sign-in is refused, the PIN is stored with `pinChangeRequired: false`
+    so devices do not force rotation on first sign-in, and devices cannot change the shared PIN themselves (admins rotate
+    it via PIN reset).
+  - **24-hour absolute session cap** — shared workers on enrolled devices receive up to a 24-hour absolute session
+    lifetime (idle timeout follows the effective device-mode policy).
+  - **Restricted features** — shared workers cannot register biometric unlock keys, cannot set their own photo, cannot
+    impersonate or be impersonated, cannot be marked as test identities, and cannot be linked to a platform user.
+  - **Marked in tokens** — access tokens carry `"shared": true` (`FieldPrincipal.Shared` / `shared`) so application
+    backends can identify shared-account activity in their own audit trails.
+
 ## Where the code lives
 
 `internal/platform/fieldidentity` (the worker code generator is `workercode.go`, the creation is

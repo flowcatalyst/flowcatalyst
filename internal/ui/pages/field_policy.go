@@ -88,6 +88,8 @@ func (h *FieldPolicy) Mount(r chi.Router) {
 	r.With(parseForm).Post("/field-policy/overrides", h.saveOverride)
 	r.With(parseForm).Post("/field-policy/overrides/clear", h.clearOverride)
 	r.With(parseForm).Post("/field-policy/locks", h.saveLocks)
+	r.With(parseForm).Post("/field-policy/shared-workers/enable", h.enableSharedWorkers)
+	r.With(parseForm).Post("/field-policy/shared-workers/disable", h.disableSharedWorkers)
 	r.With(parseForm).Post("/field-policy/photos/delete", h.deletePhotos)
 }
 
@@ -162,6 +164,8 @@ type fieldPolicyView struct {
 	AttestBlocked            bool
 	// Overrides are the applications' overrides and the client's locks.
 	Overrides policyOverridesView
+	// Shared is the per-application shared device accounts exception section.
+	Shared policySharedWorkersView
 	// PhotosShown is true when photos are on platform-wide (the photo settings
 	// are drawn); PhotosOn and OwnPhoto are the client's two settings as saved.
 	PhotosShown, PhotosOn, OwnPhoto bool
@@ -222,6 +226,9 @@ func (h *FieldPolicy) read(ctx context.Context, ac *auth.AuthContext, requested 
 	nv.AttestNote, nv.AttestWarn = h.Attestation.note(time.Now().UTC())
 	nv.AttestBlocked = !h.Attestation.RootsConfigured
 	if nv.Overrides, err = h.readOverrides(ctx, ac, p); err != nil {
+		return fieldPolicyView{}, err
+	}
+	if nv.Shared, err = h.readSharedWorkers(ctx, ac, clientID); err != nil {
 		return fieldPolicyView{}, err
 	}
 	return nv, nil

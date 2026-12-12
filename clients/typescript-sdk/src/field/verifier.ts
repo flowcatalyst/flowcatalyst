@@ -153,6 +153,8 @@ export interface FieldPrincipal {
 	actor: FieldActor | null;
 	/** True for a test identity. */
 	test: boolean;
+	/** True for a shared device-pool account (opt-in, no per-person accountability). */
+	shared: boolean;
 	/**
 	 * The platform user the worker is linked to; empty string when not linked.
 	 * For audit correlation only: it grants nothing on either side.
@@ -385,6 +387,7 @@ export class FieldTokenVerifier {
 			tokenId: claims.jti ?? "",
 			actor,
 			test: claims["test"] === true,
+			shared: claims["shared"] === true,
 			linkedPrincipalId: str("linked_principal_id"),
 		};
 	}

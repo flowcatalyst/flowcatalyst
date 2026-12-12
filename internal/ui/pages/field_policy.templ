@@ -112,6 +112,7 @@ templ fieldPolicyBody(v fieldPolicyView) {
 				}
 			</form>
 			@fieldPolicyOverrides(v)
+			@fieldPolicySharedWorkers(v)
 			@fieldPolicyPhotos(v)
 		}
 	</div>
@@ -312,4 +313,98 @@ templ fieldPolicyOverrides(v fieldPolicyView) {
 			</p>
 		}
 	</div>
+}
+
+// fieldPolicySharedWorkers renders the platform-admin-only, per-application
+// shared device accounts exception with loud warnings, Decision Register
+// documentation requirement, and audit trail notice.
+templ fieldPolicySharedWorkers(v fieldPolicyView) {
+	if v.Shared.CanManage || len(v.Shared.Rows) > 0 {
+		<div class="mt-4" style="max-width:44rem">
+			@kit.FormSection(kit.FormSectionProps{Title: "Shared device accounts (ill-advised)"}) {
+				<div class="flex flex-col gap-4">
+					@kit.Alert(kit.AlertProps{
+						Variant:     kit.AlertDestructive,
+						Icon:        "triangle-alert",
+						Title:       "Ill-advised security exception — Decision Register & audit trail required",
+						Description: "Allowing shared (non-individual) field worker accounts removes individual user accountability: every action on every handheld signed in with that PIN appears under one shared identity, and a leaked PIN or wrong-PIN lockout affects every device using it. Before enabling this for any application, you MUST document and obtain sign-off in the Decision Register. Enabling, disabling, and every sign-in are permanently recorded in the platform audit trail. Shared accounts work on enrolled devices only, use a fixed administrator-managed PIN, and are capped at 24-hour sessions.",
+					})
+					if v.Shared.Error != "" {
+						@kit.Alert(kit.AlertProps{Variant: kit.AlertDestructive, Icon: "circle-alert", Description: v.Shared.Error})
+					}
+					if len(v.Shared.Rows) == 0 {
+						<p class="m-0 text-sm text-muted-foreground">Disabled for every application of { v.ClientName } (recommended default).</p>
+					} else {
+						for _, row := range v.Shared.Rows {
+							<div class="rounded-md border border-destructive/40 bg-destructive/5 p-3">
+								<div class="mb-2 flex items-center gap-2">
+									@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "SHARED ACCOUNTS ACTIVE"})
+									<strong>{ row.AppName }</strong>
+									<code>{ row.AppCode }</code>
+								</div>
+								<div class="fc-detail-grid">
+									@kit.DetailField(kit.DetailFieldProps{Label: "Decision Register reference"}) {
+										<code>{ row.DecisionRef }</code>
+									}
+									if row.Reason != "" {
+										@kit.DetailField(kit.DetailFieldProps{Label: "Notes", Value: row.Reason})
+									}
+									@kit.DetailField(kit.DetailFieldProps{Label: "Enabled by", Value: row.EnabledBy})
+									@kit.DetailField(kit.DetailFieldProps{Label: "Enabled at"}) {
+										@kit.LocalTime(kit.LocalTimeProps{At: row.EnabledAt, Empty: "—"})
+									}
+								</div>
+								if v.Shared.CanManage {
+									<div class="mt-3">
+										@kit.LegacyButton(kit.LegacyButtonProps{Variant: kit.LegacyDangerOutline, Icon: "ban", Attrs: confirmTrigger(row.DisableDialog, fieldPolicyPath+"/shared-workers/disable")}) {
+											Disable shared accounts
+										}
+									</div>
+									@kit.ConfirmDialog(kit.ConfirmDialogProps{
+										ID:           row.DisableDialog,
+										Action:       fieldPolicyPath + "/shared-workers/disable",
+										Title:        "Disable shared device accounts for " + row.AppName + "?",
+										Message:      "Every active session of a shared account in " + row.AppName + " for " + v.ClientName + " ends immediately, and shared accounts will no longer be able to sign in to this application. This change is audited.",
+										ConfirmLabel: "Disable and end sessions",
+										Tone:         kit.ToneDanger,
+										Hidden:       []kit.HiddenField{{Name: "client", Value: v.Client}, {Name: "application", Value: row.AppID}},
+										FormAttrs:    templ.Attributes{"data-on:submit": kit.SubmitConfirm},
+									})
+								}
+							</div>
+						}
+					}
+					if v.Shared.CanManage {
+						if len(v.Shared.AppOptions) == 0 {
+							<p class="m-0 text-sm text-muted-foreground">No active applications are enabled for { v.ClientName }.</p>
+						} else {
+							<form id={ fieldSharedEnableForm } method="post" action={ fieldPolicyPath + "/shared-workers/enable" } data-on:submit={ kit.SubmitForm } class="flex flex-col gap-4">
+								<input type="hidden" name="client" value={ v.Client }/>
+								@kit.Field(kit.FieldProps{Label: "Application", For: "field-shared-application", Required: true, Description: "Only active applications enabled for this client. Shared accounts created for this client can only be granted applications enabled here."}) {
+									@kit.Select(kit.SelectProps{ID: "field-shared-application", Name: "application", Options: v.Shared.AppOptions, Selected: v.Shared.SelectedApp, Placeholder: "Choose an application"})
+								}
+								@kit.Field(kit.FieldProps{Label: "Decision Register reference", For: "field-shared-decision-ref", Required: true, Description: "Required. Reference ID or link to the Decision Register entry approving this exception (stored in the audit trail)."}) {
+									@kit.Input(kit.InputProps{ID: "field-shared-decision-ref", Name: "decisionRef", Value: v.Shared.DecisionRef, Required: true, Placeholder: "e.g. DR-2026-042", Attrs: templ.Attributes{"maxlength": "255", "autocomplete": "off"}})
+								}
+								@kit.Field(kit.FieldProps{Label: "Reason / notes", For: "field-shared-reason", Description: "Optional context recorded alongside the Decision Register reference in the audit log."}) {
+									@kit.Input(kit.InputProps{ID: "field-shared-reason", Name: "reason", Value: v.Shared.Reason, Attrs: templ.Attributes{"maxlength": "1000", "autocomplete": "off"}})
+								}
+								@kit.Checkbox(kit.CheckboxProps{
+									ID:    "field-shared-acknowledged",
+									Name:  "acknowledged",
+									Value: "1",
+									Label: "I understand this option is ill-advised, confirm it is documented in the Decision Register, and acknowledge that enabling it and all sign-ins are recorded in the audit trail.",
+								})
+								<div class="flex justify-end">
+									@kit.LegacyButton(kit.LegacyButtonProps{Type: "submit", Variant: kit.LegacyDangerOutline, Icon: "triangle-alert"}) {
+										Enable shared accounts
+									}
+								</div>
+							</form>
+						}
+					}
+				</div>
+			}
+		</div>
+	}
 }

@@ -454,7 +454,7 @@ func (s *State) unlockChallenge(c *call) {
 		return
 	}
 	switch {
-	case ident == nil || ident.Status != fieldidentity.StatusActive:
+	case ident == nil || ident.Status != fieldidentity.StatusActive || ident.IsShared:
 		unlockKeyInvalid(c)
 		return
 	case ident.HardLocked:
@@ -695,6 +695,8 @@ func (s *State) unlock(c *call) {
 	switch {
 	case app == nil || !app.Active:
 		reason = "APP_UNAVAILABLE"
+	case ident.IsShared:
+		reason = "SHARED_WORKER_FORBIDDEN"
 	case !ident.HasApp(string(app.ID)):
 		reason = "NO_GRANT"
 	case !dev.HasApp(string(app.ID)):

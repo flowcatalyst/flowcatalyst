@@ -60,7 +60,7 @@ func (s *State) workerView(ident *fieldidentity.Identity, pol fieldidentity.Poli
 		v := ident.PhotoVersion
 		ref.PhotoVersion = &v
 	}
-	ref.CanSetOwnPhoto = pol.WorkerMaySetOwnPhoto && !impersonated && s.Photos != nil
+	ref.CanSetOwnPhoto = pol.WorkerMaySetOwnPhoto && !impersonated && !ident.IsShared && s.Photos != nil
 	return ref
 }
 
@@ -125,6 +125,8 @@ func (s *State) ownWriteGate(c *call, pol fieldidentity.Policy) bool {
 	switch {
 	case c.claims.Act != nil:
 		fail(c.w, http.StatusForbidden, "IMPERSONATING", "the photo cannot be changed while signed in as another worker")
+	case c.claims.Shared:
+		fail(c.w, http.StatusForbidden, fieldidentity.CodeSharedWorkerForbidden, "a shared account cannot change its photo from a device")
 	case !pol.PhotosEnabled:
 		fail(c.w, http.StatusConflict, fieldidentity.CodePhotosDisabledForClient, "this client has switched field-worker photos off")
 	case !pol.WorkerMaySetOwnPhoto:

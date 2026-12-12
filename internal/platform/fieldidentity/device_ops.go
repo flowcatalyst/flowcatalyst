@@ -187,6 +187,9 @@ func (o *Ops) ChangeOwnPin() usecaseop.TxOperation[ChangeOwnPinCommand, struct{}
 			if ident == nil || ident.Status != StatusActive {
 				return struct{}{}, usecase.Authorization(CodeWorkerUnavailable, "the worker cannot change their PIN")
 			}
+			if ident.IsShared {
+				return struct{}{}, usecase.Authorization(CodeSharedWorkerPinImmutable, "the PIN of a shared account can only be changed by an administrator")
+			}
 			pol, err := o.R.Policies.Effective(ctx, ident.ClientID)
 			if err != nil {
 				return struct{}{}, repoErr("find_field_policy", err)

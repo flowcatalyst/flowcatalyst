@@ -85,6 +85,7 @@ final class FieldTokenVerifierTest extends TestCase
             $this->assertNotSame('', $p->deviceId);
             $this->assertNull($p->actor);
             $this->assertFalse($p->test);
+            $this->assertFalse($p->shared);
             $this->assertSame('', $p->linkedPrincipalId, $case['name']);
             return;
         }
@@ -92,6 +93,7 @@ final class FieldTokenVerifierTest extends TestCase
         $this->assertSame($want['deviceMode'], $p->deviceMode, $case['name']);
         $this->assertSame($want['amr'], $p->amr, $case['name']);
         $this->assertSame($want['test'], $p->test, $case['name']);
+        $this->assertSame((bool) ($want['shared'] ?? false), $p->shared, $case['name']);
         $this->assertSame($want['linkedPrincipalId'], $p->linkedPrincipalId, $case['name']);
         if (!isset($want['actor'])) {
             $this->assertNull($p->actor, $case['name']);
@@ -164,7 +166,7 @@ final class FieldTokenVerifierTest extends TestCase
     {
         $this->valid();
         $names = array_column(array_filter(self::load()['cases'], static fn ($c) => isset($c['principal'])), 'name');
-        foreach (['valid_unenrolled', 'valid_impersonated_supervisor', 'valid_impersonated_principal', 'valid_test', 'valid_linked'] as $n) {
+        foreach (['valid_unenrolled', 'valid_impersonated_supervisor', 'valid_impersonated_principal', 'valid_test', 'valid_linked', 'valid_shared'] as $n) {
             $this->assertContains($n, $names);
         }
     }

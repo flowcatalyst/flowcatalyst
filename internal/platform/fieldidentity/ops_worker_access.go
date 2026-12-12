@@ -55,6 +55,15 @@ func (o *Ops) GrantWorkerApp() usecaseop.Operation[WorkerAppCommand, Event] {
 			if err := auth.CheckScopeAccess(auth.FromContext(ctx), &ident.ClientID); err != nil {
 				return nil, err
 			}
+			if ident.IsShared {
+				ok, err := o.SharedWorkerAllowed(ctx, ident.ClientID, apps[0].ID)
+				if err != nil {
+					return nil, repoErr("check_shared_workers", err)
+				}
+				if !ok {
+					return nil, usecase.Conflict(CodeSharedWorkersNotEnabled, "shared field worker accounts are not enabled for application: "+apps[0].Code)
+				}
+			}
 			ident.Grant(apps[0].ID, SourceAdmin)
 			ev := NewEvent(ec, WorkerAppGrantedType, "field-worker", ident.ID,
 				workerData(ident, map[string]any{"applicationId": apps[0].ID, "applicationCode": apps[0].Code}))
@@ -140,6 +149,9 @@ func (o *Ops) LinkWorker() usecaseop.Operation[LinkWorkerCommand, Event] {
 			ident, err := o.loadWorker(ctx, cmd.ID, cmd.ClientID)
 			if err != nil {
 				return nil, err
+			}
+			if ident.IsShared {
+				return nil, usecase.BusinessRule(CodeInvalidLink, "a shared field worker account cannot be linked to a platform user")
 			}
 			principalID := strings.TrimSpace(cmd.PrincipalID)
 			p, err := o.Principals.FindByID(ctx, ids.PrincipalID(principalID))

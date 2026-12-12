@@ -51,7 +51,7 @@ func lockCases() []lockCase {
 			return c.FieldWorkers().Ensure(ctx, &client.EnsureFieldWorkerRequest{ClientID: "clt_1", WorkerCode: "w1", Name: "W", Email: new("w@x.io"), AppCodes: []string{"a"}, Pin: new("123456")})
 		}},
 		{name: "FieldWorkers.List", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
-			return c.FieldWorkers().List(ctx, "clt_1", &client.FieldWorkerFilters{Q: "w", AppCode: "a", Status: "ACTIVE", IsTest: new(true), LinkedPrincipalID: "prn_1", Page: new(uint32(1)), PageSize: new(uint32(5))})
+			return c.FieldWorkers().List(ctx, "clt_1", &client.FieldWorkerFilters{Q: "w", AppCode: "a", Status: "ACTIVE", IsTest: new(true), IsShared: new(false), LinkedPrincipalID: "prn_1", Page: new(uint32(1)), PageSize: new(uint32(5))})
 		}},
 		{name: "FieldWorkers.Get", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.FieldWorkers().Get(ctx, "fwk_1")
@@ -149,6 +149,15 @@ func lockCases() []lockCase {
 		}},
 		{name: "FieldPolicies.DeletePhotos", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.FieldPolicies().DeletePhotos(ctx, "clt_1")
+		}},
+		{name: "FieldPolicies.ListSharedWorkerApps", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.FieldPolicies().ListSharedWorkerApps(ctx, "clt_1")
+		}},
+		{name: "FieldPolicies.EnableSharedWorkers", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.FieldPolicies().EnableSharedWorkers(ctx, "clt_1", "orders", &client.EnableFieldSharedWorkersRequest{DecisionRef: "DEC-2026-001", Reason: "r", Acknowledged: true})
+		}},
+		{name: "FieldPolicies.DisableSharedWorkers", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
+			return c.FieldPolicies().DisableSharedWorkers(ctx, "clt_1", "orders")
 		}},
 		{name: "FieldTokens.Introspect", call: func(ctx context.Context, c *client.FlowCatalystClient) (any, error) {
 			return c.FieldTokens().Introspect(ctx, "tok")

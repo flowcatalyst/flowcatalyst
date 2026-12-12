@@ -62,6 +62,8 @@ type FieldSubject struct {
 	ActorName string
 	// Test marks a test identity (the test claim).
 	Test bool
+	// Shared marks a shared (non-individual) device account (the shared claim).
+	Shared bool
 	// LinkedPrincipalID is the platform user the worker is linked to (the
 	// linked_principal_id claim); empty = no claim. Audit correlation only.
 	LinkedPrincipalID string
@@ -87,9 +89,11 @@ type FieldAccessTokenClaims struct {
 	Cnf              FieldCnf `json:"cnf"`
 	PCR              bool     `json:"pcr,omitempty"`
 	// Act is the RFC 8693 actor of an impersonated token: someone other than
-	// the subject is signed in as them. Test marks a test identity.
-	Act  *FieldAct `json:"act,omitempty"`
-	Test bool      `json:"test,omitempty"`
+	// the subject is signed in as them. Test marks a test identity; Shared
+	// marks a shared device account.
+	Act    *FieldAct `json:"act,omitempty"`
+	Test   bool      `json:"test,omitempty"`
+	Shared bool      `json:"shared,omitempty"`
 	// LinkedPrincipalID is the platform user the worker is linked to; it grants
 	// nothing and is for audit correlation only.
 	LinkedPrincipalID string `json:"linked_principal_id,omitempty"`
@@ -137,6 +141,7 @@ func (s *AuthService) GenerateFieldAccessToken(sub FieldSubject) (string, error)
 		Cnf:              FieldCnf{JKT: sub.JKT},
 		PCR:              sub.PINChangeRequired,
 		Test:             sub.Test,
+		Shared:           sub.Shared,
 
 		LinkedPrincipalID: sub.LinkedPrincipalID,
 	}

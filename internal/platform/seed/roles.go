@@ -59,6 +59,9 @@ func PlatformRoles() []role.Role {
 				// applications' overrides: a platform administrator's
 				// authority (migration 130 grants it to existing deployments).
 				permFieldPolicyLock,
+				// Enable or disable per-application shared field worker accounts
+				// (migration 187 grants it to existing deployments).
+				permFieldPolicySharedWorkers,
 				// Feature flags (migration 134 grants these to existing deployments).
 				permAdminFlagsView, permAdminFlagsManage,
 			}),

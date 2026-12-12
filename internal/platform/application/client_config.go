@@ -137,22 +137,31 @@ func (r *ClientConfigRepo) Persist(ctx context.Context, c *ClientConfig, tx *use
 		return nil
 	}
 	// Disabled for the client: the application's override of the client's
-	// field policy goes with it (docs/field-policy-application-overrides.md
-	// section 6), in the same transaction.
-	return q.FieldPolicyOverrideDeleteForApplicationAndClient(ctx, dbq.FieldPolicyOverrideDeleteForApplicationAndClientParams{
+	// field policy and any shared-worker opt-in go with it, in the same transaction.
+	if err := q.FieldPolicyOverrideDeleteForApplicationAndClient(ctx, dbq.FieldPolicyOverrideDeleteForApplicationAndClientParams{
+		ApplicationID: string(c.ApplicationID), ClientID: string(c.ClientID),
+	}); err != nil {
+		return err
+	}
+	return q.FieldSharedWorkerAppDeleteForApplicationAndClient(ctx, dbq.FieldSharedWorkerAppDeleteForApplicationAndClientParams{
 		ApplicationID: string(c.ApplicationID), ClientID: string(c.ClientID),
 	})
 }
 
 // Delete removes a config row, and the application's override of the
-// client's field policy with it (a row created again later starts with none),
-// under the client's field-policy lock.
+// client's field policy and shared-worker opt-in with it (a row created again
+// later starts with none), under the client's field-policy lock.
 func (r *ClientConfigRepo) Delete(ctx context.Context, c *ClientConfig, tx *usecasepgx.DbTx) error {
 	q := r.q.WithTx(tx.Inner())
 	if err := q.FieldPolicyLock(ctx, string(c.ClientID)); err != nil {
 		return err
 	}
 	if err := q.FieldPolicyOverrideDeleteForApplicationAndClient(ctx, dbq.FieldPolicyOverrideDeleteForApplicationAndClientParams{
+		ApplicationID: string(c.ApplicationID), ClientID: string(c.ClientID),
+	}); err != nil {
+		return err
+	}
+	if err := q.FieldSharedWorkerAppDeleteForApplicationAndClient(ctx, dbq.FieldSharedWorkerAppDeleteForApplicationAndClientParams{
 		ApplicationID: string(c.ApplicationID), ClientID: string(c.ClientID),
 	}); err != nil {
 		return err

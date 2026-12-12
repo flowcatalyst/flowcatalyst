@@ -29,10 +29,13 @@ type EnsureFieldWorkerRequest struct {
 	// pinChangeRequired); ignored for an existing worker. Omit it and the
 	// worker cannot sign in until a PIN reset.
 	Pin *string `json:"pin,omitempty"`
-	// CanImpersonate (needs the impersonate permission) and IsTest apply to a
-	// NEW worker only.
+	// CanImpersonate (needs the impersonate permission), IsTest and IsShared
+	// apply to a NEW worker only. IsShared requires shared workers to be
+	// enabled for the client on every app in AppCodes and cannot be combined
+	// with CanImpersonate or IsTest.
 	CanImpersonate *bool `json:"canImpersonate,omitempty"`
 	IsTest         *bool `json:"isTest,omitempty"`
+	IsShared       *bool `json:"isShared,omitempty"`
 }
 
 // UpdateFieldWorkerRequest — PUT /api/field-workers/{id}.
@@ -68,6 +71,8 @@ type FieldWorkerFilters struct {
 	Status string
 	// IsTest limits to test identities (true) or real workers (false).
 	IsTest *bool
+	// IsShared limits to shared device accounts (true) or individual workers (false).
+	IsShared *bool
 	// LinkedPrincipalID limits to the worker linked to this platform user.
 	LinkedPrincipalID string
 	// Page is 0-based; PageSize defaults to 100 (max 1000). nil takes the
@@ -134,6 +139,8 @@ type FieldWorkerResponse struct {
 	// IsTest marks a test identity; Badge is the ACTIVE badge, nil when none.
 	CanImpersonate bool `json:"canImpersonate"`
 	IsTest         bool `json:"isTest"`
+	// IsShared marks a shared device-pool account (immutable once created).
+	IsShared bool `json:"isShared"`
 	// LinkedPrincipal is the platform user the worker is linked to (audit
 	// correlation only; it grants nothing), nil when none.
 	LinkedPrincipal *FieldLinkedPrincipal `json:"linkedPrincipal"`
@@ -232,6 +239,7 @@ func (r *FieldWorkersResource) List(ctx context.Context, clientID string, filter
 			String("appCode", filters.AppCode).
 			String("status", filters.Status).
 			Bool("isTest", filters.IsTest).
+			Bool("isShared", filters.IsShared).
 			String("linkedPrincipalId", filters.LinkedPrincipalID).
 			Uint32("page", filters.Page).
 			Uint32("pageSize", filters.PageSize)

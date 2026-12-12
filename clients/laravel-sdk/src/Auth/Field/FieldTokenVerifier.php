@@ -192,6 +192,7 @@ final class FieldTokenVerifier
             actor: $actor,
             test: ($claims['test'] ?? false) === true,
             linkedPrincipalId: $str('linked_principal_id'),
+            shared: ($claims['shared'] ?? false) === true,
         );
     }
 

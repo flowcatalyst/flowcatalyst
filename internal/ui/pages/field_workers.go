@@ -131,18 +131,18 @@ type fieldWorkerApp struct {
 }
 
 type fieldWorkerRow struct {
-	ID, Code, Name, Email string
-	Status                string
-	StatusSeverity        kit.TagSeverity
-	Lock, LockTitle       string
-	LockUntil             time.Time
-	LockSeverity          kit.TagSeverity
-	Locked, Suspended     bool
-	NoPin                 bool
-	IsTest, Supervisor    bool
-	Apps                  []fieldWorkerApp
-	LastLogin, Created    time.Time
-	DetailHref, Base      string
+	ID, Code, Name, Email        string
+	Status                       string
+	StatusSeverity               kit.TagSeverity
+	Lock, LockTitle              string
+	LockUntil                    time.Time
+	LockSeverity                 kit.TagSeverity
+	Locked, Suspended            bool
+	NoPin                        bool
+	IsTest, Supervisor, IsShared bool
+	Apps                         []fieldWorkerApp
+	LastLogin, Created           time.Time
+	DetailHref, Base             string
 	// Avatar is true when the list draws the worker's avatar; PhotoSrc is the
 	// thumbnail's address (empty: initials).
 	Avatar             bool
@@ -166,6 +166,9 @@ type fieldWorkersView struct {
 	// Photos is true when photos are on platform-wide (the remove question is
 	// drawn).
 	Photos bool
+	// SharedApps lists applications on this client where shared device accounts
+	// are currently enabled (shown as a warning banner).
+	SharedApps []string
 }
 
 func fieldWorkerRowOf(i *fieldidentity.Identity, idx fieldApps, canManage bool, now time.Time) fieldWorkerRow {
@@ -174,7 +177,7 @@ func fieldWorkerRowOf(i *fieldidentity.Identity, idx fieldApps, canManage bool, 
 		ID: i.ID, Code: i.WorkerCode, Name: i.Name, Email: i.Email,
 		Status: "Active", StatusSeverity: kit.TagSuccess, Suspended: i.Status == fieldidentity.StatusDisabled,
 		NoPin: !i.HasPIN(), DetailHref: base, Base: base, Locked: i.IsLocked(now),
-		IsTest: i.IsTest, Supervisor: i.CanImpersonate,
+		IsTest: i.IsTest, Supervisor: i.CanImpersonate, IsShared: i.IsShared,
 	}
 	if row.Suspended {
 		row.Status, row.StatusSeverity = "Suspended", kit.TagDanger
@@ -272,6 +275,18 @@ func (h *FieldWorkers) view(ctx context.Context, ac *auth.AuthContext, q listQue
 			}
 		}
 		v.Rows = append(v.Rows, row)
+	}
+	if sharedRows, serr := h.Store.SharedWorkerApps(ctx, clientID); serr == nil {
+		for _, sr := range sharedRows {
+			if ac.CanAccessApplication(sr.ApplicationID) {
+				code, name := idx.ref(sr.ApplicationID)
+				if name != "" && name != code {
+					v.SharedApps = append(v.SharedApps, name+" ("+code+")")
+				} else {
+					v.SharedApps = append(v.SharedApps, code)
+				}
+			}
+		}
 	}
 	return v, nil
 }
@@ -506,7 +521,7 @@ type fieldWorkerDetail struct {
 	LastLogin, Created, Updated            time.Time
 	Apps                                   []fieldWorkerApp
 	CanManage, CanGrant                    bool
-	IsTest, Supervisor                     bool
+	IsTest, Supervisor, IsShared           bool
 	Badge                                  *fieldBadgeView
 	// UnlockKeys are the worker's newest unlock keys (biometric sign-in on a
 	// personal device), live and revoked.
@@ -560,7 +575,7 @@ func (h *FieldWorkers) detailFor(ctx context.Context, ac *auth.AuthContext, i *f
 		HasPin: i.HasPIN(), PinChangeRequired: i.PINChangeRequired, FailedSinceSuccess: i.FailedSinceSuccess,
 		LastLogin: row.LastLogin, Created: i.CreatedAt, Updated: i.UpdatedAt, Apps: row.Apps,
 		CanManage: canManage, Base: row.Base, GrantHref: row.Base + "/grant", EditHref: row.Base + "/edit", SignInAs: row.Base + "/sign-in-as",
-		IsTest: i.IsTest, Supervisor: i.CanImpersonate,
+		IsTest: i.IsTest, Supervisor: i.CanImpersonate, IsShared: i.IsShared,
 	}
 	if d.Photo, err = h.photoViewOf(ctx, i, row.Base, canManage); err != nil {
 		return fieldWorkerDetail{}, err
@@ -573,7 +588,7 @@ func (h *FieldWorkers) detailFor(ctx context.Context, ac *auth.AuthContext, i *f
 		p := refs[i.LinkedPrincipalID]
 		d.Link = &fieldLinkView{ID: i.LinkedPrincipalID, Name: p.Name, Email: p.Email}
 	}
-	if canManage {
+	if canManage && !i.IsShared {
 		d.LinkHref, d.UnlinkAction = row.Base+"/link", row.Base+"/unlink"
 	}
 	if b, err := h.Store.ActiveBadge(ctx, i.ID); err != nil {
@@ -587,12 +602,9 @@ func (h *FieldWorkers) detailFor(ctx context.Context, ac *auth.AuthContext, i *f
 	if d.UnlockKeys, err = h.workerUnlockKeys(ctx, i, row.Base, canManage); err != nil {
 		return fieldWorkerDetail{}, err
 	}
-	d.CanSignIn = !row.Suspended && len(h.signInApps(ac, i, idx)) > 0 && signInAsGate(ac, i, i.ClientID) == nil
-	for _, a := range idx.reachable(ac, true) {
-		if !i.HasApp(string(a.ID)) {
-			d.CanGrant = true
-			break
-		}
+	d.CanSignIn = !i.IsShared && !row.Suspended && len(h.signInApps(ac, i, idx)) > 0 && signInAsGate(ac, i, i.ClientID) == nil
+	if choices, cerr := h.grantChoices(ctx, ac, i); cerr == nil && len(choices) > 0 {
+		d.CanGrant = true
 	}
 	signPage = max(signPage, 0)
 	attempts, total, err := h.Store.SignIns(ctx, i.ID, signPage*fwSignInRows, fwSignInRows)
@@ -827,7 +839,10 @@ func (h *FieldWorkers) afterChange(sse *ds.SSE, r *http.Request, ac *auth.AuthCo
 // ── reset PIN ──────────────────────────────────────────────────────────
 
 // fieldPinReveal is what the dialog after a PIN reset shows, once.
-type fieldPinReveal struct{ Code, Name, PIN string }
+type fieldPinReveal struct {
+	Code, Name, PIN string
+	Shared          bool
+}
 
 // resetPin mirrors POST /api/field-workers/{id}/pin-reset without a
 // supervisor-chosen PIN: the platform generates a temporary PIN. The PIN is in
@@ -856,7 +871,7 @@ func (h *FieldWorkers) resetPin(w http.ResponseWriter, r *http.Request) {
 		h.Shell.Fail(w, r, err)
 		return
 	}
-	reveal := fieldPinReveal{Code: i.WorkerCode, Name: i.Name, PIN: res.TemporaryPIN}
+	reveal := fieldPinReveal{Code: i.WorkerCode, Name: i.Name, PIN: res.TemporaryPIN, Shared: i.IsShared}
 	if !ds.IsDatastar(r) {
 		v, err := h.view(ctx, ac, parseListQuery(nil, fieldWorkerList).withFacet(fieldClientParam, []string{i.ClientID}))
 		if err != nil {
@@ -892,6 +907,8 @@ var fieldWorkerFieldCodes = map[string]string{
 	"WORKER_CODE_INVALID": "workerCode", "WORKER_CODES_EXHAUSTED": "workerCode",
 	"NAME_REQUIRED": "name", "EMAIL_INVALID": "email", "PHONE_INVALID": "phone",
 	"UNKNOWN_APPLICATION": "apps", "APPLICATION_FORBIDDEN": "apps",
+	"APP_CODES_REQUIRED": "apps", "SHARED_WORKERS_NOT_ENABLED": "apps",
+	"SHARED_WORKER_FORBIDDEN": "isShared",
 }
 
 type fieldWorkerForm struct {
@@ -905,7 +922,11 @@ type fieldWorkerForm struct {
 	// IsTest marks a test identity; CanImpersonate lets the worker act as
 	// others. The latter is offered (and accepted) only for a caller with
 	// platform:iam:field-worker:impersonate (MayImpersonate).
+	// IsShared marks a shared device account; offered only when the client has
+	// at least one application with shared accounts enabled (MayCreateShared).
 	IsTest, CanImpersonate, MayImpersonate bool
+	IsShared, MayCreateShared              bool
+	SharedAppsHelp                         string
 	Errs                                   formErrors
 	Open                                   bool
 }
@@ -924,6 +945,9 @@ func (f fieldWorkerForm) keys() []string {
 	keys := []string{"name", "workerCode", "email", "phone", "apps", "isTest"}
 	if f.MayImpersonate {
 		keys = append(keys, "canImpersonate")
+	}
+	if f.MayCreateShared {
+		keys = append(keys, "isShared")
 	}
 	return keys
 }
@@ -1000,6 +1024,7 @@ func (h *FieldWorkers) newForm(w http.ResponseWriter, r *http.Request) {
 		Client: clientID, ClientName: h.clientLabel(ctx, ac, clientID), AppChoices: fieldAppChoices(idx.reachable(ac, true)), Open: true,
 		MayImpersonate: auth.CanImpersonateFieldWorkers(ac, clientID) == nil, Key: "ui-" + tsid.GenerateUntyped(),
 	}
+	h.populateSharedFormMeta(ctx, ac, idx, &f)
 	if ds.IsDatastar(r) {
 		if err := patchDialogSlot(ds.NewSSE(w, r), fwDialogSlot, fieldWorkerFormDialog(f)); err != nil {
 			slog.DebugContext(ctx, "ui: field worker form patch not delivered", "err", err)
@@ -1039,7 +1064,8 @@ func (h *FieldWorkers) create(w http.ResponseWriter, r *http.Request) {
 		WorkerCode: strings.TrimSpace(r.PostFormValue("workerCode")), Name: strings.TrimSpace(r.PostFormValue("name")),
 		Email: strings.TrimSpace(r.PostFormValue("email")), Phone: strings.TrimSpace(r.PostFormValue("phone")), Apps: formSet(r.PostForm["apps"]),
 		IsTest: r.PostFormValue("isTest") != "", CanImpersonate: r.PostFormValue("canImpersonate") != "",
-		Key: strings.TrimSpace(r.PostFormValue(fwFormKey)),
+		IsShared: r.PostFormValue("isShared") != "",
+		Key:      strings.TrimSpace(r.PostFormValue(fwFormKey)),
 	}
 	clientID, err := h.manageClient(r, ac)
 	if err != nil {
@@ -1059,10 +1085,11 @@ func (h *FieldWorkers) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if idx, ierr := loadFieldApps(ctx, h.Store); ierr == nil {
 		f.AppChoices = fieldAppChoices(idx.reachable(ac, true))
+		h.populateSharedFormMeta(ctx, ac, idx, &f)
 	}
 	cmd := fieldidentity.EnsureWorkerCommand{
 		ClientID: clientID, WorkerCode: f.WorkerCode, Name: f.Name, Email: f.Email, Phone: f.Phone, AppCodes: f.Apps,
-		IsTest: f.IsTest, CanImpersonate: f.CanImpersonate,
+		IsTest: f.IsTest, CanImpersonate: f.CanImpersonate, IsShared: f.IsShared,
 	}
 	generated := fieldidentity.NormalizeWorkerCode(f.WorkerCode) == ""
 	if generated {
@@ -1143,16 +1170,50 @@ func (f fieldGrantForm) firstInvalid() string {
 	return ""
 }
 
+func (h *FieldWorkers) populateSharedFormMeta(ctx context.Context, ac *auth.AuthContext, idx fieldApps, f *fieldWorkerForm) {
+	rows, err := h.Store.SharedWorkerApps(ctx, f.Client)
+	if err != nil || len(rows) == 0 {
+		return
+	}
+	var allowed []string
+	for _, r := range rows {
+		if ac.CanAccessApplication(r.ApplicationID) {
+			code, _ := idx.ref(r.ApplicationID)
+			allowed = append(allowed, code)
+		}
+	}
+	if len(allowed) == 0 {
+		return
+	}
+	f.MayCreateShared = true
+	f.SharedAppsHelp = "Ill-advised exception enabled for: " + strings.Join(allowed, ", ") + ". Shared accounts require enrolled devices, use a fixed PIN (no self-change), are capped at 24h sessions, cannot be linked or act as supervisors, and every sign-in is audited."
+}
+
 func (h *FieldWorkers) grantChoices(ctx context.Context, ac *auth.AuthContext, i *fieldidentity.Identity) ([]kit.Option, error) {
 	idx, err := loadFieldApps(ctx, h.Store)
 	if err != nil {
 		return nil, err
 	}
+	var sharedAllowed map[string]bool
+	if i.IsShared {
+		rows, serr := h.Store.SharedWorkerApps(ctx, i.ClientID)
+		if serr != nil {
+			return nil, serr
+		}
+		sharedAllowed = make(map[string]bool, len(rows))
+		for _, r := range rows {
+			sharedAllowed[r.ApplicationID] = true
+		}
+	}
 	var out []kit.Option
 	for _, a := range idx.reachable(ac, true) {
-		if !i.HasApp(string(a.ID)) {
-			out = append(out, kit.Option{Value: a.Code, Label: a.Name + " (" + a.Code + ")"})
+		if i.HasApp(string(a.ID)) {
+			continue
 		}
+		if sharedAllowed != nil && !sharedAllowed[string(a.ID)] {
+			continue
+		}
+		out = append(out, kit.Option{Value: a.Code, Label: a.Name + " (" + a.Code + ")"})
 	}
 	return out, nil
 }
@@ -1347,8 +1408,8 @@ func (f fieldEditForm) fieldProps(key, label, help string, required bool) kit.Fi
 func (h *FieldWorkers) editFormOf(ac *auth.AuthContext, i *fieldidentity.Identity) fieldEditForm {
 	return fieldEditForm{
 		WorkerID: i.ID, Code: i.WorkerCode, Name: i.Name, Email: i.Email, Phone: i.Phone, IsTest: i.IsTest, CanImpersonate: i.CanImpersonate,
-		MayImpersonate: auth.CanImpersonateFieldWorkers(ac, i.ClientID) == nil,
-		MayMarkTest:    i.IsTest || auth.CanSignInAsFieldWorker(ac, i.ClientID, false) == nil,
+		MayImpersonate: !i.IsShared && auth.CanImpersonateFieldWorkers(ac, i.ClientID) == nil,
+		MayMarkTest:    !i.IsShared && (i.IsTest || auth.CanSignInAsFieldWorker(ac, i.ClientID, false) == nil),
 	}
 }
 

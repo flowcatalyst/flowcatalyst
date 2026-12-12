@@ -115,6 +115,9 @@ func (o *Ops) RegisterUnlockKey() usecaseop.TxOperation[RegisterUnlockKeyCommand
 			if ident == nil || ident.ClientID != dev.ClientID || ident.Status != StatusActive {
 				return zero, usecase.Authorization(CodeWorkerUnavailable, "the worker cannot register an unlock key")
 			}
+			if ident.IsShared {
+				return zero, usecase.Authorization(CodeUnlockKeysDisabled, "shared accounts cannot register unlock keys")
+			}
 			if pol, err = o.EffectivePolicy(ctx, dev.ClientID, appID, ident); err != nil {
 				return zero, repoErr("find_field_policy", err)
 			}

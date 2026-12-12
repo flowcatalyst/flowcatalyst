@@ -338,6 +338,7 @@ type FieldIdentity struct {
 	IdempotencyKey     *string    `db:"idempotency_key"`
 	PhotoVersion       *string    `db:"photo_version"`
 	PhotoUpdatedAt     *time.Time `db:"photo_updated_at"`
+	IsShared           bool       `db:"is_shared"`
 }
 
 type FieldIdentityApp struct {
@@ -432,6 +433,15 @@ type FieldSession struct {
 	ActorType         *string    `db:"actor_type"`
 	ActorID           *string    `db:"actor_id"`
 	UnlockKeyID       *string    `db:"unlock_key_id"`
+}
+
+type FieldSharedWorkerApp struct {
+	ClientID      string    `db:"client_id"`
+	ApplicationID string    `db:"application_id"`
+	DecisionRef   string    `db:"decision_ref"`
+	Reason        string    `db:"reason"`
+	EnabledBy     string    `db:"enabled_by"`
+	EnabledAt     time.Time `db:"enabled_at"`
 }
 
 type FieldSignInCode struct {

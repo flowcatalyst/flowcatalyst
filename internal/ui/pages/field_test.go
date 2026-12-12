@@ -47,6 +47,7 @@ type fakeField struct {
 	unlockKeys        []fieldidentity.UnlockKey
 	unlockKeySessions map[string]int64
 	overrides         []fieldidentity.PolicyOverride
+	sharedApps        []fieldidentity.SharedWorkerApp
 	notServing        []string // applications not active and enabled for the client
 	lockRevokes       bool     // LockingRevokesKeys answers true for unlockKeysEnabled
 

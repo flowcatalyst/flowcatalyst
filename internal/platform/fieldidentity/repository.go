@@ -71,7 +71,7 @@ type IdentityRepo struct{ pool *pgxpool.Pool }
 const identityColumns = `fi.id, fi.client_id, fi.worker_code, fi.name, fi.email, fi.phone, fi.status,
 	fi.pin_hash, fi.pin_scheme, fi.pepper_version, fi.pin_set_at, fi.pin_change_required,
 	fi.failed_since_success, fi.locked_until, fi.hard_locked, fi.last_login_at,
-	fi.can_impersonate, fi.is_test, fi.linked_principal_id, fi.created_at, fi.updated_at, fi.pin_pepper_id,
+	fi.can_impersonate, fi.is_test, fi.is_shared, fi.linked_principal_id, fi.created_at, fi.updated_at, fi.pin_pepper_id,
 	fi.photo_version, fi.photo_updated_at`
 
 const identitySelect = `SELECT ` + identityColumns + ` FROM field_identities fi`
@@ -160,6 +160,9 @@ type IdentityFilter struct {
 	Status Status
 	// IsTest, when non-nil, restricts to test (true) or real (false) identities.
 	IsTest *bool
+	// IsShared, when non-nil, restricts to shared device accounts (true) or
+	// individual workers (false).
+	IsShared *bool
 	// LinkedPrincipalID restricts to the worker linked to that platform user.
 	LinkedPrincipalID string
 	// AppIDs, when non-nil, restricts to workers granted at least one of
@@ -190,6 +193,9 @@ func (r *IdentityRepo) Search(ctx context.Context, f IdentityFilter) ([]Identity
 	}
 	if f.IsTest != nil {
 		where = append(where, `fi.is_test = `+add(*f.IsTest))
+	}
+	if f.IsShared != nil {
+		where = append(where, `fi.is_shared = `+add(*f.IsShared))
 	}
 	if f.LinkedPrincipalID != "" {
 		where = append(where, `fi.linked_principal_id = `+add(f.LinkedPrincipalID))
@@ -248,14 +254,14 @@ func (r *IdentityRepo) Persist(ctx context.Context, i *Identity, tx *usecasepgx.
 			`INSERT INTO field_identities
 			     (id, client_id, worker_code, name, email, phone, status, pin_hash, pin_scheme, pepper_version,
 			      pin_set_at, pin_change_required, failed_since_success, locked_until, hard_locked,
-			      last_login_at, can_impersonate, is_test, linked_principal_id, created_at, updated_at, pin_pepper_id,
+			      last_login_at, can_impersonate, is_test, is_shared, linked_principal_id, created_at, updated_at, pin_pepper_id,
 			      idempotency_key)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+			 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
 			 `+onConflict+`
 			 RETURNING id`,
 			i.ID, i.ClientID, i.WorkerCode, i.Name, emptyToNil(i.Email), emptyToNil(i.Phone), string(i.Status), i.PINHash,
 			i.PINScheme, i.PepperVersion, i.PINSetAt, i.PINChangeRequired, i.FailedSinceSuccess,
-			i.LockedUntil, i.HardLocked, i.LastLoginAt, i.CanImpersonate, i.IsTest, emptyToNil(i.LinkedPrincipalID),
+			i.LockedUntil, i.HardLocked, i.LastLoginAt, i.CanImpersonate, i.IsTest, i.IsShared, emptyToNil(i.LinkedPrincipalID),
 			i.CreatedAt, now, emptyToNil(i.PINPepperID), emptyToNil(i.IdempotencyKey)).Scan(&rowID)
 		if i.generated && errors.Is(err, pgx.ErrNoRows) {
 			return errWorkerCodeTaken
@@ -400,7 +406,7 @@ func scanIdentities(rows pgx.Rows) ([]Identity, error) {
 		if err := rows.Scan(&i.ID, &i.ClientID, &i.WorkerCode, &i.Name, &email, &phone, &status,
 			&i.PINHash, &i.PINScheme, &i.PepperVersion, &i.PINSetAt, &i.PINChangeRequired,
 			&i.FailedSinceSuccess, &i.LockedUntil, &i.HardLocked, &i.LastLoginAt,
-			&i.CanImpersonate, &i.IsTest, &linked, &i.CreatedAt, &i.UpdatedAt, &pepperID,
+			&i.CanImpersonate, &i.IsTest, &i.IsShared, &linked, &i.CreatedAt, &i.UpdatedAt, &pepperID,
 			&photoVersion, &i.PhotoUpdatedAt); err != nil {
 			return nil, err
 		}
@@ -911,4 +917,71 @@ func (r *PolicyRepo) Persist(ctx context.Context, p *Policy, tx *usecasepgx.DbTx
 func (r *PolicyRepo) Delete(ctx context.Context, p *Policy, tx *usecasepgx.DbTx) error {
 	_, err := tx.Inner().Exec(ctx, `DELETE FROM field_policies WHERE client_id = $1`, p.ClientID)
 	return err
+}
+
+func sharedWorkerAppFromRow(row dbq.FieldSharedWorkerApp) SharedWorkerApp {
+	return SharedWorkerApp{
+		ClientID:      row.ClientID,
+		ApplicationID: row.ApplicationID,
+		DecisionRef:   row.DecisionRef,
+		Reason:        row.Reason,
+		EnabledBy:     row.EnabledBy,
+		EnabledAt:     row.EnabledAt,
+	}
+}
+
+// SharedWorkerApp returns the shared-worker opt-in for (client, application),
+// nil when not enabled.
+func (r *PolicyRepo) SharedWorkerApp(ctx context.Context, clientID, applicationID string) (*SharedWorkerApp, error) {
+	row, err := r.q.FieldSharedWorkerAppGet(ctx, dbq.FieldSharedWorkerAppGetParams{
+		ClientID: clientID, ApplicationID: applicationID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("field_shared_worker_app: %w", err)
+	}
+	a := sharedWorkerAppFromRow(row)
+	return &a, nil
+}
+
+// SharedWorkerApps lists every application with shared workers enabled for
+// clientID, ordered by application id.
+func (r *PolicyRepo) SharedWorkerApps(ctx context.Context, clientID string) ([]SharedWorkerApp, error) {
+	rows, err := r.q.FieldSharedWorkerAppListByClient(ctx, clientID)
+	if err != nil {
+		return nil, fmt.Errorf("field_shared_worker_apps list: %w", err)
+	}
+	out := make([]SharedWorkerApp, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, sharedWorkerAppFromRow(row))
+	}
+	return out, nil
+}
+
+// UpsertSharedWorkerApp stores a shared-worker opt-in inside tx.
+func (r *PolicyRepo) UpsertSharedWorkerApp(ctx context.Context, tx pgx.Tx, a SharedWorkerApp) error {
+	return r.q.WithTx(tx).FieldSharedWorkerAppUpsert(ctx, dbq.FieldSharedWorkerAppUpsertParams{
+		ClientID: a.ClientID, ApplicationID: a.ApplicationID,
+		DecisionRef: a.DecisionRef, Reason: a.Reason,
+		EnabledBy: a.EnabledBy, EnabledAt: a.EnabledAt,
+	})
+}
+
+// DeleteSharedWorkerApp removes a shared-worker opt-in inside tx, reporting
+// whether one existed.
+func (r *PolicyRepo) DeleteSharedWorkerApp(ctx context.Context, tx pgx.Tx, clientID, applicationID string) (bool, error) {
+	n, err := r.q.WithTx(tx).FieldSharedWorkerAppDelete(ctx, dbq.FieldSharedWorkerAppDeleteParams{
+		ClientID: clientID, ApplicationID: applicationID,
+	})
+	return n > 0, err
+}
+
+// EndSharedSessionsForApp ends all live sessions of shared workers of clientID
+// in applicationID inside tx, returning how many were revoked.
+func (r *PolicyRepo) EndSharedSessionsForApp(ctx context.Context, tx pgx.Tx, clientID, applicationID, reason string, at time.Time) (int64, error) {
+	return r.q.WithTx(tx).FieldSessionEndSharedForApp(ctx, dbq.FieldSessionEndSharedForAppParams{
+		At: &at, Reason: &reason, ApplicationID: applicationID, ClientID: clientID,
+	})
 }

@@ -22,8 +22,9 @@ type FieldTokenIntrospectResponse struct {
 	Exp        string   `json:"exp,omitempty"`
 	// Act is present when someone other than the worker is signed in as them;
 	// Test is true for a test identity.
-	Act  *FieldTokenActor `json:"act,omitempty"`
-	Test bool             `json:"test,omitempty"`
+	Act    *FieldTokenActor `json:"act,omitempty"`
+	Test   bool             `json:"test,omitempty"`
+	Shared bool             `json:"shared,omitempty"`
 	// LinkedPrincipalID is the platform user the worker is linked to, when
 	// linked (audit correlation only; it grants nothing).
 	LinkedPrincipalID string `json:"linkedPrincipalId,omitempty"`

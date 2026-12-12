@@ -2,6 +2,7 @@ package pages
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/flowcatalyst/framework/go/ui/kit"
@@ -85,6 +86,16 @@ templ fieldWorkersPage(v fieldWorkersView) {
 		<div class="mb-4">
 			@kit.SearchSelect(v.clientSelect())
 		</div>
+		if len(v.SharedApps) > 0 {
+			<div class="mb-4">
+				@kit.Alert(kit.AlertProps{
+					Variant:     kit.AlertWarn,
+					Icon:        "triangle-alert",
+					Title:       "Shared device accounts enabled for: " + strings.Join(v.SharedApps, ", "),
+					Description: "This client has an ill-advised shared-account exception active (documented in the Decision Register and audited). Manage it under Field Policy.",
+				})
+			</div>
+		}
 		<div class="fc-card-flush">
 			if v.Client != "" {
 				@kit.TableToolbar(withActions(v.toolbar(), fieldWorkersActions(v)))
@@ -186,7 +197,7 @@ templ fieldWorkersRegion(v fieldWorkersView) {
 								@kit.Tag(kit.TagProps{Severity: kit.TagInfo, Label: "No PIN"})
 							</span>
 						}
-						@fieldWorkerFlagTags(row.IsTest, row.Supervisor)
+						@fieldWorkerFlagTags(row.IsTest, row.Supervisor, row.IsShared)
 					}
 					@kit.TD(kit.TDProps{}) {
 						if row.Lock != "" {
@@ -223,9 +234,14 @@ templ fieldWorkerStatusTag(label string, sev kit.TagSeverity) {
 	@kit.Tag(kit.TagProps{Severity: sev, Label: label})
 }
 
-// fieldWorkerFlagTags marks a test identity (TEST) and a worker who may act as
-// other workers on a device (SUPERVISOR).
-templ fieldWorkerFlagTags(isTest, supervisor bool) {
+// fieldWorkerFlagTags marks a test identity (TEST), a shared device account
+// (SHARED), and a worker who may act as other workers on a device (SUPERVISOR).
+templ fieldWorkerFlagTags(isTest, supervisor, isShared bool) {
+	if isShared {
+		<span title="Shared device account (ill-advised exception): enrolled devices only, fixed PIN, 24h session cap, all sign-ins audited.">
+			@kit.Tag(kit.TagProps{Severity: kit.TagDanger, Label: "SHARED"})
+		</span>
+	}
 	if isTest {
 		<span title="A test identity: for app QA. A console sign-in code needs only the manage permission.">
 			@kit.Tag(kit.TagProps{Severity: kit.TagWarn, Label: "TEST"})
@@ -290,6 +306,16 @@ templ fieldWorkerDrawerContent(d fieldWorkerDetail) {
 }
 
 templ fieldWorkerDrawerBody(d fieldWorkerDetail) {
+	if d.IsShared {
+		<div class="mb-4">
+			@kit.Alert(kit.AlertProps{
+				Variant:     kit.AlertDestructive,
+				Icon:        "triangle-alert",
+				Title:       "Shared device account (ill-advised)",
+				Description: "Non-individual account shared across handhelds. Restricted to enrolled devices only, administrator-managed fixed PIN (cannot be changed on a device), 24-hour session cap, no biometric unlock keys, and full audit trail.",
+			})
+		</div>
+	}
 	@fieldWorkerPhotoSection(d.Photo)
 	@kit.FormSection(kit.FormSectionProps{Title: "Details", Actions: fieldWorkerEditButton(d)}) {
 		<div class="fc-detail-grid">
@@ -305,7 +331,7 @@ templ fieldWorkerDrawerBody(d fieldWorkerDetail) {
 			}
 			@kit.DetailField(kit.DetailFieldProps{Label: "Status"}) {
 				@fieldWorkerStatusTag(d.Status, d.StatusSeverity)
-				@fieldWorkerFlagTags(d.IsTest, d.Supervisor)
+				@fieldWorkerFlagTags(d.IsTest, d.Supervisor, d.IsShared)
 			}
 			@kit.DetailField(kit.DetailFieldProps{Label: "Lock"}) {
 				if d.Lock != "" {
@@ -325,6 +351,8 @@ templ fieldWorkerDrawerBody(d fieldWorkerDetail) {
 			@kit.DetailField(kit.DetailFieldProps{Label: "PIN"}) {
 				if !d.HasPin {
 					Not set: the worker cannot sign in until a PIN reset
+				} else if d.IsShared {
+					Set (fixed shared PIN; administrator-managed only)
 				} else if d.PinChangeRequired {
 					Set; the worker must change it at their next sign-in
 				} else {
@@ -365,9 +393,13 @@ templ fieldWorkerDrawerBody(d fieldWorkerDetail) {
 			</ul>
 		}
 	}
-	@fieldWorkerLinkSection(d)
+	if !d.IsShared {
+		@fieldWorkerLinkSection(d)
+	}
 	@fieldWorkerBadgeSection(d)
-	@fieldWorkerUnlockKeySection(d)
+	if !d.IsShared {
+		@fieldWorkerUnlockKeySection(d)
+	}
 	@fieldWorkerSignInAs(d)
 	if actions := d.actions(); len(actions) > 0 {
 		@kit.FormSection(kit.FormSectionProps{Title: "Actions"}) {
@@ -675,6 +707,9 @@ templ fieldWorkerFormDialog(f fieldWorkerForm) {
 		if f.MayImpersonate {
 			@fieldWorkerFormField(f, "canImpersonate")
 		}
+		if f.MayCreateShared {
+			@fieldWorkerFormField(f, "isShared")
+		}
 	}
 }
 
@@ -717,6 +752,10 @@ templ fieldWorkerFormField(f fieldWorkerForm, key string) {
 			@kit.Field(f.fieldProps(key, "May act as other workers", impersonateHelp, false)) {
 				@kit.Switch(kit.SwitchProps{ID: f.id(key), Name: key, Value: "true", Checked: f.CanImpersonate})
 			}
+		case "isShared":
+			@kit.Field(f.fieldProps(key, "Shared device account (ill-advised)", f.SharedAppsHelp, false)) {
+				@kit.Switch(kit.SwitchProps{ID: f.id(key), Name: key, Value: "true", Checked: f.IsShared})
+			}
 	}
 }
 
@@ -745,10 +784,17 @@ templ fieldGrantField(f fieldGrantForm) {
 // dismissed by Escape or the mask: a close that was not the button reopens it.
 // The button closes it and removes it from the page, so the PIN does not
 // linger in the DOM.
+func fieldPinDialogTitle(p fieldPinReveal) string {
+	if p.Shared {
+		return "Shared account PIN"
+	}
+	return "Temporary PIN"
+}
+
 templ fieldPinDialog(p fieldPinReveal) {
 	@kit.Dialog(kit.DialogProps{
 		ID:         "fw-pin-reveal",
-		Title:      "Temporary PIN",
+		Title:      fieldPinDialogTitle(p),
 		Persistent: true,
 		Attrs:      templ.Attributes{"open": true, "data-init": "el.removeAttribute('open'); el.showModal()", "data-on:cancel": "evt.preventDefault()", "data-on:close": "el.dataset.saved || el.showModal()"},
 		Footer:     fieldPinFooter(),
@@ -759,13 +805,25 @@ templ fieldPinDialog(p fieldPinReveal) {
 				if p.Name != "" {
 					({ p.Name })
 				}
-				has been reset. Give them this temporary PIN; they must change it at their next sign-in, and every session they had has ended.
+				if p.Shared {
+					has been reset. Use this fixed PIN to sign in enrolled devices (it will not prompt for a PIN change at sign-in). Every existing session for this shared account has ended.
+				} else {
+					has been reset. Give them this temporary PIN; they must change it at their next sign-in, and every session they had has ended.
+				}
 			</p>
 			<div class="fc-detail-field">
-				<span class="fc-field-label">Temporary PIN</span>
+				if p.Shared {
+					<span class="fc-field-label">Shared account PIN</span>
+				} else {
+					<span class="fc-field-label">Temporary PIN</span>
+				}
 				<div class="flex items-center gap-2">
 					<code id="fw-pin-value" class="fc-mono-chip text-2xl">{ p.PIN }</code>
-					@kit.IconButton(kit.IconButtonProps{Icon: "copy", Label: "Copy temporary PIN", Attrs: templ.Attributes{"title": "Copy", "data-on:click": fieldCopyExpr("fw-pin-value", "PIN")}})
+					if p.Shared {
+						@kit.IconButton(kit.IconButtonProps{Icon: "copy", Label: "Copy shared PIN", Attrs: templ.Attributes{"title": "Copy", "data-on:click": fieldCopyExpr("fw-pin-value", "PIN")}})
+					} else {
+						@kit.IconButton(kit.IconButtonProps{Icon: "copy", Label: "Copy temporary PIN", Attrs: templ.Attributes{"title": "Copy", "data-on:click": fieldCopyExpr("fw-pin-value", "PIN")}})
+					}
 				</div>
 			</div>
 			@kit.Alert(kit.AlertProps{Variant: kit.AlertWarn, Icon: "triangle-alert", Description: "This PIN will not be shown again. If you lose it, reset the PIN once more."})

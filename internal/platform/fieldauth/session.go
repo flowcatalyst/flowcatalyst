@@ -261,12 +261,16 @@ func (s *State) login(c *call) {
 		s.internal(c, "policy", err)
 		return
 	}
-	if dev == nil && pol.RequireEnrolledDevice {
+	if dev == nil && (pol.RequireEnrolledDevice || ident.IsShared) {
 		tx.Rollback(ctx)
 		dummy()
 		s.noteFailure(c, clientID)
 		attempt.IdentityID, attempt.WorkerCode = ident.ID, ident.WorkerCode
-		refuse("OVERRIDE_NOT_APPLICABLE")
+		if ident.IsShared {
+			refuse("SHARED_REQUIRES_ENROLLED_DEVICE")
+		} else {
+			refuse("OVERRIDE_NOT_APPLICABLE")
+		}
 		invalidCredentials(c)
 		return
 	}
@@ -332,9 +336,10 @@ func (s *State) login(c *call) {
 			invalidCredentials(c)
 			return
 		}
-	} else if !pol.BadgeOnlyLogin || dev == nil {
+	} else if !pol.BadgeOnlyLogin || dev == nil || ident.IsShared {
 		// A badge alone signs in only on an enrolled device whose client allows
-		// it: a photocopied badge must not work from any phone.
+		// it, and never for a shared device account (shared accounts always
+		// require their PIN).
 		tx.Rollback(ctx)
 		refuse("PIN_REQUIRED")
 		fail(c.w, http.StatusBadRequest, "PIN_REQUIRED", "a PIN is required with this badge")
@@ -361,6 +366,16 @@ func (s *State) login(c *call) {
 	}
 	if reason == "" && cl == nil {
 		reason = "CLIENT_INACTIVE"
+	}
+	if reason == "" && ident.IsShared {
+		allowed, err := s.Ops.SharedWorkerAllowed(ctx, clientID, string(app.ID))
+		if err != nil {
+			s.internal(c, "shared workers", err)
+			return
+		}
+		if !allowed {
+			reason = "SHARED_WORKERS_DISABLED"
+		}
 	}
 	if reason != "" {
 		tx.Rollback(ctx)
@@ -552,10 +567,22 @@ func (s *State) refresh(c *call) {
 		s.internal(c, "policy", err)
 		return
 	}
-	if cur.DeviceID == "" && pol.RequireEnrolledDevice {
-		// The client tightened its policy after this unenrolled session began.
+	if cur.DeviceID == "" && (pol.RequireEnrolledDevice || ident.IsShared) {
+		// The client tightened its policy after this unenrolled session began,
+		// or a shared account lacks an enrolled device.
 		unknownDevice(c)
 		return
+	}
+	if ident.IsShared {
+		allowed, err := s.Ops.SharedWorkerAllowed(ctx, ident.ClientID, cur.ApplicationID)
+		if err != nil {
+			s.internal(c, "shared workers", err)
+			return
+		}
+		if !allowed {
+			invalidGrant(c)
+			return
+		}
 	}
 	if cur.UnlockKeyID != "" {
 		// A session an unlock key signed in lives only while the key may: the
@@ -617,7 +644,7 @@ func (s *State) refresh(c *call) {
 	if cur.DeviceID != "" {
 		mode = dev.Mode
 	}
-	idle, _ := pol.SessionLimits(mode, cur.DeviceID != "")
+	idle, _ := pol.SessionLimitsFor(mode, cur.DeviceID != "", ident.IsShared)
 	child := &fieldidentity.Session{
 		ID: fieldidentity.NewSessionID(), FamilyID: cur.FamilyID, IdentityID: cur.IdentityID, DeviceID: cur.DeviceID,
 		ApplicationID: cur.ApplicationID, RefreshHash: newHash, AMR: cur.AMR, AuthTime: cur.AuthTime,
@@ -688,6 +715,10 @@ func (s *State) changePin(c *call) {
 	}
 	if c.claims.Act != nil {
 		fail(c.w, http.StatusForbidden, "IMPERSONATING", "the PIN cannot be changed while signed in as another worker")
+		return
+	}
+	if c.claims.Shared {
+		fail(c.w, http.StatusForbidden, fieldidentity.CodeSharedWorkerPinImmutable, "the PIN of a shared account can only be changed by an administrator")
 		return
 	}
 	if req.CurrentPIN == "" || req.NewPIN == "" || len(req.CurrentPIN) > maxPINLen || len(req.NewPIN) > maxPINLen {
