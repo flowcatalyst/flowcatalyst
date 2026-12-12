@@ -39,6 +39,7 @@ internal object SessionJson {
             putString("name", a.name)
         })
         putBoolean("test", s.test)
+        putBoolean("shared", s.shared)
         putString("deviceMode", s.deviceMode.name)
         if (s.deviceId == null) putNull("deviceId") else putString("deviceId", s.deviceId)
         putString("appCode", s.appCode)

@@ -218,6 +218,7 @@ describe("unenrolled sign-in", () => {
 		const s = (await again.auth.restore()).session;
 		assert.equal(s?.actor, null);
 		assert.equal(s?.test, false);
+		assert.equal(s?.shared, false);
 		assert.equal(s?.deviceMode, "PERSONAL");
 		assert.equal(s?.deviceId, "fdv_1");
 	});

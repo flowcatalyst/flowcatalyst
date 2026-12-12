@@ -25,6 +25,7 @@ enum FcFieldJson {
             ] as [String: Any],
             "actor": actor,
             "test": s.test,
+            "shared": s.shared,
             "deviceMode": s.deviceMode.rawValue,
             "deviceId": s.deviceId.map { $0 as Any } ?? NSNull(),
             "appCode": s.appCode,

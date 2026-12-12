@@ -26,6 +26,8 @@ export interface Session {
 	};
 	actor: Actor | null;
 	test: boolean;
+	/** A shared device-pool account (the access token's `shared` claim). Absent from older native libraries. */
+	shared?: boolean;
 	deviceMode: DeviceMode;
 	deviceId: string | null;
 	appCode: string;

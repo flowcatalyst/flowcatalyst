@@ -15,6 +15,15 @@ final class FcFieldJsonTests: XCTestCase {
         let j = FcFieldJson.session(session(clientId: "clt_1", clientIdentifier: "acme"))
         XCTAssertEqual("clt_1", j["clientId"] as? String)
         XCTAssertEqual("acme", j["clientIdentifier"] as? String)
+        XCTAssertEqual(false, j["shared"] as? Bool)
+    }
+
+    func testTheSessionCarriesSharedFlag() {
+        let s = Session(
+            worker: Worker(id: "w1", workerCode: "W001", name: "Gate Shared"), actor: nil, test: false, deviceMode: .shared,
+            deviceId: "d1", appCode: "app1", expiresAt: 1, idleExpiresAt: 2, refreshExpiresAt: 3, pinChangeRequired: false,
+            shared: true)
+        XCTAssertEqual(true, FcFieldJson.session(s)["shared"] as? Bool)
     }
 
     func testAnAbsentClientIsNullNotMissing() {

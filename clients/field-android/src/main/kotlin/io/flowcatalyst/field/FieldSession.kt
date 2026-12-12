@@ -1298,6 +1298,7 @@ class FieldSession private constructor(private val config: FieldConfig, private 
             clientIdentifier = claims.claimString("client_identifier"),
             amr = claims?.optJSONArray("amr")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList(),
             unlockKeys = unlockKeysOf(t, now),
+            shared = claims?.optBoolean("shared", false) == true,
         )
         val windowSecs = t.optJSONObject("unlockKeys")?.let { u -> if (u.has("registerExpiresIn") && !u.isNull("registerExpiresIn")) u.optLong("registerExpiresIn") else null }
         synchronized(lock) {
@@ -1543,6 +1544,7 @@ class FieldSession private constructor(private val config: FieldConfig, private 
         )
         .put("actor", s.actor?.let { JSONObject().put("id", it.id).put("type", it.type).put("name", it.name) } ?: JSONObject.NULL)
         .put("test", s.test)
+        .put("shared", s.shared)
         .put("deviceMode", s.deviceMode.name)
         .put("deviceId", s.deviceId ?: JSONObject.NULL)
         .put("appCode", s.appCode)
@@ -1593,6 +1595,7 @@ class FieldSession private constructor(private val config: FieldConfig, private 
             unlockKeys = j.optJSONObject("unlockKeys")?.let {
                 SessionUnlockKeys(it.optBoolean("allowed", false), it.optBoolean("attestationRequired", false), null)
             },
+            shared = j.optBoolean("shared", false),
         )
     }
 

@@ -105,6 +105,8 @@ export interface Session {
 	actor: Actor | null;
 	/** A test identity. */
 	test: boolean;
+	/** A shared device-pool account (enrolled devices only, admin-managed PIN, 24h cap). */
+	shared: boolean;
 	/**
 	 * The platform's id of the client the worker belongs to (the access token's
 	 * `client_id` claim); null when the token does not carry it.
@@ -287,6 +289,7 @@ export interface PhotoUpload {
 interface AccessClaims {
 	act?: { sub?: unknown; typ?: unknown; name?: unknown };
 	test?: unknown;
+	shared?: unknown;
 	client_id?: unknown;
 	client_identifier?: unknown;
 	device_id?: unknown;
@@ -488,6 +491,7 @@ export class FieldAuth extends EventTarget {
 			},
 			actor: s.actor ?? null,
 			test: s.test === true,
+			shared: s.shared === true,
 			clientId: typeof s.clientId === "string" ? s.clientId : null,
 			clientIdentifier: typeof s.clientIdentifier === "string" ? s.clientIdentifier : null,
 			deviceMode: s.deviceMode ?? this.device?.mode ?? "UNENROLLED",
@@ -950,6 +954,7 @@ export class FieldAuth extends EventTarget {
 			},
 			actor,
 			test: claims?.test === true,
+			shared: claims?.shared === true,
 			clientId: nonEmptyString(claims?.client_id),
 			clientIdentifier: nonEmptyString(claims?.client_identifier),
 			deviceMode,

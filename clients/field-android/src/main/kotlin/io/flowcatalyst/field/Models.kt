@@ -129,6 +129,8 @@ data class Session(
      * when the platform sent none (a platform older than unlock keys). Updated by every sign-in and refresh.
      */
     val unlockKeys: SessionUnlockKeys? = null,
+    /** A shared device-pool account (the access token's `shared` claim). */
+    val shared: Boolean = false,
 )
 
 /**

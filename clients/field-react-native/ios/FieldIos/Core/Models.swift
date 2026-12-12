@@ -175,11 +175,14 @@ public struct Session: Equatable, Sendable {
     /// What this session may do with unlock keys, from the platform's latest token answer (`unlockKeys`, spec 2.3);
     /// nil when the platform sent none (a platform older than unlock keys). Updated by every sign-in and refresh.
     public let unlockKeys: SessionUnlockKeys?
+    /// A shared device-pool account (the access token's `shared` claim).
+    public let shared: Bool
 
     public init(
         worker: Worker, actor: Actor?, test: Bool, deviceMode: DeviceMode, deviceId: String?, appCode: String,
         expiresAt: Int64, idleExpiresAt: Int64, refreshExpiresAt: Int64, pinChangeRequired: Bool,
-        clientId: String? = nil, clientIdentifier: String? = nil, amr: [String] = [], unlockKeys: SessionUnlockKeys? = nil
+        clientId: String? = nil, clientIdentifier: String? = nil, amr: [String] = [], unlockKeys: SessionUnlockKeys? = nil,
+        shared: Bool = false
     ) {
         self.worker = worker
         self.actor = actor
@@ -195,6 +198,7 @@ public struct Session: Equatable, Sendable {
         self.clientIdentifier = clientIdentifier
         self.amr = amr
         self.unlockKeys = unlockKeys
+        self.shared = shared
     }
 }
 

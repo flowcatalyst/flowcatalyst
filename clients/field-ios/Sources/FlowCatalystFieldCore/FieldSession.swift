@@ -478,7 +478,7 @@ public actor FieldSession {
             actor: cur.actor, test: cur.test, deviceMode: cur.deviceMode, deviceId: cur.deviceId, appCode: cur.appCode,
             expiresAt: cur.expiresAt, idleExpiresAt: cur.idleExpiresAt, refreshExpiresAt: cur.refreshExpiresAt,
             pinChangeRequired: cur.pinChangeRequired, clientId: cur.clientId, clientIdentifier: cur.clientIdentifier,
-            amr: cur.amr, unlockKeys: cur.unlockKeys)
+            amr: cur.amr, unlockKeys: cur.unlockKeys, shared: cur.shared)
         sessionState = session
         try store { try storage.put(Self.storeSession, value: JSON.string(sessionToJson(session))) }
         publish(session, preserveLock: true)
@@ -1270,7 +1270,8 @@ public actor FieldSession {
             clientId: Self.claimString(claims, "client_id"),
             clientIdentifier: Self.claimString(claims, "client_identifier"),
             amr: (claims?.optArray("amr") ?? []).map { ($0 as? String) ?? "" },
-            unlockKeys: Self.unlockKeysOf(t, now: now)
+            unlockKeys: Self.unlockKeysOf(t, now: now),
+            shared: claims?.optBool("shared", false) == true
         )
         // Counted from when this answer arrived, on the monotonic clock; every answer replaces the previous one.
         registerDeadline = Self.registerWindowSeconds(t).map { clock.monotonicMilliseconds() + $0 * 1000 }
@@ -1492,6 +1493,7 @@ public actor FieldSession {
             ] as JObject,
             "actor": NSNull(),
             "test": s.test,
+            "shared": s.shared,
             "deviceMode": s.deviceMode.rawValue,
             "deviceId": NSNull(),
             "appCode": s.appCode,
@@ -1548,7 +1550,8 @@ public actor FieldSession {
             amr: (j.optArray("amr") ?? []).compactMap { $0 as? String },
             unlockKeys: j.optObject("unlockKeys").map {
                 SessionUnlockKeys(allowed: $0.optBool("allowed", false), attestationRequired: $0.optBool("attestationRequired", false))
-            }
+            },
+            shared: j.optBool("shared", false)
         )
     }
 

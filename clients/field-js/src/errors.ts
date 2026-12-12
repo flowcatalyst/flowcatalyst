@@ -75,6 +75,9 @@ export type FieldAuthErrorCode =
 	| "PHOTO_BUSY"
 	| "TOO_MANY_REQUESTS"
 	| "UNLOCK_KEYS_UNSUPPORTED"
+	| "SHARED_WORKER_PIN_IMMUTABLE"
+	| "SHARED_WORKER_FORBIDDEN"
+	| "SHARED_WORKERS_DISABLED"
 	| ProviderErrorCode
 	| (string & {});
 

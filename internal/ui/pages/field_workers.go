@@ -49,6 +49,7 @@ const (
 	fieldWorkersTable = "field-workers-region"
 	fieldAppFacet     = "app"
 	fieldTestFacet    = "test"
+	fieldSharedFacet  = "shared"
 
 	fwDrawerID   = "fw-drawer"
 	fwDrawerSig  = "selFieldWorker"
@@ -78,7 +79,7 @@ var fieldWorkerList = &listSpec{
 	path:        fieldWorkersPath,
 	sortKeys:    []string{"created"}, // the API orders newest first
 	statusOK:    func(s string) bool { return s == "ACTIVE" || s == "DISABLED" },
-	facets:      []string{fieldClientParam, fieldAppFacet, fieldTestFacet},
+	facets:      []string{fieldClientParam, fieldAppFacet, fieldTestFacet, fieldSharedFacet},
 	rows:        []int{25, 50, 100},
 	defaultRows: 25,
 }
@@ -87,6 +88,9 @@ var fieldWorkerStatusOptions = []kit.Option{{Value: "ACTIVE", Label: "Active"}, 
 
 // fieldWorkerTestOptions is the isTest filter of GET /api/field-workers.
 var fieldWorkerTestOptions = []kit.Option{{Value: "true", Label: "Test identities"}, {Value: "false", Label: "Real workers"}}
+
+// fieldWorkerSharedOptions is the isShared filter of GET /api/field-workers.
+var fieldWorkerSharedOptions = []kit.Option{{Value: "true", Label: "Shared accounts"}, {Value: "false", Label: "Individual workers"}}
 
 // Mount registers the page's routes (POSTs behind parseForm).
 func (h *FieldWorkers) Mount(r chi.Router) {
@@ -157,6 +161,7 @@ type fieldWorkersView struct {
 	AppOptions    []kit.Option
 	App           string
 	Test          string // "true", "false" or "" (the isTest filter)
+	Shared        string // "true", "false" or "" (the isShared filter)
 	Rows          []fieldWorkerRow
 	Total         int
 	Page, Pages   int
@@ -214,7 +219,8 @@ func (h *FieldWorkers) view(ctx context.Context, ac *auth.AuthContext, q listQue
 	clientID, opts := portalSelectedClient(ac, opts, first(q.facet(fieldClientParam)))
 	wanted := first(q.facet(fieldAppFacet))
 	wantedTest := first(q.facet(fieldTestFacet))
-	q = q.withFacet(fieldClientParam, nil).withFacet(fieldAppFacet, nil).withFacet(fieldTestFacet, nil)
+	wantedShared := first(q.facet(fieldSharedFacet))
+	q = q.withFacet(fieldClientParam, nil).withFacet(fieldAppFacet, nil).withFacet(fieldTestFacet, nil).withFacet(fieldSharedFacet, nil)
 	v := fieldWorkersView{Query: q, Client: clientID, ClientOptions: opts, ClientName: portalClientName(opts, clientID), Page: 1, Pages: 1, Photos: h.Photos.on()}
 	if clientID == "" {
 		return v, nil
@@ -238,10 +244,14 @@ func (h *FieldWorkers) view(ctx context.Context, ac *auth.AuthContext, q listQue
 			filter.AppID, v.App = string(a.ID), wanted
 		}
 	}
-	// The isTest filter takes the API's two values; anything else is dropped.
+	// The isTest and isShared filters take the API's two values; anything else is dropped.
 	if wantedTest == "true" || wantedTest == "false" {
 		isTest := wantedTest == "true"
 		filter.IsTest, v.Test = &isTest, wantedTest
+	}
+	if wantedShared == "true" || wantedShared == "false" {
+		isShared := wantedShared == "true"
+		filter.IsShared, v.Shared = &isShared, wantedShared
 	}
 	q = q.withFacet(fieldClientParam, []string{clientID})
 	if v.App != "" {
@@ -249,6 +259,9 @@ func (h *FieldWorkers) view(ctx context.Context, ac *auth.AuthContext, q listQue
 	}
 	if v.Test != "" {
 		q = q.withFacet(fieldTestFacet, []string{v.Test})
+	}
+	if v.Shared != "" {
+		q = q.withFacet(fieldSharedFacet, []string{v.Shared})
 	}
 	rows, total, err := h.search(ctx, &q, filter)
 	if err != nil {
@@ -328,6 +341,9 @@ func (v fieldWorkersView) filterCount() int {
 		n++
 	}
 	if v.Test != "" {
+		n++
+	}
+	if v.Shared != "" {
 		n++
 	}
 	if v.Query.Status != "" {

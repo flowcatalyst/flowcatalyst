@@ -117,7 +117,7 @@ templ fieldWorkersPage(v fieldWorkersView) {
 			@kit.ConfirmDialog(v.confirm(fwSuspendID, "Suspend field worker", "Suspend this field worker? They cannot sign in and every session they have is ended, until they are activated again.", "Suspend", kit.ToneWarn))
 			@kit.ConfirmDialog(v.confirm(fwActivateID, "Activate field worker", "Activate this field worker? They can sign in again with their current PIN.", "Activate", kit.ToneDefault))
 			@kit.ConfirmDialog(v.confirm(fwUnlockID, "Unlock field worker", "Clear this worker's soft and hard locks and their failed-attempt counter? Their PIN is unchanged.", "Unlock", kit.ToneDefault))
-			@kit.ConfirmDialog(v.confirm(fwResetPinID, "Reset PIN", "Set a new temporary PIN for this worker? It is shown to you once, must be changed by the worker at their next sign-in, and every session they have is ended.", "Reset PIN", kit.ToneWarn))
+			@kit.ConfirmDialog(v.confirm(fwResetPinID, "Reset PIN", "Set a new PIN for this worker? It is shown to you once, every session they have is ended, and individual workers must change it at their next sign-in (shared accounts keep it as their fixed PIN).", "Reset PIN", kit.ToneWarn))
 			@kit.ConfirmDialog(v.confirm(fwRevokeID, "Remove application access", "Remove this worker's access to the application? Their sessions in that application are ended.", "Remove", kit.ToneDanger))
 			@kit.ConfirmDialog(v.confirm(fwUnlinkID, "Unlink platform user", "Remove the link between this worker and their platform user? Nothing else changes.", "Unlink", kit.ToneWarn))
 			@kit.ConfirmDialog(v.confirm(fwBadgeIssueID, "Issue badge", "Issue a printed badge for this worker? The badge is shown once, as a card to print; only its hash is kept.", "Issue badge", kit.ToneDefault))
@@ -152,6 +152,7 @@ templ fieldWorkersActions(v fieldWorkersView) {
 templ fieldWorkersFilters(v fieldWorkersView) {
 	@kit.FilterSelect(kit.FilterSelectProps{Name: "status", Label: "Status", Placeholder: "All statuses", Options: fieldWorkerStatusOptions, Selected: v.Query.Status, Attrs: templ.Attributes{"data-on:change": fieldWorkersLive}})
 	@kit.FilterSelect(kit.FilterSelectProps{Name: fieldTestFacet, Label: "Identity", Placeholder: "All identities", Options: fieldWorkerTestOptions, Selected: v.Test, Attrs: templ.Attributes{"data-on:change": fieldWorkersLive}})
+	@kit.FilterSelect(kit.FilterSelectProps{Name: fieldSharedFacet, Label: "Account", Placeholder: "All accounts", Options: fieldWorkerSharedOptions, Selected: v.Shared, Attrs: templ.Attributes{"data-on:change": fieldWorkersLive}})
 	if len(v.AppOptions) > 0 {
 		@kit.SearchSelect(filterSearch(fieldAppFacet, "Application", "All applications", "fieldAppQ", v.AppOptions, v.App, fieldWorkersLive))
 	}
